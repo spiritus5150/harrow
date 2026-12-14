@@ -44,7 +44,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .h-vitals { position: absolute; left: calc(var(--sal) + 16px); bottom: calc(var(--sab) + 14px); width: 180px; }
 .bar { height: 6px; background: rgba(255, 255, 255, .13); margin-top: 5px; position: relative; overflow: hidden; }
 .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: var(--ink); transform-origin: left; }
-#hp i { background: #d8d3c8; } #hp.low i { background: var(--red); } #st i { background: #7d8a80; } .bar.sm { height: 3px; }
+#hp i { background: #d8d3c8; } #hp.low i { background: var(--red); } #st i { background: #7d8a80; } #st.low i { background: var(--amber); } .bar.sm { height: 3px; }
 #status { font-size: 10px; letter-spacing: .2em; color: var(--red); height: 13px; }
 .h-weapon { position: absolute; right: calc(var(--sar) + 18px); bottom: calc(var(--sab) + 12px); text-align: right; }
 #wname { font-size: 10px; letter-spacing: .2em; color: var(--dim); text-transform: uppercase; }
