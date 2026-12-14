@@ -51,7 +51,7 @@ class App {
     this.boot(0.05, 'Waking the Burrow');
     buildMaterials(this.gfx.renderer); this.fx = new FX(this.gfx); this.hud = new Hud(this); this.menus = new Menus(this);
     await Assets.loadManifests(); this.boot(0.3, 'Counting heads');
-    await Promise.all([Assets.loadScene('tripod'), Assets.loadScene('survivor'), this.gfx.setEnv('dusk')]); this.boot(0.8, 'Listening for the Hymn');
+    await Promise.all([Assets.loadScene('survivor'), this.gfx.setEnv('dusk')]); this.boot(0.8, 'Listening for the Hymn');
     this.applySettings(); this.fx.setEnv(this.gfx.env);
     this.net.init().then(() => { if (!this.net.ok && !this.net.p2p) return; this.net.presence({ g: { s: 'hub' } }); this.net.peerCb = () => { this.coopChip(); this.roomPanel(true); }; this.coopChip(); });
     this.last = performance.now(); requestAnimationFrame((t) => this.loop(t));

@@ -34,6 +34,9 @@ export class Player {
       else { this.hp = 0; this.dead = true; this.h.die(); this.raid.onPlayerDeath(info); }
     }
   }
+  dropped() { this.grabbed = null; this.gripSeen = undefined; this.vy = 0; }
+  // carried off in a collector's basket: no second chance
+  taken(T) { if (this.dead) return; this.grabbed = null; this.downed = false; this.h.downed = false; this.hp = 0; this.dead = true; this.h.root.visible = false; this.takenBy = T; this.raid.hud.progress(null); this.raid.onPlayerDeath({ type: 'taken', from: T }); }
   cancelAction() { if (this.action) { this.action = null; this.raid.audio.stopLoop('use'); this.raid.hud.progress(null); } }
   startAction(kind, time, label, done, loopSfx) { this.action = { kind, t: 0, time, label, done }; if (loopSfx) this.raid.audio.play(loopSfx, { vol: 0.8 }); }
 
@@ -69,6 +72,15 @@ export class Player {
   update(dt, input) {
     const R = this.raid, W = R.world, h = this.h;
     if (this.dead) { h.update(dt); this._camera(dt, input, true); return; }
+    if (this.grabbed) { // held by a collector's tentacle: look around and fight the grip
+      h.downed = false; h.crouch = false; this.crouch = false; h.speed = 0; this.speedNow = 0; h.aiming = false; h.sprint = false; this.cancelAction(); this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2); h.yaw += dt * 1.4;
+      const T = this.grabbed; if (input.pressed.fire || input.pressed.use || input.pressed.reload) { const a = 9; if (T.puppet) { if (R.coop) R.coop.send('esc', { id: T.id, a }, R.coop.hostPeer); this.gripSeen = Math.max(0, (this.gripSeen ?? 100) - a); } else T.struggle(a); h.flinch(); R.gfx.addShake(0.12); }
+      const grip = T.puppet ? (this.gripSeen ?? 100) : T.grab.grip, max = T.puppet ? 100 : 100 + 22 * (T.grab.n - 1); R.hud.progress(Math.max(0, grip / max), 'TAP FIRE — TEAR LOOSE'); this.fallFrom = this.pos.y; this.wasGrabbed = true;
+      for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false); return; }
+    if (this.wasGrabbed) { this.wasGrabbed = false; R.hud.progress(null); }
+    if (this.pos.y > 0.01) { // dropped: fall
+      this.vy = (this.vy || 0) - 24 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= 0) { this.pos.y = 0; this.vy = 0; const hgt = this.fallFrom || 0; this.fallFrom = 0; R.audio.play('hurt_thud', { vol: 1 }); R.gfx.addShake(0.6); R.fx.dust(this.pos, 1.2, 8, 0.4); const d = Math.min(48, Math.max(0, (hgt - 2.5) * 3.4)); if (d > 0) this.takeDamage(d, { type: 'fall' }); }
+      for (const k in input.pressed) input.pressed[k] = false; h.speed = 0; h.update(dt); this._camera(dt, input, false); return; }
     if (this.downed) { h.downed = true; h.crouch = true; this.crouch = true; h.speed = 0; this.speedNow = 0; h.aiming = false; this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2); for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false); return; }
     h.downed = false;
     // ----- look
@@ -183,7 +195,7 @@ export class Player {
     cam.position.set(this.pos.x + vx * this.camDist, py + vy * this.camDist, this.pos.z + vz * this.camDist);
     cam.rotation.set(0, 0, 0); cam.lookAt(cam.position.x + fx * cp, cam.position.y + spt, cam.position.z + fz * cp);
     // hide the body when the camera is inside it
-    this.bodyVis = dead || this.camDist > (this.bodyVis === false ? 0.95 : 0.7); this.h.root.visible = this.bodyVis;
+    this.bodyVis = dead || this.camDist > (this.bodyVis === false ? 0.95 : 0.7); this.h.root.visible = this.bodyVis && !this.takenBy;
     R.audio.setListener(cam.position, this.camYaw + Math.PI);
   }
   dispose() { this.h.dispose(); }

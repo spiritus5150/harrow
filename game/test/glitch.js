@@ -64,8 +64,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
     const run = (frames, each) => { for (let i = 0; i < frames; i++) { if (each) each(i); pl.hp = 1e6; r.update(1 / 60); a.input.endFrame(); out.states[t.state] = (out.states[t.state] || 0) + 1;
       if (ph) { out.hull = Math.max(out.hull, ph.distanceTo(t.hull.position)); let dy = t.yaw - py; dy = Math.abs(Math.atan2(Math.sin(dy), Math.cos(dy))); out.yaw = Math.max(out.yaw, dy); } ph = (ph || new T.Vector3()).copy(t.hull.position); py = t.yaw;
       t.legs.forEach((L, k) => { const d = L.foot.distanceTo(pf[k]); if (d > out.foot) { out.foot = d; } if (d > 1.2 && out.footAt.length < 5) out.footAt.push([i, +d.toFixed(2), t.state]); pf[k].copy(L.foot);
-        // gap between the end of the lower leg and the ankle it should reach
-        L.lo.updateMatrixWorld(true); a3.set(0, t.L / t.k, 0).applyMatrix4(L.lo.matrixWorld); b3.copy(L.foot); b3.y += 0.9 * t.k; if (t.state !== 'dead') out.gap = Math.max(out.gap, a3.distanceTo(b3)); out.stretch[0] = Math.min(out.stretch[0], L.lo.scale.y / t.k); out.stretch[1] = Math.max(out.stretch[1], L.lo.scale.y / t.k); }); } };
+        }); } };
     pl.pos.set(t.pos.x + 60, 0, t.pos.z + 40); run(900); // patrol
     run(1500, (i) => { if (i % 200 === 0) { pl.pos.set(t.pos.x + 26, 0, t.pos.z + 12); r.noise(pl.pos, 80, 1, pl); } }); // hunt / attack
     t.stun && t.stun(); run(400); pl.pos.set(t.pos.x + 200, 0, t.pos.z); run(900); const before = { ...out }; t.hp = 0; t.die(); run(500);

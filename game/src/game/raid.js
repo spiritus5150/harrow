@@ -29,7 +29,7 @@ export class Raid {
   async load(onProgress) {
     const app = this.app; await this.gfx.setEnv(this.def.env); this.fx.setEnv(this.gfx.env); this.fx.clear();
     this.world = new World(this.gfx, this.def, this.seed);
-    const actorNames = ['survivor', 'tripod', 'drone', ...new Set(Object.values(WEAPONS).map((w) => w.model)), 'emp_charge'];
+    const actorNames = ['survivor', 'drone', ...new Set(Object.values(WEAPONS).map((w) => w.model)), 'emp_charge'];
     await Promise.all(actorNames.map((n) => Assets.loadScene(n)));
     onProgress(0.15, 'Surveying ' + this.def.name);
     await this.world.build(this.mission, (p) => onProgress(0.15 + p * 0.7, 'Building the street'));
@@ -54,8 +54,8 @@ export class Raid {
   _spawnEnemies() {
     const W = this.world, def = this.def, ps = W.playerSpawn; const far = (n, d) => Math.hypot(n.x - ps.x, n.z - ps.z) > d;
     let nodes = W.nodes.filter((n) => far(n, 110)); if (!nodes.length) nodes = W.nodes.slice();
-    const nT = def.tripods + (this.mission.boss ? 0 : 0);
-    for (let i = 0; i < nT; i++) { const n = nodes[Math.floor(Math.random() * nodes.length)]; const hold = W.crater ? { x: W.crater.x + Math.cos(i * 2.1) * 70, z: W.crater.z + Math.sin(i * 2.1) * 70, r: 30 } : null; this.tripods.push(new Tripod(this, hold ? { x: hold.x, z: hold.z, links: [] } : n, { id: i, hold: W.crater && i > 0 ? hold : null })); }
+    const nG = this.mission.gleaners ?? def.gleaners ?? 0; const nT = def.tripods + nG; // collectors come on top of the hunters
+    for (let i = 0; i < nT; i++) { const n = nodes[Math.floor(Math.random() * nodes.length)]; const hold = W.crater ? { x: W.crater.x + Math.cos(i * 2.1) * 70, z: W.crater.z + Math.sin(i * 2.1) * 70, r: 30 } : null; this.tripods.push(new Tripod(this, hold ? { x: hold.x, z: hold.z, links: [] } : n, { id: i, hold: W.crater && i > 0 ? hold : null, type: i >= nT - nG ? 'gleaner' : 'pyre' })); }
     if (this.mission.boss && W.crater) { const m = new Tripod(this, { x: W.crater.x, z: W.crater.z, links: [] }, { id: 9, boss: true, hold: { x: W.crater.x, z: W.crater.z, r: 26 } }); m.isMatriarch = true; this.tripods.push(m); this.boss = m; }
     for (let i = 0; i < def.drones; i++) { const s = W.randomSpot(Math.random, (q) => far(q, 70)); this.drones.push(new Drone(this, s.x, s.z, i)); }
     // rival crews
@@ -111,13 +111,17 @@ export class Raid {
   onTripodLost(T) { this.toast('It has lost you. Stay low.'); }
   onHymn(T) { this.hud.ping(T.pos, 'hymn'); }
   onBeamWarn(T) { this.hud.warn('HEAT RAY', 1.8); }
+  onGrabWarn(T) { this.hud.warn('IT IS REACHING FOR YOU', 2.2); this.audio.play('detected_sting', { vol: 0.7 }); if (!this.warnedGrab) { this.warnedGrab = true; this.radio([['tomas', 'A Gleaner. It doesn\'t burn you — it takes you. Put something solid between you and that arm. If it gets hold, fight it. Don\'t stop fighting.']]); } }
+  onGrabbed(h, T) { if (h === this.player) { this.hud.banner('SEIZED', 'Tap FIRE to tear loose before it cages you', true); this.audio.play('hurt_thud', { vol: 1 }); this.gfx.addShake(0.8); this.player.gripSeen = 100; } else if (h.isRival) { this.audio.play('hurt_thud', { pos: h.pos, max: 60, vol: 1 }); if (Math.hypot(h.pos.x - this.player.pos.x, h.pos.z - this.player.pos.z) < 90) this.toast('It has taken one of the ' + h.F.n); } else this.toast('A runner has been seized — shoot the machine'); }
+  onProbe(T) { this.hud.warn('SOMETHING IS IN THE BUILDING', 2.6); if (!this.warnedProbe) { this.warnedProbe = true; this.radio([['tomas', 'That\'s its eye-stalk. It looks where the big eye can\'t. Get low, get still, stay out of its light — or shoot the head off it.']]); } }
+  onRivalTaken(v) { /* no kill credit, no loot */ }
   onDroneAlert(D) { this.toast('Lantern probe is calling a Tripod'); this.audio.play('detected_sting', { vol: 0.5, rate: 1.3 }); }
   onDroneDeath(D) { if (!this.isGuest) this.kills.drone = (this.kills.drone || 0) + 1; this.player.flags.droneKilled = true; if (Math.random() < 0.5) this.dropLoot(D.pos.x, D.pos.z, 'alien', [{ id: 'elec', n: 1 + Math.floor(Math.random() * 2) }, ...(Math.random() < 0.4 ? [{ id: 'shard', n: 1 }] : [])], 'Lantern wreckage'); }
   onTripodDeath(T) { if (!this.isGuest) { this.kills.tripod = (this.kills.tripod || 0) + 1; if (T.isMatriarch) this.kills.matriarch = 1; } this.hud.banner(T.isMatriarch ? 'THE MATRIARCH FALLS' : 'TRIPOD DOWN', T.isMatriarch ? '' : 'Its core is exposed', false); this.audio.sting('sting_discover'); this._checkSteps(); }
   onRivalDeath(r, info) { this.kills[r.faction] = (this.kills[r.faction] || 0) + 1; if (info && info.from === this.player) { this.player.stats.kills++; this.hud.hitmarker(true); } this._checkSteps(); }
   onPlayerDeath(info) {
     if (this.over) return; this.over = true; if (this.coop) this.coop.leave('dead'); this.input.setEnabled(false); this.hud.closePanels(); this.audio.stopAllLoops(); this.audio.setMusic(null, 1); this.audio.sting('sting_death');
-    const cause = info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'bleed' ? 'Bled out' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
+    const cause = info.type === 'taken' ? 'Taken alive by a Gleaner' : info.type === 'fall' ? 'Fell from its grip' : info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'bleed' ? 'Bled out' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
     setTimeout(() => this.app.endRaid({ ok: false, cause, raid: this }), 3200);
   }
   damageHuman(h, d, info) { h.takeDamage(d, info); }

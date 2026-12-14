@@ -12,7 +12,8 @@ Metal032, Asphalt012, Bricks059, Concrete034, Concrete032, CorrugatedSteel005, G
 kloofendal_overcast_puresky, belfast_sunset_puresky, satara_night_no_lamps, overcast_soil_puresky.
 
 ## 3D models
-All buildings, props, vehicles, weapons, the Tripods and the survivor outfit were generated procedurally with Blender (bpy) scripts in `tools/blender/`.
+All buildings, props, vehicles, weapons and the survivor outfit were generated procedurally with Blender (bpy) scripts in `tools/blender/`.
+The two Tripod castes (the Pyre hunter and the Gleaner collector) are original designs built in code at load time by `game/src/game/tripodmodel.js`; no third-party model is used.
 
 # Actor asset credits
 

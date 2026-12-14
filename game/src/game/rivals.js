@@ -36,6 +36,9 @@ export class Rival {
     raid.dropLoot(this.pos.x, this.pos.z, 'body', items, this.name + ' — ' + this.F.n);
     raid.onRivalDeath(this, info);
   }
+  dropped() { this.grabbed = null; this.fallFrom = this.pos.y; this.vy = 0; }
+  // lifted into a collector's basket: no body, no pack left behind
+  taken() { if (this.dead) return; this.grabbed = null; this.dead = true; this.gone = true; this.h.root.visible = false; this.raid.hud.unbark(this); this.raid.onRivalTaken(this); }
   flee(fromPos) { if (this.dead) return; this.state = 'flee'; this.fleeT = 9 + Math.random() * 5; const a = Math.atan2(this.pos.x - fromPos.x, this.pos.z - fromPos.z) + (Math.random() - 0.5); const W = this.raid.world; const x = THREE.MathUtils.clamp(this.pos.x + Math.sin(a) * 55, -W.half + 5, W.half - 5), z = THREE.MathUtils.clamp(this.pos.z + Math.cos(a) * 55, W.waterZ + 5, W.half - 5); this.setGoal(x, z, true); this.bark('flee'); this.crouch = false; }
 
   canSee(tg, range) {
@@ -48,6 +51,8 @@ export class Rival {
     const raid = this.raid, W = raid.world, p = raid.nearestPlayer(this.pos), h = this.h;
     if (this.puppet) { this._net(dt); return; }
     if (this.dead) { h.update(dt); return; }
+    if (this.grabbed) { h.speed = 0; h.crouch = false; h.yaw += dt * 2; this.speedNow = 0; h.update(dt); return; }
+    if (this.pos.y > 0.01) { this.vy = (this.vy || 0) - 24 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= 0) { const hh = this.fallFrom || 0; this.pos.y = 0; this.vy = 0; this.takeDamage(Math.max(0, (hh - 2.5) * 5), { type: 'fall' }); if (!this.dead) this.flee(this.pos); } h.update(dt); return; }
     this.t -= dt; this.barkT -= dt; this.fireCd -= dt; this.percT -= dt;
     // ---------- perception (throttled)
     if (this.percT <= 0) {
@@ -129,7 +134,9 @@ export class Rival {
   }
   _net(dt) { // guest side: follow the host
     const s = this.netS, h = this.h, raid = this.raid; if (!s) { h.update(dt); return; }
+    if (s[4] & 8) { if (!this.gone) { this.gone = true; this.dead = true; h.root.visible = false; raid.hud.unbark(this); } return; }
     if (s[4] & 4) { if (!this.dead) { this.dead = true; h.die(); raid.hud.unbark(this); } h.update(dt); return; }
+    this.pos.y += (((s[4] & 16) ? (s[6] || 0) : 0) - this.pos.y) * Math.min(1, dt * 8);
     const dx = s[1] - this.pos.x, dz = s[2] - this.pos.z; if (dx * dx + dz * dz > 225) { this.pos.x = s[1]; this.pos.z = s[2]; } else { const k = Math.min(1, dt * 8); this.pos.x += dx * k; this.pos.z += dz * k; }
     let dy = s[3] - h.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.yaw += dy * Math.min(1, dt * 10);
     this.crouch = !!(s[4] & 1); h.alert = !!(s[4] & 2); h.aiming = h.alert; h.crouch = this.crouch; h.speed += (s[5] - h.speed) * Math.min(1, dt * 10); if (h.speed < 0.05) h.speed = 0; this.speedNow = s[5];

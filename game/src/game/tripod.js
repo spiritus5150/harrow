@@ -1,12 +1,39 @@
 import * as THREE from 'three';
 import { Assets, Mats } from '../core/assets.js';
 import { makeLightCone, makeBeam } from './fx.js';
+import { buildPyre, buildGleaner, Chain, footMesh, clawMesh, probeMesh } from './tripodmodel.js';
 
-const UP = new THREE.Vector3(0, 1, 0), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _col = new THREE.Color(), _white = new THREE.Color(0xffffff);
+const UP = new THREE.Vector3(0, 1, 0), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _e = new THREE.Vector3(), _col = new THREE.Color(), _white = new THREE.Color(0xffffff);
 const HIP_DEF = [[0, -1.2, 2.6], [-2.25, -1.2, -1.3], [2.25, -1.2, -1.3]];
+const _t = new THREE.Vector3(), _t2 = new THREE.Vector3(), ZF = new THREE.Vector3(0, 0, 1);
 const STATE_COL = { patrol: 0x58e6ff, investigate: 0xffc060, search: 0xffc060, hunt: 0xff3a22, stunned: 0x223040, dead: 0x000000 };
 
 function addWhite(g) { g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); return g; }
+
+// A tentacle of the collector: an instanced chain from a root under the hull to a tip that either hangs and sways
+// or is driven to a goal. 'claw' tentacles seize people; the 'probe' carries a camera head into buildings.
+class Tentacle {
+  constructor(T, root, kind) {
+    this.T = T; this.root = root; this.kind = kind; this.chain = new Chain(T.group, kind === 'probe' ? 34 : 30, Mats.alien_joint, false);
+    this.head = kind === 'probe' ? probeMesh(T.emit) : clawMesh(T.emit); this.head.scale.setScalar(T.k * (kind === 'probe' ? 1.5 : 1.25)); T.group.add(this.head);
+    this.tip = new THREE.Vector3(); this.rootW = new THREE.Vector3(); this.goal = null; this.goalV = new THREE.Vector3(); this.speed = 10; this.ph = Math.random() * 6.28; this.init = false; this.look = null;
+    if (kind === 'probe') { this.cone = makeLightCone(12, 3, 0xd8c8ff); this.head.add(this.cone); this.cone.visible = false; }
+  }
+  setGoal(v) { if (v) { this.goal = this.goalV.copy(v); } else this.goal = null; }
+  update(dt, time) {
+    const T = this.T, k = T.k, r = this.rootW.copy(this.root).applyMatrix4(T.hull.matrixWorld); let g;
+    if (this.goal) g = this.goal; else { const len = (this.kind === 'probe' ? 6 : 8.5) * k; g = _t.set(r.x + Math.sin(time * 0.7 + this.ph) * 1.5 - T.vel.x * 0.7, Math.max(1.5, r.y - len + Math.sin(time * 1.1 + this.ph) * 0.6), r.z + Math.cos(time * 0.6 + this.ph * 1.7) * 1.5 - T.vel.z * 0.7); }
+    if (!this.init) { this.tip.copy(g); this.init = true; }
+    if (this.goal) { _t2.subVectors(g, this.tip); const d = _t2.length(), sp = this.speed * dt; if (d <= sp) this.tip.copy(g); else this.tip.addScaledVector(_t2, sp / d); } else this.tip.lerp(g, Math.min(1, dt * 2.2));
+    // the curve leaves the belly downward, then bends to the tip, with a slow writhe
+    const len = r.distanceTo(this.tip); const c = _t2.copy(r).lerp(this.tip, 0.42); c.y = Math.min(r.y, this.tip.y) + Math.abs(r.y - this.tip.y) * 0.2 - len * 0.04; c.x += Math.sin(time * 1.3 + this.ph) * len * 0.07 + (r.x - T.pos.x) * 0.9; c.z += Math.cos(time * 0.9 + this.ph) * len * 0.07 + (r.z - T.pos.z) * 0.9;
+    const probe = this.kind === 'probe'; this.chain.lay(r, c, this.tip, (probe ? 0.3 : 0.42) * k, (probe ? 0.13 : 0.17) * k);
+    const P = this.chain.pts, n = this.chain.n; this.head.position.copy(this.tip);
+    if (this.look) _t.set(this.look.x - this.tip.x, (this.look.y || 0) + 1 - this.tip.y, this.look.z - this.tip.z).normalize(); else _t.subVectors(P[n], P[n - 2]).normalize();
+    _q.setFromUnitVectors(ZF, _t); this.head.quaternion.slerp(_q, Math.min(1, dt * 6));
+  }
+  dispose() { this.chain.dispose(); }
+}
 
 export class Tripod {
   constructor(raid, node, o = {}) {
@@ -19,26 +46,18 @@ export class Tripod {
     this.attack = 'idle'; this.attackT = 2 + Math.random() * 2; this.beamPt = new THREE.Vector3(); this.chargeDmg = 0; this.hymnT = 8 + Math.random() * 30; this.stunCount = 0; this.sink = 0; this.deadT = 0; this.tilt = new THREE.Vector3();
     this.group = new THREE.Group(); raid.gfx.scene.add(this.group);
     this.emit = Mats.emit_cyan.clone(); this.emit.emissive.setHex(STATE_COL.patrol); this.emitCol = new THREE.Color(STATE_COL.patrol);
-    const g = Assets.models['scene:actors/tripod'];
-    const prep = (obj) => { obj.traverse((m) => { if (m.isMesh) { if (m.userData.matName === 'emit_cyan') m.material = this.emit; m.castShadow = true; m.frustumCulled = false; } }); return obj; };
-    this.legs = [];
-    if (g && g.scene.getObjectByName('Hull')) {
-      const src = g.scene; const hull = this.hull = prep(src.getObjectByName('Hull').clone(true)); hull.position.set(0, 0, 0); hull.rotation.set(0, 0, 0);
-      this.eye = hull.getObjectByName('Eye'); this.emitter = hull.getObjectByName('Emitter'); this.emitTip = hull.getObjectByName('EmitterTip');
-      this.hips = ['HipA', 'HipB', 'HipC'].map((n, i) => { const h = hull.getObjectByName(n); return h ? h.position.clone() : new THREE.Vector3(...HIP_DEF[i]); });
-      for (let i = 0; i < 3; i++) { const up = prep(src.getObjectByName('LegUpper').clone(true)), lo = prep(src.getObjectByName('LegLower').clone(true)), ft = prep(src.getObjectByName('Foot').clone(true)); for (const p of [up, lo, ft]) { p.position.set(0, 0, 0); p.rotation.set(0, 0, 0); p.scale.setScalar(k); this.group.add(p); } this.legs.push({ up, lo, ft }); }
-      hull.scale.setScalar(k);
-    } else {
-      const hull = this.hull = new THREE.Group(); const body = new THREE.Mesh(addWhite(new THREE.SphereGeometry(3.4, 20, 14)), Mats.alien_hull); body.scale.set(1, 0.62, 1.25); body.castShadow = true; hull.add(body);
-      this.eye = new THREE.Group(); this.eye.position.set(0, -0.3, 3.9); const lens = new THREE.Mesh(addWhite(new THREE.SphereGeometry(0.75, 14, 10)), this.emit); this.eye.add(lens); hull.add(this.eye);
-      this.emitter = new THREE.Group(); this.emitter.position.set(0, -1.6, 2.6); const bar = new THREE.Mesh(addWhite(new THREE.CylinderGeometry(0.2, 0.3, 2.5, 8)), Mats.alien_joint); bar.rotation.x = Math.PI / 2; bar.position.z = 1.25; this.emitter.add(bar); this.emitTip = new THREE.Object3D(); this.emitTip.position.z = 2.5; this.emitter.add(this.emitTip); hull.add(this.emitter);
-      this.hips = HIP_DEF.map((h) => new THREE.Vector3(...h));
-      for (let i = 0; i < 3; i++) { const mk = (len, r0, r1) => { const gm = addWhite(new THREE.CylinderGeometry(r1, r0, len, 8)); gm.translate(0, len / 2, 0); const m = new THREE.Mesh(gm, Mats.alien_joint); m.castShadow = true; m.frustumCulled = false; this.group.add(m); return m; }; const up = mk(11, 0.45, 0.32), lo = mk(13, 0.32, 0.18); const ft = new THREE.Mesh(addWhite(new THREE.CylinderGeometry(0.4, 1.2, 0.9, 3)), Mats.alien_hull); ft.geometry.translate(0, 0.45, 0); ft.castShadow = true; this.group.add(ft); for (const p of [up, lo, ft]) p.scale.setScalar(k); this.legs.push({ up, lo, ft }); }
-      hull.scale.setScalar(k);
-    }
+    // caste: 'pyre' hunts and burns, 'gleaner' collects
+    this.type = o.type === 'gleaner' ? 'gleaner' : 'pyre'; const M = this.model = this.type === 'gleaner' ? buildGleaner(this.emit) : buildPyre(this.emit);
+    this.hull = M.hull; this.eye = M.eye; this.emitter = M.emitter; this.emitTip = M.emitTip; this.hips = M.hips; this.hull.scale.setScalar(k);
+    this.legs = []; for (let i = 0; i < 3; i++) { const ch = new Chain(this.group, 16, Mats.alien_hull, true), ft = footMesh(); ft.scale.setScalar(k); this.group.add(ft); this.legs.push({ ch, ft, knee: new THREE.Vector3() }); }
     this.group.add(this.hull);
     for (let i = 0; i < 3; i++) { const L = this.legs[i]; L.rest = new THREE.Vector3(this.hips[i].x, 0, this.hips[i].z).normalize().multiplyScalar(this.restR); L.foot = new THREE.Vector3(); L.from = new THREE.Vector3(); L.to = new THREE.Vector3(); L.stepT = -1; L.out = new THREE.Vector3(this.hips[i].x, 0, this.hips[i].z).normalize(); this._ideal(i, L.foot); }
     this.lastStep = 0; this.stepOrder = 0;
+    if (this.type === 'gleaner') {
+      this.tents = M.roots.map((r) => new Tentacle(this, r, 'claw')); this.probeT = new Tentacle(this, M.probeRoot, 'probe');
+      this.caught = 1 + Math.floor(Math.random() * 3); this.probe = { mode: 'idle', t: 14 + Math.random() * 20, sus: 0, ind: null, blind: 0, wpT: 0, look: null, wp: new THREE.Vector3() };
+      this.grab = { mode: 'idle', t: 0, who: null, cd: 4, grip: 0, tent: this.tents[0], n: 0, block: 0 };
+    }
     // searchlight
     this.cone = makeLightCone(70 * k, 12 * k); this.group.add(this.cone);
     this.spot = new THREE.SpotLight(0xcfefff, 3200, 110 * k, 0.19, 0.5, 1.6); this.group.add(this.spot, this.spot.target);
@@ -62,13 +81,18 @@ export class Tripod {
   }
   stun() {
     if (this.state === 'dead' || this.puppet) return; const d = Math.max(5, 12 - this.stunCount * (this.boss ? 2 : 0)); this.stunCount++;
+    if (this.tents) { this._release(true); this._probeEnd(10); }
     this.setState('stunned'); this.t = d; this.attack = 'idle'; this.beam.visible = false; this.beamLight.intensity = 0; this.raid.audio.stopLoop('beam' + this.id); this.raid.audio.play('tripod_stun', { pos: this.pos, max: 300 });
   }
   // returns damage applied
   hit(point, dmg, weapon, from) {
     if (this.state === 'dead' || this.puppet) return 0; const mul = weapon ? weapon.tripodMul : 0.05;
+    if (this.type === 'gleaner') {
+      if (this.grab.mode === 'lift' && this.grab.who && !this.grab.who.isRival) this.grab.grip -= dmg * 1.1; // gunfire loosens its hold
+      if (this.probe.mode !== 'idle' && point.distanceTo(this.probeT.tip) < 1.6 * this.k) { this.probe.hp = (this.probe.hp ?? 60) - dmg; this.raid.fx.impact(point, _a.set(0, 1, 0), 'alien'); this.raid.audio.play('impact_alien', { pos: point, max: 120, vol: 1 }); if (this.probe.hp <= 0) { this.probe.hp = 60; this._probeEnd(18); this.raid.toast('Its probe recoils — blinded'); this.lastKnown.copy((from || this.raid.player).pos); if (this.state === 'patrol') { this.setState('investigate'); this.t = 12; } } return dmg * 0.2; }
+    }
     const eyeOpen = this.attack === 'charge' || this.attack === 'fire' || this.state === 'stunned';
-    const onEye = point.distanceTo(this.eyeWorld) < 1.7 * this.k;
+    const onEye = point.distanceTo(this.eyeWorld) < (this.model.eyeR + 0.5) * this.k;
     let d = dmg * mul * 0.5; if (onEye) d = eyeOpen ? dmg * Math.max(mul, 0.35) * 1.5 : dmg * mul;
     if (this.state === 'stunned') d *= 1.25;
     this.hp -= d; this.raid.fx.impact(point, _a.copy(point).sub(this.pos).normalize(), 'alien'); this.raid.audio.play('impact_alien', { pos: point, max: 120, vol: onEye ? 1 : 0.6 });
@@ -78,7 +102,7 @@ export class Tripod {
     return d;
   }
   die() {
-    if (this.state === 'dead') return; this.state = 'dead'; this.deadT = 0; this.beam.visible = false; this.beamLight.intensity = 0; this.cone.visible = false; this.spot.intensity = 0; const A = this.raid.audio; A.stopLoop('beam' + this.id); A.stopLoop('servo' + this.id);
+    if (this.state === 'dead') return; if (this.tents && !this.puppet) { this._release(true); this._probeEnd(0); } this.state = 'dead'; this.deadT = 0; this.beam.visible = false; this.beamLight.intensity = 0; this.cone.visible = false; this.spot.intensity = 0; const A = this.raid.audio; A.stopLoop('beam' + this.id); A.stopLoop('servo' + this.id);
     A.play('tripod_death', { pos: this.pos, max: 600, vol: 1, jitter: 0 }); this.fallDir = new THREE.Vector3(Math.sin(this.yaw + 0.6), 0, Math.cos(this.yaw + 0.6)); this.raid.onTripodDeath(this);
   }
 
@@ -129,11 +153,15 @@ export class Tripod {
       if (!tg || tg.dead || tg.downed) { this.target = null; this.suspicion = 0.4; this.setState('search'); this.t = 10; }
       else {
         const vis = this._see(tg, dt); if (vis > 0) { this.lostT = 0; this.lastKnown.copy(tg.pos); } else this.lostT += dt;
+        if (this.type === 'gleaner' && (this.probe.mode !== 'idle' || this.grab.mode !== 'idle')) this.lostT = Math.min(this.lostT, 6);
         if (this.lostT > 9 && this.attack === 'idle') { this.setState('search'); this.t = 16; this.suspicion = 0.5; this.target = null; raid.onTripodLost(this); }
-        const hd = Math.hypot(this.lastKnown.x - this.pos.x, this.lastKnown.z - this.pos.z); if (hd > 38) moveTo = this.lastKnown; else if (hd < 14 && this.attack === 'idle') { moveTo = { x: this.pos.x * 2 - this.lastKnown.x, z: this.pos.z * 2 - this.lastKnown.z }; speed = 2 * this.k; }
-        this._attack(dt, tg, vis);
+        const hd = Math.hypot(this.lastKnown.x - this.pos.x, this.lastKnown.z - this.pos.z);
+        if (this.type === 'gleaner') { if (hd > 21) moveTo = this.lastKnown; this._gather(dt, tg, vis); }
+        else { if (hd > 38) moveTo = this.lastKnown; else if (hd < 14 && this.attack === 'idle') { moveTo = { x: this.pos.x * 2 - this.lastKnown.x, z: this.pos.z * 2 - this.lastKnown.z }; speed = 2 * this.k; }
+        this._attack(dt, tg, vis); }
       }
     } else if (this.state === 'stunned') { if (this.t <= 0) { const who = raid.nearestPlayer(this.pos); this.setState('hunt'); this.target = who; this.lastKnown.copy(who.pos); this.lostT = 0; } }
+    if (this.type === 'gleaner') { if (this.state !== 'stunned') this._probe(dt); this._grabUpdate(dt); if (this.probe.mode !== 'idle' || this.grab.mode === 'lift' || this.grab.mode === 'reach') { const pd = this.probe.ind && this.probe.mode !== 'idle' ? Math.hypot(this.probe.ind.x - this.pos.x, this.probe.ind.z - this.pos.z) : 0; moveTo = pd > 30 * this.k ? this.probe.ind : null; } }
     // ---------- locomotion
     if (this.attack === 'charge' || this.attack === 'fire') speed *= 0.25;
     if (moveTo && this.state !== 'stunned') {
@@ -170,10 +198,11 @@ export class Tripod {
     if (this.puppet && this.netS) wantPt.set(this.netS[7], this.state === 'hunt' ? 0.8 : 0, this.netS[8]);
     this.lookPt.lerp(wantPt, Math.min(1, dt * (this.puppet ? 6 : this.state === 'hunt' ? 3.2 : 1.5)));
     this._pose(dt);
+    if (this.tents) { const tm = raid.time; for (const t of this.tents) t.update(dt, tm); this.probeT.update(dt, tm); const pc = this.probeT.cone; pc.visible = this.probe.mode === 'sweep' || this.probe.mode === 'deploy'; if (pc.visible) pc.material.uniforms.col.value.copy(this.emitCol).lerp(_white, 0.5); const cp = this.model.captives; for (let i = 0; i < cp.length; i++) cp[i].visible = i < this.caught; }
     // sounds
     A.loop('servo' + this.id, 'tripod_servo_loop', 0.35 + Math.min(0.5, this.speed * 0.12), this.pos, 150, 0.85 + this.speed * 0.05);
     // emissive colour
-    const tc = this.state === 'hunt' && this.attack === 'charge' ? 0xffffff : STATE_COL[this.state]; this.emitCol.lerp(_col.setHex(tc), Math.min(1, dt * 4)); this.emit.emissive.copy(this.emitCol);
+    const tc = this.state === 'hunt' && this.attack === 'charge' ? 0xffffff : this.type === 'gleaner' && this.state === 'patrol' ? 0xb48cff : this.grab && this.grab.mode === 'windup' ? 0xffffff : STATE_COL[this.state]; this.emitCol.lerp(_col.setHex(tc), Math.min(1, dt * 4)); this.emit.emissive.copy(this.emitCol);
     this.emit.emissiveIntensity = this.state === 'stunned' ? 0.4 + Math.random() * 1.5 * (Math.random() < 0.2 ? 1 : 0) : (this.attack === 'charge' ? 4 + this.attackP * 14 : 4.5);
     this.cone.material.uniforms.col.value.copy(this.emitCol).lerp(_white, 0.45); this.spot.color.copy(this.cone.material.uniforms.col.value);
     const on = this.state !== 'stunned'; this.cone.material.uniforms.power.value = on ? 1 : 0; this.spot.intensity = on ? 3200 * this.k : 0;
@@ -198,6 +227,7 @@ export class Tripod {
       this.attack = at;
     }
     this.attackP = s[14];
+    if (this.tents) this._netGleaner(dt, s);
     if (at === 'fire') { const k = Math.min(1, dt * 10); this.beamPt.x += (s[9] - this.beamPt.x) * k; this.beamPt.z += (s[10] - this.beamPt.z) * k; this._beam(dt); }
     const lp = raid.player, d = Math.hypot(lp.pos.x - this.pos.x, lp.pos.z - this.pos.z);
     lp.detect = Math.max(lp.detect, st === 'hunt' && this.target === lp ? 1 : d < 90 ? this.suspicion * (1 - d / 140) : 0);
@@ -231,6 +261,93 @@ export class Tripod {
       else if (direct && d < 5.5 && h === raid.player) raid.heatNear = Math.max(raid.heatNear, 1 - d / 5.5); }
     raid.noise(end, 60, 0.2, this);
   }
+  // extra snapshot fields for a collector: probe (mode, tip, suspicion, who it watches), claw (mode, tip, who it holds, grip), baskets
+  netExtra(pid) { const P = this.probe, G = this.grab, pt = this.probeT.tip, ct = G.tent.tip, r = (v) => Math.round(v * 10) / 10; return [['idle', 'deploy', 'sweep'].indexOf(P.mode), r(pt.x), r(pt.y), r(pt.z), Math.round(P.sus * 100) / 100, pid(P.look), ['idle', 'windup', 'reach', 'lift'].indexOf(G.mode), r(ct.x), r(ct.y), r(ct.z), pid(G.who), Math.round(Math.max(0, G.grip)), this.caught, this.tents.indexOf(G.tent)]; }
+  _netGleaner(dt, s) {
+    const raid = this.raid, lp = raid.player, P = this.probe, G = this.grab, co = raid.coop; if (s.length < 29) return;
+    const pm = ['idle', 'deploy', 'sweep'][s[15]] || 'idle'; if (pm !== 'idle' && P.mode === 'idle' && lp.indoor && Math.hypot(s[16] - lp.pos.x, s[18] - lp.pos.z) < 30) raid.onProbe(this);
+    P.mode = pm; P.sus = s[19]; const watch = co ? co.targetFor(s[20]) : null; if (pm === 'idle') { this.probeT.setGoal(null); this.probeT.look = null; } else { this.probeT.speed = 14; this.probeT.setGoal(_a.set(s[16], s[17], s[18])); this.probeT.look = watch ? watch.pos : null; if (watch === lp) lp.detect = Math.max(lp.detect, Math.min(1, P.sus)); }
+    const gm = ['idle', 'windup', 'reach', 'lift'][s[21]] || 'idle', who = co ? co.targetFor(s[25]) : null, tent = this.tents[s[28]] || this.tents[0];
+    if (gm !== G.mode) { if (gm === 'windup') { raid.audio.play('tripod_charge', { pos: this.pos, max: 300, jitter: 0, rate: 1.18 }); if (who === lp) raid.onGrabWarn(this); } if (gm === 'lift' && who) { raid.audio.play('tripod_alert', { pos: this.pos, max: 200, vol: 0.8, rate: 1.3 }); if (who === lp) lp.grabbed = this; raid.onGrabbed(who, this); } if (G.mode === 'lift' && gm !== 'lift' && lp.grabbed === this) { lp.grabbed = null; lp.dropped(); } }
+    if (G.tent !== tent) { G.tent.setGoal(null); G.tent = tent; } G.mode = gm; G.who = who; G.grip = s[26]; this.caught = s[27];
+    if (gm === 'idle') { tent.setGoal(null); tent.look = null; } else { tent.speed = 22; tent.setGoal(_a.set(s[22], s[23], s[24])); if (gm === 'lift' && who === lp) { lp.pos.set(tent.tip.x, tent.tip.y - 1.1, tent.tip.z); lp.gripSeen = Math.min(lp.gripSeen ?? 100, s[26]); } }
+  }
+  // ------------------------------------------------------------ collector: probe camera
+  _humans() { const r = this.raid; const out = [r.player]; if (r.coop) for (const o of r.coop.list) out.push(o); for (const v of r.rivals) if (!v.dead) out.push(v); return out; }
+  _probeStart(ind) { const P = this.probe; if (P.mode !== 'idle' || P.blind > 0 || !ind) return; P.mode = 'deploy'; P.ind = ind; P.sus = 0; P.dug = false; P.wp.set(ind.x, 2.1, ind.z); this.probeT.speed = 12 * this.k; this.probeT.setGoal(P.wp); this.raid.audio.play('tripod_hymn', { pos: this.pos, max: 300, vol: 0.5, rate: 1.22 }); }
+  _probeEnd(blind) { const P = this.probe; if (blind) P.blind = blind; if (P.mode === 'idle') return; P.mode = 'idle'; P.t = 24 + Math.random() * 22; P.sus = 0; P.look = null; this.probeT.look = null; this.probeT.setGoal(null); }
+  _probe(dt) {
+    const P = this.probe, raid = this.raid, W = raid.world, tent = this.probeT, k = this.k; P.blind -= dt;
+    if (P.mode === 'idle') {
+      P.t -= dt; if (P.blind > 0 || this.grab.mode !== 'idle') return; let ind = null;
+      if (this.state === 'hunt' && this.target && this.target.indoor) ind = this.target.indoor;
+      else if (this.state === 'investigate' || this.state === 'search') ind = W.isIndoor(this.lastKnown.x, this.lastKnown.z);
+      else if (this.state === 'patrol' && P.t <= 0) { P.t = 26 + Math.random() * 24; let bd = 36 * k; for (const b of W.indoor) { const d = Math.hypot(b.x - this.pos.x, b.z - this.pos.z); if (d < bd) { bd = d; ind = b; } } }
+      if (ind && Math.hypot(ind.x - this.pos.x, ind.z - this.pos.z) < 44 * k) this._probeStart(ind);
+      return;
+    }
+    const ind = P.ind, tip = tent.tip;
+    if (P.mode === 'deploy') {
+      // it digs in: the head punches through the roof in a burst of dust
+      if (!P.dug && tip.y < 5 && Math.hypot(tip.x - ind.x, tip.z - ind.z) < Math.max(ind.hx, ind.hz) + 1) { P.dug = true; raid.fx.dust(_a.set(tip.x, 3.2, tip.z), 2.2, 14, 0.4); raid.audio.play('explosion', { pos: tip, max: 110, vol: 0.5, rate: 1.5 }); raid.noise(tip, 30, 0.3, this); const lp = raid.player; if (lp.indoor === ind) { raid.gfx.addShake(0.5); raid.onProbe(this); } }
+      if (tip.distanceTo(P.wp) < 0.7) { P.mode = 'sweep'; P.t = 10 + Math.random() * 5; P.wpT = 0; }
+      return;
+    }
+    if (P.mode === 'sweep') {
+      P.t -= dt; P.wpT -= dt;
+      let best = null, bv = 0;
+      for (const h of this._humans()) { if (h.indoor !== ind || h.dead || h.downed || h.grabbed) continue; const hy = h.pos.y + (h.crouch ? 0.6 : 1.2), d = Math.hypot(h.pos.x - tip.x, hy - tip.y, h.pos.z - tip.z); if (d > 11) continue; if (d > 1.5 && !W.los(tip.x, tip.y, tip.z, h.pos.x, hy, h.pos.z)) continue;
+        const sp = h.speedNow || 0; let v = h.crouch ? (sp > 0.3 ? 0.55 : (d < 1.9 ? 0.5 : 0)) : (sp > 5 ? 2.2 : sp > 0.3 ? 1.3 : 0.75); v *= 1.25 - d / 11; if (v > bv) { bv = v; best = h; } }
+      if (best) { P.sus = Math.min(1.2, P.sus + bv * dt * 0.8); P.look = best; if (P.sus > 0.35) { P.wp.set(best.pos.x + (tip.x - best.pos.x) * 0.5, 1.7, best.pos.z + (tip.z - best.pos.z) * 0.5); P.wpT = 0.6; tent.speed = 2.6; tent.setGoal(P.wp); } if (best === raid.player) { best.detect = Math.max(best.detect, Math.min(1, P.sus)); best.seenBy = this; } }
+      else { P.sus = Math.max(0, P.sus - dt * 0.12); P.look = null; }
+      tent.look = P.look ? P.look.pos : null;
+      if (P.sus >= 1 && best) { this.target = best; this.lastKnown.copy(best.pos); this.suspicion = 1; this.lostT = 0; if (this.state !== 'hunt') this.setState('hunt'); if (this.grab.mode === 'idle' && this.grab.cd <= 0) this._grabStart(best); }
+      if (P.wpT <= 0) { P.wpT = 1.3 + Math.random() * 1.2; const lx = (Math.random() * 2 - 1) * Math.max(0.5, ind.hx - 2.3), lz = (Math.random() * 2 - 1) * Math.max(0.5, ind.hz - 2.3); P.wp.set(ind.x + lx * ind.c + lz * ind.s, 1.3 + Math.random() * 0.9, ind.z - lx * ind.s + lz * ind.c); tent.speed = 4.4; tent.setGoal(P.wp); }
+      if (P.t <= 0 && this.grab.mode === 'idle' && P.sus < 0.3) this._probeEnd(0);
+    }
+  }
+  // ------------------------------------------------------------ collector: seizing people
+  _gather(dt, tg, vis) {
+    const G = this.grab; if (G.mode !== 'idle' || G.cd > 0 || !tg || tg.dead || tg.downed || tg.grabbed) return;
+    if (tg.indoor) return; // indoors the probe has to find them first
+    if (vis > 0 && Math.hypot(tg.pos.x - this.pos.x, tg.pos.z - this.pos.z) < 34 * this.k) this._grabStart(tg);
+  }
+  _grabStart(tg) {
+    const G = this.grab, raid = this.raid; G.mode = 'windup'; G.t = 1.2; G.who = tg; G.block = 0; G.burst = false; let bd = 1e9; for (const t of this.tents) { const d = t.rootW.distanceToSquared(tg.pos); if (d < bd) { bd = d; G.tent = t; } }
+    raid.audio.play('tripod_charge', { pos: this.pos, max: 300, jitter: 0, rate: 1.18 }); if (tg === raid.player) raid.onGrabWarn(this);
+  }
+  _release(broke) {
+    const G = this.grab, raid = this.raid; if (!G || G.mode === 'idle') return; const tg = G.who, held = G.mode === 'lift';
+    if (held && tg) { tg.grabbed = null; if (tg === raid.player) tg.dropped(); else if (tg.remote && raid.coop) raid.coop.send('rel', { id: this.id }, tg.peer); else if (tg.isRival) tg.dropped(); }
+    if (broke && held) { raid.audio.play('tripod_stun', { pos: this.pos, max: 260, rate: 1.35 }); raid.fx.impact(G.tent.tip, _a.set(0, 1, 0), 'alien'); }
+    G.mode = 'idle'; G.who = null; G.cd = broke ? 8 : 4; G.tent.look = null; G.tent.setGoal(null);
+  }
+  struggle(a) { const G = this.grab; if (G && G.mode === 'lift') G.grip -= a; }
+  _grabUpdate(dt) {
+    const G = this.grab, raid = this.raid, W = raid.world, tent = G.tent, tg = G.who, k = this.k; G.cd -= dt; if (G.mode === 'idle') return;
+    if (!tg || tg.dead || (G.mode !== 'lift' && (tg.downed || tg.grabbed)) || this.state === 'stunned') { this._release(false); return; }
+    const ty = tg.pos.y + (tg.crouch ? 0.7 : 1.1);
+    if (G.mode === 'windup') { // rears back before it strikes
+      G.t -= dt; _a.set(tg.pos.x - tent.rootW.x, 0, tg.pos.z - tent.rootW.z).normalize(); _b.copy(tent.rootW).addScaledVector(_a, 6 * k); _b.y = tent.rootW.y - 2 * k; tent.speed = 14; tent.setGoal(_b); tent.look = tg.pos;
+      if (G.t <= 0) { G.mode = 'reach'; G.t = 3; tent.speed = 17 * k; }
+    } else if (G.mode === 'reach') {
+      G.t -= dt; _b.set(tg.pos.x, ty, tg.pos.z); tent.setGoal(_b); const tip = tent.tip, d = tip.distanceTo(_b);
+      const viaProbe = tg.indoor && this.probe.mode === 'sweep' && this.probe.ind === tg.indoor;
+      if (d < 1.35) { // seized
+        G.mode = 'lift'; G.n++; G.grip = tg.isRival ? 1e9 : 100 + 22 * (G.n - 1); tg.grabbed = this; G.t = 0; raid.audio.play('tripod_alert', { pos: tip, max: 200, vol: 0.8, rate: 1.3 }); raid.onGrabbed(tg, this); tent.speed = 4.6 * k; return; }
+      if (!viaProbe && d > 1.5) { _c.subVectors(_b, tip).multiplyScalar(1 / d); if (W.raycast(tip.x, tip.y, tip.z, _c.x, _c.y, _c.z, d) < d - 0.6 && tip.y < 6) G.block += dt; else G.block = Math.max(0, G.block - dt * 2); }
+      if (G.block > 0.3 || G.t <= 0 || tent.rootW.distanceTo(_b) > 46 * k || (tg.indoor && !viaProbe)) { if (G.block > 0.3) { raid.fx.dust(tip, 1.4, 8, 0.4); raid.audio.play('impact_alien', { pos: tip, max: 100 }); } if (tg === raid.player) raid.toast('It missed. Keep something solid between you.'); this._release(false); }
+    } else if (G.mode === 'lift') {
+      // carried up to the baskets; a player can tear loose on the way
+      const cage = this.model.cages[tent.root.x > 0 ? 0 : 1]; _b.copy(cage.center).applyMatrix4(this.hull.matrixWorld); _b.y += 1.2 * k; tent.setGoal(_b); tent.look = null;
+      if (tg.indoor && !G.burst && tent.tip.y > 3.6) { G.burst = true; raid.fx.dust(_a.set(tent.tip.x, 3.4, tent.tip.z), 2.4, 16, 0.4); raid.audio.play('explosion', { pos: tent.tip, max: 120, vol: 0.55, rate: 1.4 }); }
+      if (!tg.remote) tg.pos.set(tent.tip.x, tent.tip.y - 1.1, tent.tip.z); // a remote runner follows the tip from the snapshot
+      if (G.grip <= 0) { if (tg === raid.player) raid.toast('You tear loose'); this._release(true); return; }
+      if (tent.tip.distanceTo(_b) < 1.2) { // caged
+        this.caught = Math.min(6, this.caught + 1); tg.grabbed = null; if (tg === raid.player) tg.taken(this); else if (tg.remote && raid.coop) raid.coop.send('taken', { id: this.id }, tg.peer); else if (tg.isRival) tg.taken();
+        raid.audio.play('tripod_hymn', { pos: this.pos, max: 420, vol: 0.9, rate: 0.9 }); G.mode = 'idle'; G.who = null; G.cd = 7; tent.setGoal(null); this.target = null; this.suspicion = 0.3; if (this.state === 'hunt') { this.setState('search'); this.t = 8; } }
+    }
+  }
   _footfall(p) {
     const raid = this.raid; const dp = Math.hypot(p.x - raid.player.pos.x, p.z - raid.player.pos.z);
     raid.audio.play('tripod_step', { pos: p, max: 240, vol: 1, delayByDist: true }); raid.fx.dust(p, 2.4 * this.k, dp < 90 ? 12 : 0, 0.36);
@@ -257,8 +374,7 @@ export class Tripod {
       const cosA = THREE.MathUtils.clamp((this.U * this.U + d * d - this.L * this.L) / (2 * this.U * d), -1, 1); const sinA = Math.sqrt(1 - cosA * cosA);
       const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw); const pole = _d.set(L.out.x * cy + L.out.z * sy, 1.15, -L.out.x * sy + L.out.z * cy); pole.addScaledVector(dir, -pole.dot(dir)).normalize();
       const knee = pole.multiplyScalar(this.U * sinA).addScaledVector(dir, this.U * cosA).add(hip);
-      L.up.position.copy(hip); L.up.quaternion.setFromUnitVectors(UP, _c.subVectors(knee, hip).normalize());
-      L.lo.position.copy(knee); const lowDir = _c.subVectors(ankle, knee); const ll = lowDir.length(); lowDir.normalize(); L.lo.quaternion.setFromUnitVectors(UP, lowDir); L.lo.scale.set(k, k * Math.min(1.08, ll / this.L), k);
+      this._leg(L, hip, knee, ankle);
       L.ft.position.copy(L.foot); L.ft.rotation.y = this.yaw + Math.atan2(L.out.x, L.out.z);
     }
   }
@@ -272,14 +388,17 @@ export class Tripod {
       if (!this.landed && f >= 1) { this.landed = true; raid.gfx.addShake(1.4); raid.fx.dust(this.pos, 8, 40, 0.3); raid.fx.explosion(_a.copy(this.pos), 2.2, [0.5, 0.9, 1]); raid.audio.play('explosion', { pos: this.pos, max: 500 }); raid.world.addCol(this.pos.x, this.pos.z, 3.4 * this.k, 4.2 * this.k, this.yaw, 0, 4.5 * this.k, 0); raid.spawnCore(this); }
     } else if (Math.random() < dt * 1.5) raid.fx.smoke.spawn(this.pos.x, this.pos.y + 1, this.pos.z, 0.4, 1.6, 0.2, 2, 5, 0.07, 0.07, 0.08, 0.4, 1.4, -0.05, 0.1);
   }
-  _legsOnly() { const k = this.k; this.hull.updateMatrixWorld(true); for (let i = 0; i < 3; i++) { const L = this.legs[i]; const hip = _a.copy(this.hips[i]).multiplyScalar(k).applyMatrix4(_m.makeRotationFromEuler(this.hull.rotation)).add(this.pos); const ankle = _b.copy(L.foot); ankle.y = 0.9 * k; const dir = _c.subVectors(ankle, hip); let d = Math.min(dir.length(), this.U + this.L - 0.3); dir.normalize(); const cosA = THREE.MathUtils.clamp((this.U * this.U + d * d - this.L * this.L) / (2 * this.U * d), -1, 1), sinA = Math.sqrt(1 - cosA * cosA); const pole = _d.set(L.out.x, 0.6, L.out.z); pole.addScaledVector(dir, -pole.dot(dir)).normalize(); const knee = pole.multiplyScalar(this.U * sinA).addScaledVector(dir, this.U * cosA).add(hip); if (knee.y < 0.4) knee.y = 0.4; L.up.position.copy(hip); L.up.quaternion.setFromUnitVectors(UP, _c.subVectors(knee, hip).normalize()); L.lo.position.copy(knee); L.lo.quaternion.setFromUnitVectors(UP, _c.subVectors(ankle, knee).normalize()); } }
+  _legsOnly() { const k = this.k; this.hull.updateMatrixWorld(true); for (let i = 0; i < 3; i++) { const L = this.legs[i]; const hip = _a.copy(this.hips[i]).multiplyScalar(k).applyMatrix4(_m.makeRotationFromEuler(this.hull.rotation)).add(this.pos); const ankle = _b.copy(L.foot); ankle.y = 0.9 * k; const dir = _c.subVectors(ankle, hip); let d = Math.min(dir.length(), this.U + this.L - 0.3); dir.normalize(); const cosA = THREE.MathUtils.clamp((this.U * this.U + d * d - this.L * this.L) / (2 * this.U * d), -1, 1), sinA = Math.sqrt(1 - cosA * cosA); const pole = _d.set(L.out.x, 0.6, L.out.z); pole.addScaledVector(dir, -pole.dot(dir)).normalize(); const knee = pole.multiplyScalar(this.U * sinA).addScaledVector(dir, this.U * cosA).add(hip); if (knee.y < 0.4) knee.y = 0.4; this._leg(L, hip, knee, ankle); } }
+  // a leg is a flexible armoured chain: a curve from hip to ankle that bows out through the knee
+  _leg(L, hip, knee, ankle) { _e.copy(knee).multiplyScalar(2).addScaledVector(hip, -0.5).addScaledVector(ankle, -0.5); L.knee.copy(knee); L.ch.lay(hip, _e, ankle, 0.66 * this.k, 0.34 * this.k); }
   // ray test for bullets: returns t or -1
   rayHit(o, d, maxT) {
     let best = -1; const test = (c, r) => { _a.subVectors(c, o); const tc = _a.dot(d); if (tc < 0) return; const d2 = _a.lengthSq() - tc * tc; if (d2 > r * r) return; const t = tc - Math.sqrt(r * r - d2); if (t > 0 && t < maxT && (best < 0 || t < best)) best = t; };
-    test(this.eyeWorld, 1.25 * this.k); test(this.pos, 3.7 * this.k);
+    test(this.eyeWorld, this.model.eyeR * this.k); test(this.pos, this.model.hitR * this.k);
+    if (this.tents) { if (this.probe.mode !== 'idle') test(this.probeT.tip, 0.95 * this.k); if (this.grab.mode !== 'idle') test(this.grab.tent.tip, 0.9 * this.k); }
     return best;
   }
-  dispose() { this.raid.gfx.scene.remove(this.group); this.raid.audio.stopLoop('beam' + this.id); this.raid.audio.stopLoop('servo' + this.id); this.emit.dispose(); }
+  dispose() { this.raid.gfx.scene.remove(this.group); this.raid.audio.stopLoop('beam' + this.id); this.raid.audio.stopLoop('servo' + this.id); this.emit.dispose(); for (const L of this.legs) L.ch.dispose(); if (this.tents) { for (const t of this.tents) t.dispose(); this.probeT.dispose(); } }
 }
 
 // ---------------------------------------------------------------- Lantern drone
