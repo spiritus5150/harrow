@@ -314,20 +314,46 @@ export class World {
     const names = new Map(); for (const p of this.places) names.set(p.dir + '/' + p.model, p);
     let done = 0; const total = names.size;
     await Promise.all([...names.values()].map((p) => Assets.loadStatic(p.model, p.dir).then(() => { done++; onProgress && onProgress(0.4 + 0.5 * done / total); })));
-    const groups = new Map();
-    for (const p of this.places) { const sx = Math.floor(p.x / SECTOR), sz = Math.floor(p.z / SECTOR); const key = sx + '_' + sz + '|' + p.dir + '/' + p.model; let g = groups.get(key); if (!g) groups.set(key, g = { model: Assets.models[p.dir + '/' + p.model], items: [] }); g.items.push(p); }
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
-    this.sectorMeshes = [];
-    for (const g of groups.values()) {
-      const big = g.model.bbox.max.y - g.model.bbox.min.y > 1.2;
-      for (const part of g.model.parts) {
-        const tintable = part.matName === 'car_paint' || part.matName === 'fabric';
-        const im = new THREE.InstancedMesh(part.geometry, part.material, g.items.length);
-        g.items.forEach((p, i) => { q.setFromAxisAngle(up, p.yaw); v.set(p.x, p.y, p.z); sc.setScalar(p.scale); m4.compose(v, q, sc); im.setMatrixAt(i, m4); if (tintable) { col.setHex(p.tint || 0x8a8a8a); im.setColorAt(i, col); } });
-        im.instanceMatrix.needsUpdate = true; im.castShadow = big || part.geometry.attributes.position.count > 300; im.receiveShadow = true;
-        im.computeBoundingSphere(); this.group.add(im); this.sectorMeshes.push(im);
+    // Static batching: everything in a sector that shares a material becomes one mesh. Most props stand alone in their
+    // sector, so drawing them per model cost thousands of draw calls a frame; this is a few hundred.
+    const groups = new Map(); const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), col = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
+    for (const p of this.places) {
+      const model = Assets.models[p.dir + '/' + p.model]; if (!model) continue; const sx = Math.floor(p.x / SECTOR), sz = Math.floor(p.z / SECTOR);
+      const big = model.bbox.max.y - model.bbox.min.y > 1.2;
+      for (const part of model.parts) {
+        const g = part.geometry, vc = g.attributes.position.count, cast = big || vc > 300;
+        const key = sx + '_' + sz + '|' + part.material.uuid + '|' + (cast ? 1 : 0); let G = groups.get(key); if (!G) groups.set(key, G = { material: part.material, cast, items: [], verts: 0, idx: 0 });
+        G.items.push({ g, p, tint: part.matName === 'car_paint' || part.matName === 'fabric' ? (p.tint || 0x8a8a8a) : null }); G.verts += vc; G.idx += g.index ? g.index.count : vc;
       }
     }
+    this.sectorMeshes = [];
+    for (const G of groups.values()) {
+      const pos = new Float32Array(G.verts * 3), nor = new Int16Array(G.verts * 3), uv = new Float32Array(G.verts * 2), cl = new Uint16Array(G.verts * 3), idx = G.verts > 65535 ? new Uint32Array(G.idx) : new Uint16Array(G.idx);
+      let vo = 0, io = 0;
+      for (const it of G.items) {
+        const g = it.g, p = it.p, A = g.attributes, n = A.position.count; q.setFromAxisAngle(up, p.yaw); v.set(p.x, p.y, p.z); sc.setScalar(p.scale); m4.compose(v, q, sc); const e = m4.elements, is = 1 / (p.scale || 1);
+        let tr = 1, tg = 1, tb = 1; if (it.tint !== null) { col.setHex(it.tint); tr = col.r; tg = col.g; tb = col.b; }
+        const P = A.position, N = A.normal, U = A.uv, C = A.color;
+        for (let i = 0; i < n; i++) {
+          const x = P.getX(i), y = P.getY(i), z = P.getZ(i), o = (vo + i) * 3;
+          pos[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+          if (N) { const nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i); nor[o] = Math.round((e[0] * nx + e[4] * ny + e[8] * nz) * is * 32767); nor[o + 1] = Math.round((e[1] * nx + e[5] * ny + e[9] * nz) * is * 32767); nor[o + 2] = Math.round((e[2] * nx + e[6] * ny + e[10] * nz) * is * 32767); } else nor[o + 1] = 32767;
+          if (U) { uv[(vo + i) * 2] = U.getX(i); uv[(vo + i) * 2 + 1] = U.getY(i); }
+          const cr = C ? C.getX(i) : 1, cg = C ? C.getY(i) : 1, cb = C ? C.getZ(i) : 1; cl[o] = Math.min(65535, Math.max(0, cr * tr * 65535)); cl[o + 1] = Math.min(65535, Math.max(0, cg * tg * 65535)); cl[o + 2] = Math.min(65535, Math.max(0, cb * tb * 65535));
+        }
+        if (g.index) { const I = g.index.array; for (let i = 0; i < I.length; i++) idx[io++] = I[i] + vo; } else for (let i = 0; i < n; i++) idx[io++] = vo + i;
+        vo += n;
+      }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('color', new THREE.BufferAttribute(cl, 3, true)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      geo.computeBoundingSphere(); geo.computeBoundingBox();
+      const mesh = new THREE.Mesh(geo, G.material); mesh.castShadow = G.cast; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.userData.big = G.cast; this.group.add(mesh); this.sectorMeshes.push(mesh);
+    }
+  }
+
+  // hide what the fog already hides: whole sectors past the fog wall, small props well before it
+  cull(cam, dens) {
+    const far = Math.min(900, 2.1 / Math.max(dens, 0.002)), near = far * 0.55;
+    for (const m of this.sectorMeshes || []) { const b = m.geometry.boundingSphere; const d = Math.hypot(b.center.x - cam.x, b.center.y - cam.y, b.center.z - cam.z) - b.radius; m.visible = d < (m.userData.big ? far : near); }
   }
 
   buildGround() {
@@ -464,7 +490,7 @@ export class World {
   update(dt) { if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } }
   dispose() {
     this.gfx.scene.remove(this.group);
-    for (const m of this.sectorMeshes || []) m.dispose();
+    for (const m of this.sectorMeshes || []) m.geometry.dispose();
     for (const d of this.disposables) d.dispose && d.dispose();
   }
 }

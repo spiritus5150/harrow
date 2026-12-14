@@ -146,13 +146,13 @@ export class Gfx {
   setQuality(q) {
     this.quality = q; this.scale = 1;
     this.sun.shadow.mapSize.setScalar(q === 0 ? 1024 : 2048);
-    if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } this.shadowDirty = true;
     this.bloom.enabled = true;
     this.resize();
   }
 
   async setEnv(name) {
-    const e = this.env = ENVS[name] || ENVS.dusk; this.envName = name;
+    const e = this.env = ENVS[name] || ENVS.dusk; this.envName = name; this.shadowDirty = true;
     this.fog.color.setHex(e.fog); this.fog.density = e.dens; this.baseFog = e.dens;
     const u = this.skyMat.uniforms;
     u.top.value.setHex(e.top); u.hor.value.setHex(e.fog).lerp(new THREE.Color(e.hor), 0.55); u.cloud.value = e.cloud; u.stars.value = e.stars;
@@ -187,8 +187,9 @@ export class Gfx {
     this.flash = Math.max(0, this.flash - dt * 3); u.flash.value = this.flash * 0.6;
     if (focus) {
       const d = 120;
-      this.sun.target.position.copy(focus);
-      this.sun.position.copy(focus).addScaledVector(this.sunDir, d);
+      // only moved on the frames the shadow map is redrawn, so shadows never slide against the ground
+      if ((this.frameN || 0) % 2 === 1 || this.shadowDirty) { this.sun.target.position.copy(focus);
+      this.sun.position.copy(focus).addScaledVector(this.sunDir, d); }
       // snap shadow to texels to avoid shimmer
       this.sun.target.updateMatrixWorld();
     }
@@ -198,13 +199,17 @@ export class Gfx {
       this.camera.rotation.z += Math.sin(this.shakeT) * s * 0.02;
       this.shake = Math.max(0, this.shake - dt * 1.8);
     }
+    // the sun's shadow map is redrawn every other frame: it is the second most expensive thing on screen
+    this.frameN = (this.frameN || 0) + 1; const sm = this.renderer.shadowMap; sm.autoUpdate = false; if (this.frameN % 2 === 0 || this.shadowDirty) { sm.needsUpdate = true; this.shadowDirty = false; }
     this.composer.render(dt);
     // adaptive resolution
     this.frameMs = this.frameMs * 0.95 + dt * 1000 * 0.05; this.adaptT += dt;
     if (this.adaptT > 2.5 && this.autoScale !== false) {
       this.adaptT = 0;
-      if (this.frameMs > 24 && this.scale > 0.6) { this.scale = Math.max(0.6, this.scale - 0.1); this.resize(); }
-      else if (this.frameMs < 17.2 && this.scale < 1) { this.scale = Math.min(1, this.scale + 0.05); this.resize(); }
+      // drop resolution as soon as the frame rate sags below ~50; only creep back up after it has held steady for a while
+      this.upHold = (this.upHold || 0) - 2.5;
+      if (this.frameMs > 20 && this.scale > 0.6) { this.scale = Math.max(0.6, this.scale - 0.1); this.upHold = 25; this.resize(); }
+      else if (this.frameMs < 17.2 && this.scale < 1 && this.upHold <= 0) { this.scale = Math.min(1, this.scale + 0.05); this.upHold = 10; this.resize(); }
     }
   }
 }

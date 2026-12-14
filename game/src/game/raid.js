@@ -294,6 +294,7 @@ export class Raid {
       this._music(dt); this._ambience(dt); this._radio(dt);
     }
     this.world.update(dt);
+    this.cullT = (this.cullT || 0) - dt; if (this.cullT <= 0) { this.cullT = 0.2; this.world.cull(this.gfx.camera.position, this.gfx.fog.density); }
     this.fx.update(dt, this.gfx.camera, this.world, p.pos);
     // post fx state
     const u = this.gfx.fu; u.damage.value = p.hurtT; u.low.value = p.dead ? 1 : Math.max(0, 1 - p.hp / (p.maxHp * 0.35)); u.heat.value = this.heatNear; u.scope.value = p.aimT * (p.weapon && p.weapon.def.zoom ? 0.5 : 0.08);

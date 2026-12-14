@@ -34,7 +34,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
 
   if (mode === 'touch') {
     await deploy(1, { a556: 200, a9: 60, bandage: 4, medkit: 1, emp: 2 }, [{ id: 'a556', n: 60 }, { id: 'a556', n: 60 }, { id: 'a9', n: 30 }, { id: 'bandage', n: 3 }, { id: 'medkit', n: 1 }, { id: 'emp', n: 2 }], { w1: 'w_carbine', w2: 'w_pistol', pack: 'pk_ruck' });
-    await E(() => { const r = window.__app.raid; for (const T of r.tripods) { T.pos.x += 400; } for (const v of r.rivals) v.pos.x += 400; for (const d of r.drones) d.pos.x += 400; const s = r.world.randomSpot(Math.random, (q) => q.road); r.player.pos.x = s.x; r.player.pos.z = s.z; r.player.camPitch = 0; });
+    await E(() => { const r = window.__app.raid; for (const e of [...r.tripods, ...r.rivals, ...r.drones]) { e.pos.x += 400; e.update = () => {}; } /* frozen: otherwise they walk back and kill the test player mid-run */ const s = r.world.randomSpot(Math.random, (q) => q.road); r.player.pos.x = s.x; r.player.pos.z = s.z; r.player.camPitch = 0; });
     await gt(0.3); await shot('layout');
     const vis = await E(() => [...document.querySelectorAll('.tb')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.id, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), vis: getComputedStyle(el).display !== 'none' && !el.classList.contains('hidden') }; }));
     const v = vis.filter((q) => q.vis); let overlap = []; for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) { const a = v[i], c = v[j]; if (a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h) overlap.push(a.id + '/' + c.id); }
