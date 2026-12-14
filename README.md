@@ -33,3 +33,10 @@ host (Safari → Share → Add to Home Screen). The service worker keeps the lar
 fetches code fresh when online, so the installed app also starts offline. It is not registered on
 `localhost` (append `?sw=1` to test it) or inside an embedding frame. Co-op needs the artifact's live room
 and is switched off on a plain web host.
+
+## Room-code co-op (plain web host)
+
+Outside the Claude artifact the co-op chip opens a room panel: one player hosts and gets a four-letter
+code, the other types it in. The two browsers then talk directly over a WebRTC data channel
+(`peerjs`); the public PeerJS broker is used only to introduce them. `game/test/p2p.js` covers it
+(`npx peerjs --port 9000 --path / --host 127.0.0.1` for a local broker, or `BROKER=public`).

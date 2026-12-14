@@ -53,7 +53,7 @@ class App {
     await Assets.loadManifests(); this.boot(0.3, 'Counting heads');
     await Promise.all([Assets.loadScene('tripod'), Assets.loadScene('survivor'), this.gfx.setEnv('dusk')]); this.boot(0.8, 'Listening for the Hymn');
     this.applySettings(); this.fx.setEnv(this.gfx.env);
-    this.net.init().then((ok) => { if (!ok) return; this.net.presence({ g: { s: 'hub' } }); this.net.peerCb = () => this.coopChip(); this.coopChip(); });
+    this.net.init().then(() => { if (!this.net.ok && !this.net.p2p) return; this.net.presence({ g: { s: 'hub' } }); this.net.peerCb = () => { this.coopChip(); this.roomPanel(true); }; this.coopChip(); });
     this.last = performance.now(); requestAnimationFrame((t) => this.loop(t));
     this.toTitle(true); this.boot(1, ''); setTimeout(() => this.showBoot(false), 400);
   }
@@ -63,7 +63,7 @@ class App {
   async ensureTitle(env = 'dusk') { if (!this.title) { await this.gfx.setEnv(env); this.fx.setEnv(this.gfx.env); this.title = new TitleScene(this); } }
   async toTitle(first) { this.setMode('title'); await this.ensureTitle(); this.audio.setMusic('theme_main'); this.menus.title(); }
   newGame() { this.audio.setMusic('theme_main'); this.menus.cards(INTRO_CARDS, () => { this.save.data.started = true; this.save.save(); this.deploy(MISSIONS[0]); }); }
-  async toHub() { this.setMode('hub'); if (this.net.ok) this.net.presence({ g: { s: 'hub' } }); { const S = this.save.data; for (const k in S.stash) if (!ITEMS[k] || !(S.stash[k] > 0)) delete S.stash[k]; S.plan = (S.plan || []).filter((s) => ITEMS[s.id]); for (const k of ['w1', 'w2', 'armor', 'pack']) if (S.equip[k] && !ITEMS[S.equip[k]]) S.equip[k] = null; } await this.ensureTitle(); this.audio.setMusic('shelter'); this.audio.loop('amb', 'amb_shelter_loop', 0.5); this.menus.hub(); }
+  async toHub() { this.setMode('hub'); this.net.presence({ g: { s: 'hub' } }); { const S = this.save.data; for (const k in S.stash) if (!ITEMS[k] || !(S.stash[k] > 0)) delete S.stash[k]; S.plan = (S.plan || []).filter((s) => ITEMS[s.id]); for (const k of ['w1', 'w2', 'armor', 'pack']) if (S.equip[k] && !ITEMS[S.equip[k]]) S.equip[k] = null; } await this.ensureTitle(); this.audio.setMusic('shelter'); this.audio.loop('amb', 'amb_shelter_loop', 0.5); this.menus.hub(); }
 
   // ---- co-op: a chip on the title and hub screens that shows who is on the wire, and joins a partner's raid
   coopOffer() {
@@ -73,10 +73,34 @@ class App {
     return null;
   }
   coopChip() {
-    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (!o || (this.mode !== 'hub' && this.mode !== 'title')) return; this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host } }); }; }
-    const show = this.net.ok && (this.mode === 'hub' || this.mode === 'title'); el.classList.toggle('hidden', !show); if (!show) return;
+    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (this.mode !== 'hub' && this.mode !== 'title') return; if (!o) { if (this.net.p2p) { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); this.roomPanel(); } return; } this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host } }); }; }
+    const N = this.net; const show = (N.ok || N.p2p) && (this.mode === 'hub' || this.mode === 'title'); el.classList.toggle('hidden', !show); if (!show) { this.roomPanel(true); return; }
     const o = this.coopOffer(), n = this.net.peers().length; el.classList.toggle('go', !!o);
+    el.classList.toggle('tap', N.p2p && !o); if (N.p2p && !N.conn && !o) { el.textContent = N.code ? 'ROOM ' + N.code + ' · waiting for your partner' : 'CO-OP · host or join a room'; el.dataset.m = this.mode; return; }
     el.textContent = o ? 'JOIN YOUR PARTNER · ' + (o.m.free ? 'Free Raid' : o.m.name) : n ? 'CO-OP · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : 'CO-OP · nobody else here yet'; el.dataset.m = this.mode;
+  }
+  // peer-to-peer room panel (plain web host only): host a room and read out its code, or type a partner's code
+  roomPanel(refresh) {
+    let el = $('room'); if (refresh && (!el || el.classList.contains('hidden'))) return; const N = this.net;
+    const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt) e.textContent = txt; return e; };
+    if (!el) { el = mk('div'); el.id = 'room'; document.body.appendChild(el); }
+    if (this.mode !== 'hub' && this.mode !== 'title') { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden'); el.textContent = ''; const box = mk('div', 'room-box'); el.appendChild(box); box.appendChild(mk('h2', '', 'CO-OP ROOM'));
+    const status = mk('p', 'room-st'); box.appendChild(status); const row = mk('div', 'room-row'); box.appendChild(row);
+    const btn = (txt, pri, fn) => { const b = mk('button', 'x' + (pri ? ' pri' : ''), txt); b.onclick = () => { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); fn(b); }; row.appendChild(b); return b; };
+    const say = (t) => { this._roomMsg = t; this.roomPanel(true); };
+    const why = (e) => (e && e.type === 'peer-unavailable' ? 'No room with that code. Check it with your partner.' : e && e.type === 'unavailable-id' ? 'That code was taken — try again.' : e && e.message === 'code' ? 'A room code is four letters.' : 'Could not connect. Check your signal and try again.');
+    if (this._roomBusy) { status.textContent = this._roomBusy; }
+    else if (N.conn) { status.textContent = 'Connected to your partner in room ' + N.code + '. Whoever starts a raid first hosts it — the other gets a JOIN button.'; btn('LEAVE ROOM', false, () => { N.p2pLeave(); say(''); }); }
+    else if (N.code) { status.textContent = 'Give this code to your partner. Keep the game open.'; box.insertBefore(mk('div', 'room-code', N.code), row); btn('CLOSE ROOM', false, () => { N.p2pLeave(); say(''); }); }
+    else {
+      status.textContent = this._roomMsg || 'Play with one friend. One of you hosts a room and shares its four-letter code; the other types it in.';
+      const busy = (t, pr) => { this._roomBusy = t; this._roomMsg = ''; this.roomPanel(true); pr.then(() => { this._roomBusy = null; this._roomMsg = ''; this.roomPanel(true); this.coopChip(); }, (e) => { this._roomBusy = null; say(why(e)); }); };
+      btn('HOST A ROOM', true, () => busy('Opening a room…', N.p2pHost()));
+      const inp = mk('input', 'room-in'); inp.type = 'text'; inp.maxLength = 4; inp.placeholder = 'CODE'; inp.autocapitalize = 'characters'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocorrect', 'off'); inp.setAttribute('enterkeyhint', 'go'); row.appendChild(inp);
+      const go = () => busy('Looking for the room…', N.p2pJoin(inp.value)); inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); }; inp.onkeyup = (e) => e.stopPropagation(); btn('JOIN', false, go);
+    }
+    const foot = mk('div', 'room-row'); box.appendChild(foot); const x = mk('button', 'x', 'BACK'); x.onclick = () => { this._roomMsg = ''; el.classList.add('hidden'); }; foot.appendChild(x);
   }
   setMode(m) { this.mode = m; this.coopChip(); }
 

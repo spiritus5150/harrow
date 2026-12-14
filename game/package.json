@@ -6,6 +6,12 @@
     "build": "esbuild src/main.js --bundle --minify --format=iife --target=safari16 --outfile=public/game.js",
     "dev": "esbuild src/main.js --bundle --sourcemap --format=iife --target=safari16 --outfile=public/game.js --servedir=public --serve=8080"
   },
-  "dependencies": { "three": "^0.187.0" },
-  "devDependencies": { "esbuild": "*" }
+  "dependencies": {
+    "peerjs": "^1.5.5",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "*",
+    "peer": "^1.0.2"
+  }
 }

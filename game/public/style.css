@@ -152,3 +152,14 @@ body.kb .tb:not(#b-pause):not(#b-bag) { display: none; }
 #coop[data-m=hub].go{padding:11px 22px;opacity:1}
 #coop.hidden{display:none}
 @keyframes coop-pulse{50%{box-shadow:0 0 0 8px rgba(200,146,58,.18)}}
+
+/* peer-to-peer room panel */
+#coop.tap{border-color:rgba(240,192,112,.5);color:#e6c48a}
+#room{position:fixed;inset:0;z-index:70;background:rgba(4,6,7,.86);display:flex;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+#room.hidden{display:none}
+.room-box{width:min(30em,88vw);display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center}
+.room-box h2{margin:0;font-size:15px;letter-spacing:.3em;font-weight:500}
+.room-st{margin:0;font-size:13px;line-height:1.5;color:#b9c0be;min-height:3em}
+.room-row{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.room-code{font-size:46px;letter-spacing:.35em;padding-left:.35em;color:#f0c070;font-weight:600}
+.room-in{width:5.2em;font:inherit;font-size:18px;letter-spacing:.3em;text-align:center;text-transform:uppercase;padding:7px 6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:0;outline:none;-webkit-user-select:text;user-select:text}
