@@ -1,0 +1,720 @@
+{
+ "amr.glb": {
+  "tris": 2334,
+  "size": [
+   0.35,
+   0.396,
+   1.476
+  ],
+  "nodes": [
+   "Amr",
+   "Muzzle"
+  ],
+  "muzzle": [
+   0,
+   0.085,
+   1.077
+  ]
+ },
+ "bloom_a.glb": {
+  "tris": 1008,
+  "size": [
+   1.974,
+   4.208,
+   2.136
+  ],
+  "nodes": [
+   "BloomA"
+  ],
+  "colliders": [
+   {
+    "c": [
+     -0.02,
+     2.03,
+     -0.18
+    ],
+    "h": [
+     0.69,
+     2.03,
+     0.75
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "bloom_b.glb": {
+  "tris": 1096,
+  "size": [
+   3.164,
+   1.66,
+   2.461
+  ],
+  "nodes": [
+   "BloomB"
+  ],
+  "colliders": [
+   {
+    "c": [
+     -0.16,
+     0.75,
+     0.02
+    ],
+    "h": [
+     1.11,
+     0.75,
+     0.86
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "bloom_c.glb": {
+  "tris": 1072,
+  "size": [
+   2.297,
+   2.896,
+   2.065
+  ],
+  "nodes": [
+   "BloomC"
+  ],
+  "colliders": [
+   {
+    "c": [
+     -0.09,
+     1.36,
+     -0.0
+    ],
+    "h": [
+     0.8,
+     1.36,
+     0.72
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "carbine.glb": {
+  "tris": 1832,
+  "size": [
+   0.054,
+   0.341,
+   0.856
+  ],
+  "nodes": [
+   "Carbine",
+   "Muzzle"
+  ],
+  "muzzle": [
+   0,
+   0.072,
+   0.592
+  ]
+ },
+ "drone.glb": {
+  "tris": 2230,
+  "size": [
+   0.715,
+   0.883,
+   1.37
+  ],
+  "nodes": [
+   "Body",
+   "Eye"
+  ],
+  "eye": [
+   0,
+   0,
+   0.18
+  ],
+  "colliders": [
+   {
+    "c": [
+     0,
+     0,
+     -0.15
+    ],
+    "h": [
+     0.36,
+     0.34,
+     0.6
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "emp_charge.glb": {
+  "tris": 1580,
+  "size": [
+   0.25,
+   0.401,
+   0.226
+  ],
+  "nodes": [
+   "EmpCharge"
+  ]
+ },
+ "harvest_pod.glb": {
+  "tris": 1696,
+  "size": [
+   1.624,
+   2.505,
+   1.61
+  ],
+  "nodes": [
+   "HarvestPod"
+  ],
+  "colliders": [
+   {
+    "c": [
+     0,
+     1.25,
+     0
+    ],
+    "h": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "hunting_rifle.glb": {
+  "tris": 1584,
+  "size": [
+   0.089,
+   0.229,
+   1.14
+  ],
+  "nodes": [
+   "HuntingRifle",
+   "Muzzle"
+  ],
+  "muzzle": [
+   0,
+   0.062,
+   0.762
+  ]
+ },
+ "pistol.glb": {
+  "tris": 790,
+  "size": [
+   0.032,
+   0.172,
+   0.211
+  ],
+  "nodes": [
+   "Pistol",
+   "Muzzle"
+  ],
+  "muzzle": [
+   0,
+   0.058,
+   0.158
+  ]
+ },
+ "shotgun.glb": {
+  "tris": 1048,
+  "size": [
+   0.051,
+   0.19,
+   1.052
+  ],
+  "nodes": [
+   "Shotgun",
+   "Muzzle"
+  ],
+  "muzzle": [
+   0,
+   0.067,
+   0.702
+  ]
+ },
+ "smg.glb": {
+  "tris": 1270,
+  "size": [
+   0.069,
+   0.331,
+   0.73
+  ],
+  "nodes": [
+   "Smg",
+   "Muzzle"
+  ],
+  "muzzle": [
+   0,
+   0.07,
+   0.412
+  ]
+ },
+ "survivor.glb": {
+  "tris": 10588,
+  "size": [
+   1.948,
+   1.817,
+   0.617
+  ],
+  "nodes": [
+   "Rig",
+   "Survivor",
+   "root",
+   "DEF-hips",
+   "DEF-spine.001",
+   "DEF-spine.002",
+   "DEF-spine.003",
+   "DEF-neck",
+   "DEF-head",
+   "DEF-shoulder.L",
+   "DEF-upper_arm.L",
+   "DEF-forearm.L",
+   "DEF-hand.L",
+   "DEF-f_index.01.L",
+   "DEF-f_index.02.L",
+   "DEF-f_index.03.L",
+   "DEF-f_middle.01.L",
+   "DEF-f_middle.02.L",
+   "DEF-f_middle.03.L",
+   "DEF-f_pinky.01.L",
+   "DEF-f_pinky.02.L",
+   "DEF-f_pinky.03.L",
+   "DEF-f_ring.01.L",
+   "DEF-f_ring.02.L",
+   "DEF-f_ring.03.L",
+   "DEF-thumb.01.L",
+   "DEF-thumb.02.L",
+   "DEF-thumb.03.L",
+   "DEF-shoulder.R",
+   "DEF-upper_arm.R",
+   "DEF-forearm.R",
+   "DEF-hand.R",
+   "DEF-f_index.01.R",
+   "DEF-f_index.02.R",
+   "DEF-f_index.03.R",
+   "DEF-f_middle.01.R",
+   "DEF-f_middle.02.R",
+   "DEF-f_middle.03.R",
+   "DEF-f_pinky.01.R",
+   "DEF-f_pinky.02.R",
+   "DEF-f_pinky.03.R",
+   "DEF-f_ring.01.R",
+   "DEF-f_ring.02.R",
+   "DEF-f_ring.03.R",
+   "DEF-thumb.01.R",
+   "DEF-thumb.02.R",
+   "DEF-thumb.03.R",
+   "DEF-thigh.L",
+   "DEF-shin.L",
+   "DEF-foot.L",
+   "DEF-toe.L",
+   "DEF-thigh.R",
+   "DEF-shin.R",
+   "DEF-foot.R",
+   "DEF-toe.R"
+  ],
+  "skinnedMesh": "Survivor",
+  "armature": "Rig",
+  "height": 1.817,
+  "clipMap": {
+   "idle": "idle",
+   "walk": "walk",
+   "run": "run",
+   "sprint": "sprint",
+   "crouch_idle": "crouch_idle",
+   "crouch_walk": "crouch_walk",
+   "rifle_idle": "rifle_idle",
+   "rifle_walk": "rifle_walk",
+   "rifle_run": "rifle_run",
+   "pistol_idle": "pistol_idle",
+   "fire": "fire",
+   "hit": "hit",
+   "death": "death",
+   "roll": "roll",
+   "interact": "interact",
+   "sit": "sit"
+  },
+  "extraClips": [
+   "pickup",
+   "rifle_crouch_idle",
+   "rifle_crouch_walk",
+   "search"
+  ],
+  "clips": {
+   "crouch_idle": {
+    "duration": 2.9333,
+    "loop": true,
+    "source": "Crouch_Idle_Loop"
+   },
+   "crouch_walk": {
+    "duration": 2,
+    "loop": true,
+    "source": "Crouch_Fwd_Loop"
+   },
+   "death": {
+    "duration": 2.4,
+    "loop": false,
+    "source": "Death01"
+   },
+   "fire": {
+    "duration": 0.6333,
+    "loop": false,
+    "source": "Pistol_Shoot"
+   },
+   "hit": {
+    "duration": 0.3333,
+    "loop": false,
+    "source": "Hit_Chest"
+   },
+   "idle": {
+    "duration": 2.5,
+    "loop": true,
+    "source": "Idle_Loop"
+   },
+   "interact": {
+    "duration": 2,
+    "loop": false,
+    "source": "Interact"
+   },
+   "pickup": {
+    "duration": 0.8333,
+    "loop": false,
+    "source": "PickUp_Table"
+   },
+   "pistol_idle": {
+    "duration": 1.6667,
+    "loop": true,
+    "source": "Pistol_Idle_Loop"
+   },
+   "rifle_crouch_idle": {
+    "duration": 2.9333,
+    "loop": true,
+    "source": "authored from crouch_idle"
+   },
+   "rifle_crouch_walk": {
+    "duration": 2,
+    "loop": true,
+    "source": "authored from crouch_walk"
+   },
+   "rifle_idle": {
+    "duration": 2.5,
+    "loop": true,
+    "source": "authored from idle"
+   },
+   "rifle_run": {
+    "duration": 0.9333,
+    "loop": true,
+    "source": "authored from run"
+   },
+   "rifle_walk": {
+    "duration": 1.3333,
+    "loop": true,
+    "source": "authored from walk"
+   },
+   "roll": {
+    "duration": 1.4667,
+    "loop": false,
+    "source": "Roll"
+   },
+   "run": {
+    "duration": 0.9333,
+    "loop": true,
+    "source": "Jog_Fwd_Loop"
+   },
+   "search": {
+    "duration": 5.2,
+    "loop": true,
+    "source": "Fixing_Kneeling"
+   },
+   "sit": {
+    "duration": 1.6667,
+    "loop": true,
+    "source": "Sitting_Idle_Loop"
+   },
+   "sprint": {
+    "duration": 0.6667,
+    "loop": true,
+    "source": "Sprint_Loop"
+   },
+   "walk": {
+    "duration": 1.3333,
+    "loop": true,
+    "source": "Walk_Loop"
+   }
+  },
+  "bones": {
+   "rightHand": "DEF-hand.R",
+   "leftHand": "DEF-hand.L",
+   "head": "DEF-head",
+   "chest": "DEF-spine.003",
+   "spine": "DEF-spine.002",
+   "hips": "DEF-hips",
+   "root": "root",
+   "neck": "DEF-neck"
+  },
+  "weaponAttach": {
+   "bone": "DEF-hand.R",
+   "position": [
+    -0.0308,
+    0.0731,
+    -0.0006
+   ],
+   "quaternion": [
+    -0.0,
+    0.70711,
+    0.70711,
+    0.0
+   ]
+  },
+  "materials": [
+   "char_cloth_a",
+   "char_cloth_b",
+   "char_gear",
+   "char_mask_glass",
+   "char_rubber"
+  ],
+  "colliders": [
+   {
+    "c": [
+     0,
+     0.9,
+     0
+    ],
+    "h": [
+     0.3,
+     0.9,
+     0.25
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "tripod.glb": {
+  "tris": 17451,
+  "size": [
+   6.526,
+   15.49,
+   8.106
+  ],
+  "nodes": [
+   "Hull",
+   "Eye",
+   "Emitter",
+   "EmitterTip",
+   "Searchlight",
+   "HipA",
+   "HipB",
+   "HipC",
+   "TentacleRootL",
+   "TentacleRootR",
+   "LegUpper",
+   "LegLower",
+   "Foot",
+   "TentacleSeg",
+   "TentacleClaw"
+  ],
+  "parts": {
+   "Hull": {
+    "tris": 9727
+   },
+   "Eye": {
+    "tris": 1744
+   },
+   "Emitter": {
+    "tris": 964
+   },
+   "LegUpper": {
+    "tris": 1800
+   },
+   "LegLower": {
+    "tris": 1160
+   },
+   "Foot": {
+    "tris": 1512
+   },
+   "TentacleSeg": {
+    "tris": 132
+   },
+   "TentacleClaw": {
+    "tris": 412
+   }
+  },
+  "hullSize": [
+   6.526,
+   4.979,
+   8.106
+  ],
+  "hips": {
+   "A": [
+    0.0,
+    -1.2,
+    2.6
+   ],
+   "B": [
+    2.2517,
+    -1.2,
+    -1.3
+   ],
+   "C": [
+    -2.2517,
+    -1.2,
+    -1.3
+   ]
+  },
+  "legUpperLength": 11.0,
+  "legLowerLength": 13.0,
+  "ankleHeight": 0.9,
+  "kneeAxis": "x",
+  "eye": [
+   0.0,
+   0.12,
+   3.18
+  ],
+  "emitter": [
+   -1.55,
+   -1.42,
+   1.55
+  ],
+  "emitterTipLocal": [
+   0,
+   0,
+   2.5
+  ],
+  "searchlight": [
+   1.5,
+   -0.42,
+   3.0
+  ],
+  "tentacleRoots": {
+   "L": [
+    1.05,
+    -1.95,
+    0.75
+   ],
+   "R": [
+    -1.05,
+    -1.95,
+    0.75
+   ]
+  },
+  "suggestedHullHeight": 19.0,
+  "colliders": [
+   {
+    "c": [
+     0,
+     0,
+     0
+    ],
+    "h": [
+     3.2,
+     2.2,
+     4.0
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "tripod_wreck.glb": {
+  "tris": 14699,
+  "size": [
+   19.553,
+   6.69,
+   25.147
+  ],
+  "nodes": [
+   "TripodWreck"
+  ],
+  "colliders": [
+   {
+    "c": [
+     1.53,
+     2.0,
+     -0.93
+    ],
+    "h": [
+     3.3,
+     2.3,
+     4.2
+    ],
+    "yaw": 0.349
+   },
+   {
+    "c": [
+     5.99,
+     1.89,
+     -7.31
+    ],
+    "h": [
+     0.6,
+     2.19,
+     5.27
+    ],
+    "yaw": 2.483
+   },
+   {
+    "c": [
+     4.62,
+     1.89,
+     -7.14
+    ],
+    "h": [
+     0.45,
+     2.19,
+     6.31
+    ],
+    "yaw": -0.814
+   },
+   {
+    "c": [
+     -0.09,
+     0.52,
+     6.37
+    ],
+    "h": [
+     0.6,
+     0.82,
+     5.48
+    ],
+    "yaw": -0.322
+   },
+   {
+    "c": [
+     4.88,
+     0.44,
+     7.47
+    ],
+    "h": [
+     0.45,
+     0.74,
+     6.51
+    ],
+    "yaw": 2.378
+   },
+   {
+    "c": [
+     -5.09,
+     1.01,
+     -5.54
+    ],
+    "h": [
+     0.6,
+     1.31,
+     5.48
+    ],
+    "yaw": -2.363
+   },
+   {
+    "c": [
+     -4.53,
+     0.5,
+     -4.79
+    ],
+    "h": [
+     0.45,
+     0.8,
+     6.4
+    ],
+    "yaw": 0.758
+   }
+  ]
+ }
+}

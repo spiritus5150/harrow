@@ -1,0 +1,470 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Assets, Mats, setWetness } from '../core/assets.js';
+import { LOOT, LOOT_MODELS, ITEMS } from './data.js';
+
+export function mulberry32(a) {
+  return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const ACTOR_STATIC = new Set(['tripod_wreck', 'harvest_pod', 'bloom_a', 'bloom_b', 'bloom_c']);
+const CAR_TINTS = [0x8f1f1a, 0x1c2e4a, 0x9a9c9e, 0x2a2c2e, 0xc8c6c0, 0x35503c, 0x5a4a32, 0x6f7f8c, 0x3a1d1d, 0xb7a15a];
+const CONTAINER_TINTS = [0x7a2b22, 0x1f4e6a, 0x2f5a3a, 0x8a6a2a, 0x555b60, 0x8c4a2a];
+const DEF_SIZE = { house_a: [10, 7, 8], house_b: [14, 4, 9], house_ruin: [10, 4, 8], shed: [4, 3, 5], church: [12, 14, 22], shop_row: [22, 5, 10], gas_station: [16, 6, 14], apartment_a: [18, 19, 14], apartment_b: [18, 19, 14], office_ruin: [20, 40, 20], parking_deck: [30, 7, 18], subway_entrance: [5, 3, 8], warehouse: [30, 9, 18], factory: [28, 14, 20], silo_tank: [14, 12, 8], crane: [20, 35, 14], water_tower: [6, 18, 6], radio_tower: [8, 60, 8], pier: [6, 2, 20], overpass: [12, 7, 30], tripod_wreck: [18, 6, 22] };
+const SECTOR = 64, CELL = 8;
+
+function weighted(rng, table) { let t = 0; for (const k in table) t += table[k]; let r = rng() * t; for (const k in table) { r -= table[k]; if (r <= 0) return k; } return Object.keys(table)[0]; }
+export function rollLoot(rng, kind, mul = 1) {
+  const tab = LOOT[kind] || LOOT.crate; let total = 0; for (const e of tab) total += e[1];
+  const n = kind === 'core' ? 1 : 1 + Math.floor(rng() * 2.4 + mul * 0.9); const out = [];
+  for (let i = 0; i < n; i++) {
+    let r = rng() * total; for (const e of tab) { r -= e[1]; if (r <= 0) { const c = e[2] + Math.floor(rng() * (e[3] - e[2] + 1)); const ex = out.find((o) => o.id === e[0] && ITEMS[e[0]].stack > 1); if (ex) ex.n = Math.min(ITEMS[e[0]].stack, ex.n + c); else out.push({ id: e[0], n: c }); break; } }
+  }
+  return out;
+}
+
+export class World {
+  constructor(gfx, def, seedAdd = 0) {
+    this.gfx = gfx; this.def = def; this.S = def.size; this.half = def.size / 2;
+    this.rng = mulberry32(def.seed); this.rr = mulberry32((def.seed * 7919 + seedAdd * 104729 + 1) | 0);
+    this.group = new THREE.Group(); gfx.scene.add(this.group);
+    this.cols = []; this.hash = new Map(); this.stamp = 0;
+    this.places = []; this.loot = []; this.sites = {}; this.extracts = []; this.fires = []; this.lamps = [];
+    this.nodes = []; this.indoor = []; this.rects = []; this.camps = {}; this.blooms = []; this.openSpots = [];
+    this.disposables = [];
+  }
+  man(name) { return Assets.manifest.env[name] || Assets.manifest.actors[name] || null; }
+  sizeOf(name) { const m = this.man(name); return (m && m.size) || DEF_SIZE[name] || [2, 2, 2]; }
+  foot(name) { const m = this.man(name); if (m && m.footprint) return m.footprint; const s = this.sizeOf(name); return [s[0] / 2 + 0.5, s[2] / 2 + 0.5]; }
+
+  // ------------------------------------------------------------ placement
+  place(model, x, z, yaw = 0, o = {}) {
+    const p = { model, x, y: o.y || 0, z, yaw, scale: o.scale || 1, tint: o.tint, dir: ACTOR_STATIC.has(model) ? 'actors' : 'env' };
+    this.places.push(p);
+    const m = this.man(model);
+    if (m && !o.noCol) {
+      const c = Math.cos(yaw), s = Math.sin(yaw), sc = p.scale;
+      for (const b of (m.colliders || [])) {
+        const lx = b.c[0] * sc, lz = b.c[2] * sc;
+        this.addCol(x + lx * c + lz * s, z - lx * s + lz * c, b.h[0] * sc, b.h[2] * sc, yaw + (b.yaw || 0), p.y + (b.c[1] - b.h[1]) * sc, p.y + (b.c[1] + b.h[1]) * sc, m.building ? 1 : 0);
+      }
+      if (m.building && m.enterable) { const sz = m.size; this.indoor.push({ x, z, hx: sz[0] / 2 - 0.3, hz: sz[2] / 2 - 0.3, c, s, model }); }
+      for (const mk of (m.markers || [])) {
+        const wx = x + mk.p[0] * c + mk.p[2] * s, wz = z - mk.p[0] * s + mk.p[2] * c;
+        if (mk.type === 'loot' && !o.noLoot) this.pendingLoot.push({ kind: mk.kind, x: wx, z: wz, y: mk.p[1] + p.y, yaw: yaw + (mk.yaw || 0), site: model, inside: true });
+        else if (mk.type === 'light') (mk.kind === 'fire' ? this.fires : this.lamps).push({ x: wx, y: mk.p[1] + p.y + 0.3, z: wz, on: this.rng() < 0.5 });
+        else if (mk.type === 'spawn') this.openSpots.push({ x: wx, z: wz, inside: true });
+      }
+    } else if (!m && !o.noCol && DEF_SIZE[model]) { const s2 = DEF_SIZE[model]; this.addCol(x, z, s2[0] / 2, s2[2] / 2, yaw, 0, s2[1], 1); }
+    return p;
+  }
+  addCol(x, z, hx, hz, yaw, y0, y1, flag = 0) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const col = { x, z, hx, hz, c, s, y0, y1, flag, i: this.cols.length, st: 0 };
+    this.cols.push(col);
+    const ex = Math.abs(hx * c) + Math.abs(hz * s), ez = Math.abs(hx * s) + Math.abs(hz * c);
+    const x0 = Math.floor((x - ex) / CELL), x1 = Math.floor((x + ex) / CELL), z0 = Math.floor((z - ez) / CELL), z1 = Math.floor((z + ez) / CELL);
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = i * 4096 + j; let a = this.hash.get(k); if (!a) this.hash.set(k, a = []); a.push(col); }
+    return col;
+  }
+  rectFree(x, z, hx, hz, margin = 1.5) {
+    for (const r of this.rects) if (Math.abs(r.x - x) < r.hx + hx + margin && Math.abs(r.z - z) < r.hz + hz + margin) return false;
+    return true;
+  }
+  claim(x, z, hx, hz, tag) { const r = { x, z, hx, hz, tag }; this.rects.push(r); return r; }
+  onRoad(x, z, pad = 0) {
+    for (const r of this.roadRects) if (Math.abs(x - r.x) < r.hx + pad && Math.abs(z - r.z) < r.hz + pad) return true;
+    return false;
+  }
+
+  // ------------------------------------------------------------ generation
+  async build(mission, onProgress) {
+    const def = this.def, rng = this.rng, H = this.half; this.pendingLoot = [];
+    const W = def.roads.width;
+    // --- road grid
+    const xs = [], zs = [];
+    const waterZ = def.water ? -H + 78 : -H;
+    for (let x = -H + def.roads.step[0] * 0.55; x < H - 25; x += def.roads.step[0] * (0.85 + rng() * 0.3)) xs.push(Math.round(x));
+    for (let z = waterZ + (def.water ? 14 : def.roads.step[1] * 0.55); z < H - 25; z += def.roads.step[1] * (0.85 + rng() * 0.3)) zs.push(Math.round(z));
+    this.xs = xs; this.zs = zs; this.waterZ = waterZ; this.roadW = W;
+    this.roadRects = [];
+    for (const x of xs) this.roadRects.push({ x, z: (waterZ + H) / 2, hx: W / 2, hz: (H - waterZ) / 2, v: true });
+    for (const z of zs) this.roadRects.push({ x: 0, z, hx: H, hz: W / 2, v: false });
+    // nodes
+    const nodeAt = {};
+    xs.forEach((x, i) => zs.forEach((z, j) => { const n = { x, z, i, j, links: [], id: this.nodes.length }; this.nodes.push(n); nodeAt[i + '_' + j] = n; }));
+    for (const n of this.nodes) for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const m = nodeAt[(n.i + di) + '_' + (n.j + dj)]; if (m) n.links.push(m); }
+    // --- special zones
+    this.crater = null;
+    if (def.crater) { const cn = this.nodes.reduce((a, b) => (Math.hypot(a.x, a.z) < Math.hypot(b.x, b.z) ? a : b)); this.crater = { x: cn.x + (xs[1] - xs[0]) / 2 * 0, z: cn.z, r: 46 }; this.claim(this.crater.x, this.crater.z, 58, 58, 'crater'); }
+    let railZ = null;
+    if (def.rail && zs.length > 2) { const j = Math.floor(zs.length / 2); railZ = (zs[j] + zs[j - 1]) / 2; this.railZ = railZ; this.claim(0, railZ, H, 9, 'rail'); }
+    // --- blocks
+    const bx = [-H + 6, ...xs, H - 6], bz = [waterZ + (def.water ? 4 : 6), ...zs, H - 6];
+    const blocks = [];
+    for (let i = 0; i < bx.length - 1; i++) for (let j = 0; j < bz.length - 1; j++) {
+      const x0 = bx[i] + (i === 0 ? 0 : W / 2 + 3), x1 = bx[i + 1] - (i === bx.length - 2 ? 0 : W / 2 + 3);
+      const z0 = bz[j] + (j === 0 ? 0 : W / 2 + 3), z1 = bz[j + 1] - (j === bz.length - 2 ? 0 : W / 2 + 3);
+      if (x1 - x0 > 9 && z1 - z0 > 9) blocks.push({ x0, x1, z0, z1, edge: i === 0 || j === 0 || i === bx.length - 2 || j === bz.length - 2, i, j, sides: { W: i > 0, E: i < bx.length - 2, S: j > 0, N: j < bz.length - 2 } });
+    }
+    this.blocks = blocks;
+    const tryBuilding = (blk, model, tries = 14) => {
+      const [fx, fz] = this.foot(model);
+      for (let t = 0; t < tries; t++) {
+        const sides = Object.keys(blk.sides).filter((k) => blk.sides[k]); if (!sides.length) return null;
+        const side = sides[Math.floor(rng() * sides.length)];
+        let yaw, hx, hz, x, z; const set = 1.5 + rng() * 3.5;
+        if (side === 'N' || side === 'S') { hx = fx; hz = fz; if (blk.x1 - blk.x0 < hx * 2 || blk.z1 - blk.z0 < hz * 2) continue;
+          x = blk.x0 + hx + rng() * (blk.x1 - blk.x0 - hx * 2); z = side === 'N' ? blk.z1 - hz - set : blk.z0 + hz + set; yaw = side === 'N' ? 0 : Math.PI;
+        } else { hx = fz; hz = fx; if (blk.x1 - blk.x0 < hx * 2 || blk.z1 - blk.z0 < hz * 2) continue;
+          z = blk.z0 + hz + rng() * (blk.z1 - blk.z0 - hz * 2); x = side === 'E' ? blk.x1 - hx - set : blk.x0 + hx + set; yaw = side === 'E' ? Math.PI / 2 : -Math.PI / 2; }
+        if (x - hx < blk.x0 || x + hx > blk.x1 || z - hz < blk.z0 || z + hz > blk.z1) continue;
+        if (!this.rectFree(x, z, hx, hz, 2.2)) continue;
+        this.claim(x, z, hx, hz, model); this.place(model, x, z, yaw);
+        const site = { x, z, yaw, model, hx, hz }; (this.sites[model] = this.sites[model] || []).push(site); return site;
+      }
+      return null;
+    };
+    // landmarks first, spread over inner blocks
+    const inner = blocks.filter((b) => !b.edge).sort(() => rng() - 0.5); const allB = inner.concat(blocks.filter((b) => b.edge).sort(() => rng() - 0.5));
+    let li = 0;
+    for (const lm of (def.landmarks || [])) {
+      if (lm === 'subway_entrance') continue;
+      for (let k = 0; k < allB.length; k++) { const blk = allB[(li + k) % allB.length]; if (tryBuilding(blk, lm, 20)) { li += k + 1; break; } }
+    }
+    for (const blk of blocks) {
+      const area = (blk.x1 - blk.x0) * (blk.z1 - blk.z0); const target = Math.max(1, Math.round(area / 420 * def.density));
+      for (let n = 0, fails = 0; n < target && fails < 6;) { if (tryBuilding(blk, weighted(rng, def.buildings), 8)) n++; else fails++; }
+    }
+    onProgress && onProgress(0.2);
+    // --- extraction points
+    const ends = [];
+    for (const n of this.nodes) { const border = n.i === 0 || n.j === 0 || n.i === xs.length - 1 || n.j === zs.length - 1; if (border) ends.push(n); }
+    const spawnNode = ends[Math.floor(this.rr() * ends.length)] || this.nodes[0];
+    const sdx = spawnNode.i === 0 ? -1 : spawnNode.i === xs.length - 1 ? 1 : 0; const sdz = sdx ? 0 : (spawnNode.j === 0 ? -1 : 1);
+    this.playerSpawn = { x: spawnNode.x + sdx * 20 + (sdx ? 0 : 2.5), z: spawnNode.z + sdz * (def.water && sdz < 0 ? 0 : 20) + (sdz ? 0 : 2.5), yaw: Math.atan2(-sdx, -sdz) };
+    if (def.tutorial) this.playerSpawn = { x: xs[0] + 2.5, z: -H + 22, yaw: 0 };
+    const far = this.nodes.slice().sort((a, b) => Math.hypot(b.x - this.playerSpawn.x, b.z - this.playerSpawn.z) - Math.hypot(a.x - this.playerSpawn.x, a.z - this.playerSpawn.z));
+    const exN = [far[0]]; for (const n of far) { if (exN.length >= def.extracts) break; if (exN.every((e) => Math.hypot(e.x - n.x, e.z - n.z) > this.S * 0.45)) exN.push(n); }
+    if (def.tutorial) { exN.length = 0; exN.push({ x: xs[0], z: H - 34 }); }
+    exN.forEach((n, k) => {
+      const useSubway = k === 0;
+      const ox = n.x + this.roadW / 2 + 3.5, oz = n.z + this.roadW / 2 + 5;
+      if (useSubway) { this.claim(ox, oz, 4, 6, 'ex'); this.place('subway_entrance', ox, oz, Math.PI, { noLoot: true }); this.extracts.push({ x: ox, z: oz - 3.2, name: 'Marlow Line stairwell', r: 3.2 }); (this.sites.subway_entrance = this.sites.subway_entrance || []).push({ x: ox, z: oz }); }
+      else { const hx2 = n.x + 3.2, hz2 = n.z - 3.4; this.place('hatch', hx2, hz2, this.rr() * 6, { noCol: true }); this.extracts.push({ x: hx2, z: hz2, name: 'Service hatch', r: 2.6 }); }
+    });
+    // --- crater set piece
+    if (this.crater) {
+      const c = this.crater;
+      for (let a = 0; a < 6; a++) { const an = a / 6 * Math.PI * 2 + 0.3; this.place('crater_rim', c.x + Math.cos(an) * 30, c.z + Math.sin(an) * 30, an * 2, { scale: 2.2, noCol: true }); }
+      for (let a = 0; a < 14; a++) { const an = a / 14 * Math.PI * 2; const r = 20 + (a % 2) * 7; this.place('harvest_pod', c.x + Math.cos(an) * r, c.z + Math.sin(an) * r, -an); }
+      for (let a = 0; a < 26; a++) { const an = rng() * 6.283, r = 8 + rng() * 44; this.addBloom(c.x + Math.cos(an) * r, c.z + Math.sin(an) * r, 1 + rng() * 1.6, rng() < 0.3); }
+      this.openSpots.push({ x: c.x, z: c.z, crater: true });
+    }
+    // --- rail yard
+    if (railZ !== null) {
+      for (let lane = -1; lane <= 1; lane++) {
+        let x = -H + 20 + rng() * 30;
+        while (x < H - 30) { if (rng() < 0.62 && !this.onRoad(x, railZ + lane * 5.2, 8)) { const m = rng() < 0.65 ? 'train_boxcar' : 'train_tanker'; this.place(m, x, railZ + lane * 5.2, Math.PI / 2, { tint: CONTAINER_TINTS[Math.floor(rng() * CONTAINER_TINTS.length)] }); if (m === 'train_boxcar' && rng() < 0.5) this.pendingLoot.push({ kind: rng() < 0.5 ? 'crate' : 'tool', x: x + (rng() - 0.5) * 6, z: railZ + lane * 5.2 + 2.6, y: 0, yaw: 0 }); } x += 15.5; }
+      }
+    }
+    // --- harbour
+    if (def.water) {
+      for (const x of xs) if (rng() < 0.8) this.place('pier', x + 18 + rng() * 20, waterZ - 9, 0, {});
+      for (let k = 0; k < 5; k++) this.place('boat', -H + 30 + rng() * (this.S - 60), waterZ + 3 + rng() * 5, rng() * 6.28);
+      this.addCol(0, waterZ - 34, H + 50, 14, 0, -5, 6, 2);
+    }
+    onProgress && onProgress(0.3);
+    this.dressStreets(); this.dressBlocks(mission);
+    onProgress && onProgress(0.4);
+    // --- boundary
+    const B = H + 2; this.addCol(0, B + 2, B + 4, 2, 0, -5, 40, 2); this.addCol(0, -B - 2, B + 4, 2, 0, -5, 40, 2); this.addCol(B + 2, 0, 2, B + 4, 0, -5, 40, 2); this.addCol(-B - 2, 0, 2, B + 4, 0, -5, 40, 2);
+    // --- loot
+    this.spawnLoot(mission);
+    await this.buildMeshes(onProgress);
+    this.buildGround(); this.buildNav();
+    setWetness(this.gfx.env.rain > 0 ? 1 : 0.45);
+    onProgress && onProgress(1);
+  }
+
+  addBloom(x, z, scale, lootable) {
+    const m = ['bloom_a', 'bloom_b', 'bloom_c'][Math.floor(this.rng() * 3)];
+    if (lootable) { this.pendingLoot.push({ kind: 'alien', x, z, y: 0, yaw: this.rng() * 6.28, model: 'bloom_b', scale: Math.max(1, scale) }); this.blooms.push({ x, z, s: scale }); return; }
+    this.place(m, x, z, this.rng() * 6.28, { scale }); this.blooms.push({ x, z, s: scale });
+  }
+
+  dressStreets() {
+    const rng = this.rng, def = this.def, H = this.half, W = this.roadW; const sub = def.biome === 'suburb', ind = def.biome === 'industrial' || def.biome === 'harbour';
+    const cars = ['car_sedan', 'car_hatch', 'car_suv', 'car_pickup', 'van'];
+    const along = (road, fn) => { const len = road.v ? road.hz * 2 : road.hx * 2; const start = road.v ? road.z - road.hz : road.x - road.hx; for (let d = 6; d < len - 6;) { d += fn(start + d, d) || 6; } };
+    for (const road of this.roadRects) {
+      const P = (t, off) => (road.v ? [road.x + off, t] : [t, road.z + off]);
+      const yawAlong = road.v ? 0 : Math.PI / 2;
+      const clear = (x, z, r) => !this.nearNode(x, z, W * 0.75) && this.rectFree(x, z, r, r, 0.4) && Math.hypot(x - this.playerSpawn.x, z - this.playerSpawn.z) > 7;
+      // lamps + poles
+      along(road, (t, d) => {
+        const side = Math.round(d / 30) % 2 ? 1 : -1; const [x, z] = P(t, side * (W / 2 + 1.1));
+        if (!this.nearNode(x, z, W * 0.7) && this.rectFree(x, z, 0.4, 0.4, 0.2)) {
+          const bent = rng() < 0.3; this.place(bent ? 'street_lamp_bent' : 'street_lamp', x, z, yawAlong + (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (road.v ? 0 : 0), {});
+          this.claim(x, z, 0.4, 0.4, 'lamp');
+          if (!bent && rng() < (def.env === 'night' ? 0.22 : 0.1)) this.lamps.push({ x: x - side * 1.6 * (road.v ? 1 : 0), y: 8.4, z: z - side * 1.6 * (road.v ? 0 : 1), on: true, street: true });
+        }
+        return 26 + rng() * 8;
+      });
+      if (sub || def.biome === 'urban') along(road, (t) => { const [x, z] = P(t, -(W / 2 + 2.3)); if (clear(x, z, 0.5)) { this.place(rng() < 0.7 ? 'power_pole' : (rng() < 0.5 ? 'hydrant' : 'mailbox'), x, z, yawAlong); this.claim(x, z, 0.5, 0.5, 'pole'); } return 34 + rng() * 22; });
+      // vehicles
+      along(road, (t) => {
+        const r = rng();
+        if (r < 0.5) { // parked at kerb
+          const side = rng() < 0.5 ? 1 : -1; const [x, z] = P(t, side * (W / 2 - 1.5));
+          if (clear(x, z, 2.6)) { this.place(cars[Math.floor(rng() * cars.length)], x, z, yawAlong + (side > 0 ? 0 : Math.PI) + (rng() - 0.5) * 0.12, { tint: CAR_TINTS[Math.floor(rng() * CAR_TINTS.length)] }); this.claim(x, z, 2.4, 2.4, 'car');
+            if (rng() < 0.16) this.pendingLoot.push({ kind: rng() < 0.6 ? 'crate' : 'body', x: x + (road.v ? side * 1.9 : 0), z: z + (road.v ? 0 : side * 1.9), y: 0, yaw: rng() * 6 }); }
+        } else if (r < 0.72) { // abandoned in lane
+          const [x, z] = P(t, (rng() - 0.5) * (W - 4));
+          if (clear(x, z, 3)) { const wreck = rng() < 0.35; const big = !wreck && rng() < (ind ? 0.4 : 0.14);
+            const m = wreck ? 'car_wreck' : big ? (rng() < 0.5 ? 'truck' : (rng() < 0.5 ? 'bus' : 'military_truck')) : cars[Math.floor(rng() * cars.length)];
+            this.place(m, x, z, yawAlong + (rng() - 0.5) * 1.6, { tint: CAR_TINTS[Math.floor(rng() * CAR_TINTS.length)] }); this.claim(x, z, big ? 5 : 2.6, big ? 5 : 2.6, 'car');
+            if (wreck && rng() < 0.3) this.fires.push({ x, y: 0.8, z, on: true });
+            if (m === 'military_truck') this.pendingLoot.push({ kind: 'weapon', x: x + 2.4, z: z + 2.4, y: 0, yaw: rng() * 6 });
+          }
+        } else if (r < 0.84) { const [x, z] = P(t, (rng() - 0.5) * (W - 2)); if (clear(x, z, 2.5)) { this.place(['rubble_a', 'rubble_b', 'rubble_c', 'rubble_wall'][Math.floor(rng() * 4)], x, z, rng() * 6.28, { scale: 0.8 + rng() * 0.5 }); this.claim(x, z, 2, 2, 'rub'); } }
+        else if (r < 0.9) { const [x, z] = P(t, (rng() - 0.5) * (W - 5)); if (clear(x, z, 2)) { this.place('footprint', x, z, yawAlong + (rng() - 0.5), { noCol: true }); const [x2, z2] = P(t + 9, (rng() - 0.5) * (W - 5)); this.place('footprint', x2, z2, yawAlong + (rng() - 0.5), { noCol: true }); } }
+        else if (r < 0.95) { const [x, z] = P(t, 0); if (clear(x, z, 3)) { for (let k = -1; k <= 1; k++) { const [bx, bz] = P(t, k * 3.1); this.place(rng() < 0.6 ? 'jersey_barrier' : 'sandbag_wall', bx, bz, yawAlong + Math.PI / 2 + (rng() - 0.5) * 0.2); } this.claim(x, z, 4.5, 4.5, 'barrier'); if (rng() < 0.4) { const [ax, az] = P(t + 6, 1.5); if (clear(ax, az, 4)) { this.place('apc_wreck', ax, az, yawAlong + rng(), {}); this.claim(ax, az, 4, 4, 'apc'); this.pendingLoot.push({ kind: 'weapon', x: ax + 3, z: az + 2.6, y: 0, yaw: rng() * 6 }); } } } }
+        return 9 + rng() * 13;
+      });
+    }
+    // street furniture near shops / stops
+    for (const n of this.nodes) { if (rng() < 0.3) { const x = n.x + W / 2 + 2.4, z = n.z - W / 2 - 9; if (this.rectFree(x, z, 1.5, 2.5, 0.3)) { this.place(rng() < 0.5 ? 'bus_stop' : 'phone_booth', x, z, -Math.PI / 2); this.claim(x, z, 1.5, 2.5, 'stop'); } }
+      if (rng() < 0.45) { const x = n.x - W / 2 - 1.2, z = n.z + W / 2 + 1.2; if (this.rectFree(x, z, 0.4, 0.4, 0.2)) { this.place('traffic_light', x, z, rng() < 0.5 ? 0 : Math.PI / 2); this.claim(x, z, 0.4, 0.4, 'tl'); } } }
+  }
+  nearNode(x, z, r) { for (const n of this.nodes) if (Math.abs(n.x - x) < r && Math.abs(n.z - z) < r) return true; return false; }
+
+  dressBlocks(mission) {
+    const rng = this.rng, def = this.def; const sub = def.biome === 'suburb', ind = def.biome === 'industrial', harb = def.biome === 'harbour';
+    const scatter = (blk, model, n, r, o = {}) => { for (let k = 0, t = 0; k < n && t < n * 6; t++) { const x = blk.x0 + r + rng() * (blk.x1 - blk.x0 - 2 * r), z = blk.z0 + r + rng() * (blk.z1 - blk.z0 - 2 * r); if (!(x > blk.x0 && z > blk.z0) || !this.rectFree(x, z, r, r, 0.5)) continue; this.place(typeof model === 'function' ? model() : model, x, z, o.yaw !== undefined ? o.yaw : (o.grid ? Math.floor(rng() * 4) * Math.PI / 2 : rng() * 6.28), { scale: o.scale ? o.scale() : 1, tint: o.tint ? o.tint() : undefined }); this.claim(x, z, r, r, 'p'); k++; o.after && o.after(x, z); } };
+    const pick = (a) => () => a[Math.floor(rng() * a.length)];
+    let campDone = {};
+    const wantCamp = (mission && mission.steps.some((s) => s.camp)) ? mission.steps.find((s) => s.camp).camp : null;
+    for (const blk of this.blocks) {
+      const area = (blk.x1 - blk.x0) * (blk.z1 - blk.z0); const k = area / 1000;
+      // survivor camp
+      const campFaction = (def.rivals || [])[Object.keys(campDone).length];
+      if (!blk.edge && campFaction && !campDone[campFaction] && rng() < 0.5 || (wantCamp && !campDone[wantCamp] && !blk.edge && rng() < 0.6)) {
+        const f = wantCamp && !campDone[wantCamp] ? wantCamp : campFaction;
+        for (let t = 0; t < 12; t++) { const x = blk.x0 + 7 + rng() * (blk.x1 - blk.x0 - 14), z = blk.z0 + 7 + rng() * (blk.z1 - blk.z0 - 14); if (!this.rectFree(x, z, 6.5, 6.5, 0.5)) continue;
+          this.claim(x, z, 6.5, 6.5, 'camp'); this.place('campfire', x, z, 0); this.fires.push({ x, y: 0.35, z, on: true, camp: true });
+          this.place('tent', x + 3.6, z + 1.5, -1.2); this.place('tent', x - 3.4, z + 2.4, 1.0); this.place('sleeping_bags', x - 0.6, z - 3.2, 0.3, { noCol: true }); this.place('barricade', x + 0.5, z + 5.6, 0); this.place('sandbag_wall', x - 5.4, z - 1, Math.PI / 2);
+          this.camps[f] = { x, z }; campDone[f] = true;
+          for (let c = 0; c < 3; c++) this.pendingLoot.push({ kind: 'crate', x: x + 4.4 - c * 1.3, z: z - 3.6, y: 0, yaw: 0, camp: f });
+          this.pendingLoot.push({ kind: 'weapon', x: x - 4.2, z: z + 0.2, y: 0, yaw: Math.PI / 2, camp: f });
+          break; }
+      }
+      if (sub) { scatter(blk, pick(['dead_tree_a', 'dead_tree_b', 'dead_tree_a', 'tree_stump', 'bush_dead', 'bush_dead']), Math.round(k * 5), 1.3, { scale: () => 0.8 + rng() * 0.5 }); scatter(blk, pick(['trash_bins', 'bench', 'shopping_cart', 'tire_stack', 'pallet', 'barricade']), Math.round(k * 1.6), 1.2); scatter(blk, 'fence_wood', Math.round(k * 2.5), 2.1, { grid: true }); }
+      else if (ind || harb) {
+        if (def.containers || rng() < 0.4) scatter(blk, pick(['shipping_container', 'shipping_container', 'shipping_container_open']), Math.round(k * (def.containers ? 4.5 : 2)), 3.4, { grid: true, tint: () => CONTAINER_TINTS[Math.floor(rng() * CONTAINER_TINTS.length)], after: (x, z) => { if (rng() < 0.35) this.place('shipping_container', x, z, (Math.floor(rng() * 2)) * Math.PI / 2, { y: 2.6, noCol: true, tint: CONTAINER_TINTS[Math.floor(rng() * CONTAINER_TINTS.length)] }); } });
+        scatter(blk, pick(['oil_drums_group', 'pallet_stack', 'cable_spool', 'pipe_stack', 'gas_cylinders', 'generator', 'dumpster', 'tire_stack', 'oil_drum', 'scaffold', 'hesco', 'concrete_wall', 'tank_trap']), Math.round(k * 4.5), 1.6, { grid: true });
+        scatter(blk, 'fence_chainlink', Math.round(k * 2), 2.1, { grid: true });
+        scatter(blk, pick(['truck', 'van', 'car_pickup', 'military_truck']), Math.round(k * 0.5), 4.6, { tint: () => CAR_TINTS[Math.floor(rng() * CAR_TINTS.length)] });
+      } else { scatter(blk, pick(['dumpster', 'trash_bins', 'barricade', 'jersey_barrier', 'sandbag_wall', 'sandbag_corner', 'concrete_wall', 'bench', 'billboard', 'scaffold', 'portable_toilet', 'hesco']), Math.round(k * 4), 1.7, { grid: true }); scatter(blk, pick(['car_sedan', 'car_wreck', 'car_suv', 'van']), Math.round(k * 1.2), 2.8, { tint: () => CAR_TINTS[Math.floor(rng() * CAR_TINTS.length)] }); scatter(blk, pick(['dead_tree_a', 'dead_tree_b']), Math.round(k * 0.8), 1.3); }
+      scatter(blk, pick(['rubble_a', 'rubble_b', 'rubble_c', 'rubble_wall']), Math.round(k * 2.2), 2.2, { scale: () => 0.7 + rng() * 0.7 });
+      if (def.bloom > 0 && rng() < def.bloom) { const n = 2 + Math.floor(rng() * 5 * def.bloom); const cx = blk.x0 + rng() * (blk.x1 - blk.x0), cz = blk.z0 + rng() * (blk.z1 - blk.z0); for (let q = 0; q < n; q++) { const x = cx + (rng() - 0.5) * 14, z = cz + (rng() - 0.5) * 14; if (this.rectFree(x, z, 1, 1, 0.2) && Math.abs(x) < this.half - 4 && Math.abs(z) < this.half - 4 && z > this.waterZ + 3) { this.claim(x, z, 1, 1, 'bloom'); this.addBloom(x, z, 0.8 + rng() * 1.4, q === 0 || rng() < 0.25); } } }
+      // open standing spots for AI
+      for (let t = 0; t < 3; t++) { const x = blk.x0 + 2 + rng() * (blk.x1 - blk.x0 - 4), z = blk.z0 + 2 + rng() * (blk.z1 - blk.z0 - 4); if (this.rectFree(x, z, 1, 1, 0.6)) this.openSpots.push({ x, z }); }
+      if (rng() < 0.3) scatter(blk, 'corpse_bag', 1, 2.2);
+    }
+    for (const n of this.nodes) this.openSpots.push({ x: n.x + 2, z: n.z - 2, road: true });
+  }
+
+  spawnLoot(mission) {
+    const rr = this.rr, def = this.def; const list = this.pendingLoot;
+    // extra street caches
+    const extra = Math.round(10 * def.lootMul);
+    for (let k = 0, t = 0; k < extra && t < 300; t++) { const s = this.openSpots[Math.floor(rr() * this.openSpots.length)]; if (!s || s.inside || s.crater) continue; const x = s.x + (rr() - 0.5) * 4, z = s.z + (rr() - 0.5) * 4; if (!this.rectFree(x, z, 0.7, 0.7, 0.2)) continue; this.claim(x, z, 0.7, 0.7, 'loot'); list.push({ kind: ['crate', 'crate', 'body', 'tool', 'weapon', 'locker', 'safe'][Math.floor(rr() * 7)], x, z, y: 0, yaw: rr() * 6.28 }); k++; }
+    // wreck core
+    for (const w of (this.sites.tripod_wreck || [])) list.push({ kind: 'core', x: w.x + 3.5, z: w.z + 4.5, y: 0, yaw: 0, site: 'tripod_wreck', keep: true });
+    let id = 0;
+    for (const L of list) {
+      if (L.inside && !L.keep && rr() > 0.78) continue; // some spots empty per raid
+      const models = L.model ? [L.model] : (LOOT_MODELS[L.kind] || ['loot_crate']); const model = models[Math.floor(rr() * models.length)];
+      const c = { id: id++, kind: L.kind, x: L.x, y: L.y || 0, z: L.z, yaw: L.yaw || 0, model, items: rollLoot(rr, L.kind, def.lootMul), opened: false, site: L.site, camp: L.camp, inside: !!L.inside };
+      if (rr() < 0.07 && L.kind !== 'core' && L.kind !== 'alien') c.items.push({ id: 'note', n: 1 });
+      this.loot.push(c); this.place(model, L.x, L.z, c.yaw, { y: c.y, scale: L.scale || 1, noLoot: true });
+    }
+    this.injectQuest(mission);
+  }
+  injectQuest(mission) {
+    if (!mission) return; const rr = this.rr;
+    for (const st of mission.steps) {
+      if (st.type !== 'collect' || st.item === 'core') continue;
+      let cands = this.loot.filter((c) => c.kind === st.kind && (!st.camp || c.camp === st.camp) && !c.quest);
+      if (st.camp && cands.length < st.n) cands = cands.concat(this.loot.filter((c) => c.camp === st.camp && !cands.includes(c)));
+      const ps = this.playerSpawn; cands = cands.filter((c) => Math.hypot(c.x - ps.x, c.z - ps.z) > 45 || st.camp);
+      // spread: greedily pick far apart
+      const chosen = [];
+      cands.sort(() => rr() - 0.5);
+      for (const c of cands) { if (chosen.length >= st.n) break; if (st.camp || chosen.every((o) => Math.hypot(o.x - c.x, o.z - c.z) > 35)) chosen.push(c); }
+      for (const c of cands) { if (chosen.length >= st.n) break; if (!chosen.includes(c)) chosen.push(c); }
+      // not enough containers of that kind: create street ones
+      while (chosen.length < st.n) { const s = this.openSpots[Math.floor(rr() * this.openSpots.length)]; if (Math.hypot(s.x - ps.x, s.z - ps.z) < 50) continue; const models = LOOT_MODELS[st.kind] || ['loot_crate']; const c = { id: this.loot.length, kind: st.kind, x: s.x + 1, y: 0, z: s.z + 1, yaw: rr() * 6, model: models[0], items: rollLoot(rr, st.kind, 1), opened: false }; this.loot.push(c); this.place(c.model, c.x, c.z, c.yaw, { noLoot: true }); chosen.push(c); }
+      for (const c of chosen) { c.items.unshift({ id: st.item, n: 1 }); c.quest = st.item; }
+    }
+  }
+
+  // ------------------------------------------------------------ meshes
+  async buildMeshes(onProgress) {
+    const names = new Map(); for (const p of this.places) names.set(p.dir + '/' + p.model, p);
+    let done = 0; const total = names.size;
+    await Promise.all([...names.values()].map((p) => Assets.loadStatic(p.model, p.dir).then(() => { done++; onProgress && onProgress(0.4 + 0.5 * done / total); })));
+    const groups = new Map();
+    for (const p of this.places) { const sx = Math.floor(p.x / SECTOR), sz = Math.floor(p.z / SECTOR); const key = sx + '_' + sz + '|' + p.dir + '/' + p.model; let g = groups.get(key); if (!g) groups.set(key, g = { model: Assets.models[p.dir + '/' + p.model], items: [] }); g.items.push(p); }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    this.sectorMeshes = [];
+    for (const g of groups.values()) {
+      const big = g.model.bbox.max.y - g.model.bbox.min.y > 1.2;
+      for (const part of g.model.parts) {
+        const tintable = part.matName === 'car_paint' || part.matName === 'fabric';
+        const im = new THREE.InstancedMesh(part.geometry, part.material, g.items.length);
+        g.items.forEach((p, i) => { q.setFromAxisAngle(up, p.yaw); v.set(p.x, p.y, p.z); sc.setScalar(p.scale); m4.compose(v, q, sc); im.setMatrixAt(i, m4); if (tintable) { col.setHex(p.tint || 0x8a8a8a); im.setColorAt(i, col); } });
+        im.instanceMatrix.needsUpdate = true; im.castShadow = big || part.geometry.attributes.position.count > 300; im.receiveShadow = true;
+        im.computeBoundingSphere(); this.group.add(im); this.sectorMeshes.push(im);
+      }
+    }
+  }
+
+  buildGround() {
+    const H = this.half, def = this.def; const geos = { road: [], walk: [], mark: [] };
+    const quad = (x, z, hx, hz, y) => { const g = new THREE.PlaneGeometry(hx * 2, hz * 2, Math.max(1, Math.round(hx / 8)), Math.max(1, Math.round(hz / 8))); g.rotateX(-Math.PI / 2); g.translate(x, y, z); const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i)); return g; };
+    for (const r of this.roadRects) {
+      geos.road.push(quad(r.x, r.z, r.hx, r.hz, 0.03));
+      if (r.v) { geos.walk.push(quad(r.x - r.hx - 1.4, r.z, 1.4, r.hz, 0.02), quad(r.x + r.hx + 1.4, r.z, 1.4, r.hz, 0.02)); for (let z = r.z - r.hz + 3; z < r.z + r.hz; z += 9) if (!this.nearNode(r.x, z, this.roadW * 0.8) && this.rng() < 0.8) geos.mark.push(quad(r.x, z, 0.07, 1.5, 0.045)); }
+      else { geos.walk.push(quad(r.x, r.z - r.hz - 1.4, r.hx, 1.4, 0.02), quad(r.x, r.z + r.hz + 1.4, r.hx, 1.4, 0.02)); for (let x = r.x - r.hx + 3; x < r.x + r.hx; x += 9) if (!this.nearNode(x, r.z, this.roadW * 0.8) && this.rng() < 0.8) geos.mark.push(quad(x, r.z, 1.5, 0.07, 0.045)); }
+    }
+    const add = (list, mat, off) => { if (!list.length) return; const g = mergeGeometries(list); const n = g.attributes.position.count; g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3)); const m = mat.clone(); m.onBeforeCompile = mat.onBeforeCompile; m.customProgramCacheKey = mat.customProgramCacheKey; m.userData = mat.userData; m.polygonOffset = true; m.polygonOffsetFactor = off; m.polygonOffsetUnits = off; const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; this.group.add(mesh); this.disposables.push(g, m); list.forEach((x) => x.dispose()); };
+    add(geos.road, Mats.asphalt, -2); add(geos.walk, Mats.concrete_dirty, -1);
+    const markMat = new THREE.MeshStandardMaterial({ color: 0x9a988c, roughness: 0.8, vertexColors: true }); add(geos.mark, markMat, -4);
+    const base = Mats[def.biome === 'suburb' ? 'dirt' : 'ground_wet'];
+    const gg = new THREE.PlaneGeometry(1400, 1400, 1, 1); gg.rotateX(-Math.PI / 2); const p = gg.attributes.position, uv = gg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i));
+    gg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3));
+    const ground = new THREE.Mesh(gg, base); ground.receiveShadow = true; this.group.add(ground); this.disposables.push(gg);
+    if (def.water) {
+      const wg = new THREE.PlaneGeometry(1400, 500, 1, 1); wg.rotateX(-Math.PI / 2); wg.translate(0, 0.06, this.waterZ - 250 - 20);
+      const t = Mats.ground_wet.normalMap.clone(); t.repeat.set(60, 22); t.needsUpdate = true; this.waterTex = t;
+      const wm = new THREE.MeshStandardMaterial({ color: 0x0c1518, roughness: 0.08, metalness: 0.85, normalMap: t, normalScale: new THREE.Vector2(0.6, 0.6) });
+      const water = new THREE.Mesh(wg, wm); this.group.add(water); this.disposables.push(wg, wm, t);
+      const qg = new THREE.BoxGeometry(1400, 1.2, 1.2); qg.translate(0, 0.1, this.waterZ - 20); const quay = new THREE.Mesh(qg, Mats.concrete_dirty); quay.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(qg.attributes.position.count * 3).fill(1), 3)); this.group.add(quay); this.disposables.push(qg);
+    }
+    if (this.crater) {
+      const c = this.crater; const cg = new THREE.CircleGeometry(c.r, 48, 0, Math.PI * 2); cg.rotateX(-Math.PI / 2); cg.translate(c.x, 0.06, c.z);
+      const pp = cg.attributes.position, u2 = cg.attributes.uv, colr = new Float32Array(pp.count * 3); for (let i = 0; i < pp.count; i++) { u2.setXY(i, pp.getX(i), pp.getZ(i)); const d = Math.hypot(pp.getX(i) - c.x, pp.getZ(i) - c.z) / c.r; const k = 0.25 + 0.75 * d; colr[i * 3] = colr[i * 3 + 1] = colr[i * 3 + 2] = k; }
+      cg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); const m = Mats.dirt.clone(); m.onBeforeCompile = Mats.dirt.onBeforeCompile; m.customProgramCacheKey = Mats.dirt.customProgramCacheKey; m.userData = Mats.dirt.userData; m.color.setHex(0x3a3a3c); m.polygonOffset = true; m.polygonOffsetFactor = -6; m.polygonOffsetUnits = -6;
+      const mesh = new THREE.Mesh(cg, m); mesh.receiveShadow = true; this.group.add(mesh); this.disposables.push(cg, m);
+    }
+  }
+
+  // ------------------------------------------------------------ collision
+  _cands(x, z, r) {
+    const out = this._tmp || (this._tmp = []); out.length = 0; const st = ++this.stamp;
+    const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL), z0 = Math.floor((z - r) / CELL), z1 = Math.floor((z + r) / CELL);
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const a = this.hash.get(i * 4096 + j); if (a) for (const c of a) if (c.st !== st) { c.st = st; out.push(c); } }
+    return out;
+  }
+  // push a circle out of colliders; returns true if touched
+  collide(pos, r, y0 = 0, h = 1.7) {
+    let hit = false;
+    for (let it = 0; it < 2; it++) {
+      const cs = this._cands(pos.x, pos.z, r + 0.1);
+      for (const c of cs) {
+        if (c.dead || c.y1 < y0 + 0.42 || c.y0 > y0 + h) continue;
+        const dx = pos.x - c.x, dz = pos.z - c.z; const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;
+        const qx = Math.max(-c.hx, Math.min(c.hx, lx)), qz = Math.max(-c.hz, Math.min(c.hz, lz));
+        let ex = lx - qx, ez = lz - qz; const d2 = ex * ex + ez * ez;
+        if (d2 >= r * r) continue;
+        let px, pz;
+        if (d2 > 1e-8) { const d = Math.sqrt(d2); const k = (r - d) / d; px = ex * k; pz = ez * k; }
+        else { const ox = c.hx - Math.abs(lx), oz = c.hz - Math.abs(lz); if (ox < oz) { px = (lx > 0 ? 1 : -1) * (ox + r); pz = 0; } else { px = 0; pz = (lz > 0 ? 1 : -1) * (oz + r); } }
+        pos.x += px * c.c + pz * c.s; pos.z += -px * c.s + pz * c.c; hit = true;
+      }
+    }
+    return hit;
+  }
+  blocked(x, z, r = 0.4) { const cs = this._cands(x, z, r); for (const c of cs) { if (c.dead || c.y1 < 0.45 || c.y0 > 1.6) continue; const dx = x - c.x, dz = z - c.z; const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c; if (Math.abs(lx) < c.hx + r && Math.abs(lz) < c.hz + r) return true; } return false; }
+  // Ray vs colliders. Returns t (or maxT if clear). out: {nx,ny,nz,col}
+  raycast(ox, oy, oz, dx, dy, dz, maxT, out) {
+    let best = maxT, bc = null, bn = 0;
+    const st = ++this.stamp;
+    // grid walk
+    let cx = Math.floor(ox / CELL), cz = Math.floor(oz / CELL);
+    const sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+    const tdx = dx !== 0 ? Math.abs(CELL / dx) : Infinity, tdz = dz !== 0 ? Math.abs(CELL / dz) : Infinity;
+    let tmx = dx !== 0 ? ((dx > 0 ? (cx + 1) * CELL - ox : ox - cx * CELL) / Math.abs(dx)) : Infinity;
+    let tmz = dz !== 0 ? ((dz > 0 ? (cz + 1) * CELL - oz : oz - cz * CELL) / Math.abs(dz)) : Infinity;
+    let tcur = 0;
+    for (let guard = 0; guard < 200; guard++) {
+      const a = this.hash.get(cx * 4096 + cz);
+      if (a) for (const c of a) {
+        if (c.st === st || c.dead) continue; c.st = st;
+        const rx = ox - c.x, rz = oz - c.z; const lox = rx * c.c - rz * c.s, loz = rx * c.s + rz * c.c; const ldx = dx * c.c - dz * c.s, ldz = dx * c.s + dz * c.c;
+        let t0 = 0, t1 = best, ax = -1;
+        // x slab
+        if (Math.abs(ldx) < 1e-9) { if (Math.abs(lox) > c.hx) continue; } else { let a0 = (-c.hx - lox) / ldx, a1 = (c.hx - lox) / ldx; if (a0 > a1) { const q = a0; a0 = a1; a1 = q; } if (a0 > t0) { t0 = a0; ax = 0; } if (a1 < t1) t1 = a1; if (t0 > t1) continue; }
+        if (Math.abs(ldz) < 1e-9) { if (Math.abs(loz) > c.hz) continue; } else { let a0 = (-c.hz - loz) / ldz, a1 = (c.hz - loz) / ldz; if (a0 > a1) { const q = a0; a0 = a1; a1 = q; } if (a0 > t0) { t0 = a0; ax = 2; } if (a1 < t1) t1 = a1; if (t0 > t1) continue; }
+        if (Math.abs(dy) < 1e-9) { if (oy < c.y0 || oy > c.y1) continue; } else { let a0 = (c.y0 - oy) / dy, a1 = (c.y1 - oy) / dy; if (a0 > a1) { const q = a0; a0 = a1; a1 = q; } if (a0 > t0) { t0 = a0; ax = 1; } if (a1 < t1) t1 = a1; if (t0 > t1) continue; }
+        if (t0 < best && t0 >= 0) { best = t0; bc = c; bn = ax; }
+      }
+      if (tmx < tmz) { tcur = tmx; tmx += tdx; cx += sx; } else { tcur = tmz; tmz += tdz; cz += sz; }
+      if (tcur > best) break;
+    }
+    if (out) { out.col = bc; out.nx = 0; out.ny = 0; out.nz = 0;
+      if (bc) { if (bn === 1) out.ny = dy > 0 ? -1 : 1; else { const ldx = dx * bc.c - dz * bc.s, ldz = dx * bc.s + dz * bc.c; const lx = bn === 0 ? (ldx > 0 ? -1 : 1) : 0, lz = bn === 2 ? (ldz > 0 ? -1 : 1) : 0; out.nx = lx * bc.c + lz * bc.s; out.nz = -lx * bc.s + lz * bc.c; } } }
+    return best;
+  }
+  los(ax, ay, az, bx, by, bz) { const dx = bx - ax, dy = by - ay, dz = bz - az; const d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < 0.01) return true; return this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.05) >= d - 0.06; }
+  isIndoor(x, z) { for (const b of this.indoor) { const dx = x - b.x, dz = z - b.z; const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; if (Math.abs(lx) < b.hx && Math.abs(lz) < b.hz) return b; } return null; }
+
+  // ------------------------------------------------------------ navigation
+  buildNav() {
+    const N = this.N = Math.ceil(this.S) + 8; const off = this.navOff = N / 2; const g = this.nav = new Uint8Array(N * N);
+    for (const c of this.cols) {
+      if (c.y1 < 0.5 || c.y0 > 1.5 || c.flag === 2) continue; const R = 0.38;
+      const ex = Math.abs(c.hx * c.c) + Math.abs(c.hz * c.s) + R, ez = Math.abs(c.hx * c.s) + Math.abs(c.hz * c.c) + R;
+      for (let i = Math.floor(c.x - ex + off); i <= Math.floor(c.x + ex + off); i++) for (let j = Math.floor(c.z - ez + off); j <= Math.floor(c.z + ez + off); j++) {
+        if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off - c.x, pz = j + 0.5 - off - c.z; const lx = px * c.c - pz * c.s, lz = px * c.s + pz * c.c; if (Math.abs(lx) < c.hx + R && Math.abs(lz) < c.hz + R) g[i + j * N] = 1; }
+    }
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = i + 0.5 - off, z = j + 0.5 - off; if (Math.abs(x) > this.half || Math.abs(z) > this.half || z < this.waterZ - 19) g[i + j * N] = 1; }
+    this.gScore = new Float32Array(N * N); this.came = new Int32Array(N * N); this.closed = new Uint16Array(N * N); this.navStamp = 0;
+  }
+  navFree(x, z) { const i = Math.floor(x + this.navOff), j = Math.floor(z + this.navOff); return i >= 0 && j >= 0 && i < this.N && j < this.N && !this.nav[i + j * this.N]; }
+  nearestFree(x, z) { if (this.navFree(x, z)) return [x, z]; for (let r = 1; r < 12; r++) for (let a = 0; a < 8 + r * 4; a++) { const an = a / (8 + r * 4) * 6.283; const px = x + Math.cos(an) * r, pz = z + Math.sin(an) * r; if (this.navFree(px, pz)) return [px, pz]; } return null; }
+  navLine(ax, az, bx, bz) { const d = Math.hypot(bx - ax, bz - az); const n = Math.ceil(d / 0.45); for (let i = 1; i < n; i++) { const t = i / n; if (!this.navFree(ax + (bx - ax) * t, az + (bz - az) * t)) return false; } return true; }
+  findPath(ax, az, bx, bz, maxIter = 9000) {
+    const s = this.nearestFree(ax, az), e = this.nearestFree(bx, bz); if (!s || !e) return null;
+    if (this.navLine(s[0], s[1], e[0], e[1])) return [{ x: e[0], z: e[1] }];
+    const N = this.N, off = this.navOff, g = this.nav; const si = Math.floor(s[0] + off) + Math.floor(s[1] + off) * N, ei = Math.floor(e[0] + off) + Math.floor(e[1] + off) * N;
+    if (++this.navStamp > 65000) { this.closed.fill(0); this.navStamp = 1; } const st = this.navStamp; const gS = this.gScore, came = this.came, closed = this.closed;
+    const heap = [], hf = []; const ex = ei % N, ez = (ei / N) | 0;
+    const push = (i, f) => { let k = heap.length; heap.push(i); hf.push(f); while (k > 0) { const p = (k - 1) >> 1; if (hf[p] <= f) break; heap[k] = heap[p]; hf[k] = hf[p]; k = p; } heap[k] = i; hf[k] = f; };
+    const pop = () => { const top = heap[0]; const li = heap.pop(), lf = hf.pop(); const n = heap.length; if (n) { let k = 0; for (;;) { let c = k * 2 + 1; if (c >= n) break; if (c + 1 < n && hf[c + 1] < hf[c]) c++; if (hf[c] >= lf) break; heap[k] = heap[c]; hf[k] = hf[c]; k = c; } heap[k] = li; hf[k] = lf; } return top; };
+    gS[si] = 0; came[si] = -1; closed[si] = st; push(si, 0);
+    const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
+    let found = false;
+    for (let iter = 0; iter < maxIter && heap.length; iter++) {
+      const cur = pop(); if (cur === ei) { found = true; break; }
+      const cx = cur % N, cz = (cur / N) | 0, cg = gS[cur];
+      for (let d = 0; d < 8; d++) { const nx = cx + DX[d], nz = cz + DZ[d]; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue; const ni = nx + nz * N; if (g[ni]) continue; if (d > 3 && (g[cx + DX[d] + cz * N] || g[cx + (cz + DZ[d]) * N])) continue;
+        const ng = cg + (d > 3 ? 1.414 : 1); if (closed[ni] === st && gS[ni] <= ng) continue; closed[ni] = st; gS[ni] = ng; came[ni] = cur; const hx = Math.abs(nx - ex), hz = Math.abs(nz - ez); push(ni, ng + (hx + hz) + (1.414 - 2) * Math.min(hx, hz)); }
+    }
+    if (!found) return null;
+    const raw = []; for (let i = ei; i !== -1; i = came[i]) raw.push({ x: (i % N) + 0.5 - off, z: ((i / N) | 0) + 0.5 - off }); raw.reverse();
+    // string pulling
+    const out = []; let a = 0; while (a < raw.length - 1) { let b = raw.length - 1; while (b > a + 1 && !this.navLine(raw[a].x, raw[a].z, raw[b].x, raw[b].z)) b = a + Math.max(1, ((b - a) / 2) | 0); out.push(raw[b]); a = b; }
+    return out;
+  }
+  randomSpot(rr, pred) { for (let t = 0; t < 60; t++) { const s = this.openSpots[Math.floor(rr() * this.openSpots.length)]; if (s && !s.inside && !s.crater && this.navFree(s.x, s.z) && (!pred || pred(s))) return s; } return this.openSpots[0]; }
+  nearestNode(x, z) { let b = null, bd = 1e9; for (const n of this.nodes) { const d = (n.x - x) ** 2 + (n.z - z) ** 2; if (d < bd) { bd = d; b = n; } } return b; }
+
+  update(dt) { if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } }
+  dispose() {
+    this.gfx.scene.remove(this.group);
+    for (const m of this.sectorMeshes || []) m.dispose();
+    for (const d of this.disposables) d.dispose && d.dispose();
+  }
+}

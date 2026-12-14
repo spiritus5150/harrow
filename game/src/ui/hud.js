@@ -1,0 +1,119 @@
+import * as THREE from 'three';
+import { ITEMS, LOOT_NAMES } from '../game/data.js';
+import { SPEAKERS } from '../game/story.js';
+import { bagCount, bagWeight } from '../game/inv.js';
+
+const _v = new THREE.Vector3();
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+export function itemRow(s, action, extra = '') {
+  const d = ITEMS[s.id] || { n: s.id, cat: 'mat' };
+  return `<button class="it ${d.cat === 'quest' ? 'quest' : d.cat === 'alien' ? 'alien' : ''} ${extra}"><i class="cat ${d.cat}"></i><span class="n"><b>${esc(d.n)}</b><span>${esc(d.d || (d.weapon ? 'Weapon' : ''))}</span></span>${s.n > 1 ? `<span class="q">×${s.n}</span>` : ''}${action ? `<span class="a">${action}</span>` : ''}</button>`;
+}
+
+export class Hud {
+  constructor(app) {
+    this.app = app; this.el = document.getElementById('hud'); this.ui = document.getElementById('ui'); this.dirty = true; this.marks = []; this.barks = new Map(); this.pings = []; this.panel = null;
+    this.el.innerHTML = `
+      <div class="h-top"><canvas id="compass" width="1040" height="52"></canvas><div id="objective"></div><div id="detectlabel"></div><div id="detect"><i></i></div></div>
+      <div id="timer"></div><div id="radio"><div class="who"></div><div class="txt"></div></div><div id="tut" class="hidden"></div>
+      <div class="h-vitals"><div id="status"></div><div class="bar" id="hp"><i></i></div><div class="bar sm" id="st"><i></i></div></div>
+      <div class="h-weapon"><div id="wname"></div><div id="ammo"></div></div>
+      <div id="cross"><i class="d"></i><i class="l"></i><i class="r"></i><i class="u"></i><i class="b"></i></div><div id="hitm"></div><div id="dmgdir"><i></i></div>
+      <div id="prompt" class="hidden"></div><div id="prog" class="hidden"><span></span><div class="bar"><i></i></div></div>
+      <div id="toast"></div><div id="banner"><div class="t"></div><div class="s"></div></div><div id="warn"></div><div id="marks"></div>
+      <button class="tb" id="b-fire" data-act="fire">FIRE</button><button class="tb" id="b-fire2" data-act="fire2">FIRE</button><button class="tb" id="b-aim" data-act="aim">AIM</button><button class="tb" id="b-reload" data-act="reload">RLD</button>
+      <button class="tb" id="b-crouch" data-act="crouch">CROUCH</button><button class="tb" id="b-sprint" data-act="sprint">RUN</button><button class="tb" id="b-swap" data-act="swap">SWAP</button>
+      <button class="tb" id="b-heal" data-act="heal">MED<small id="medn"></small></button><button class="tb" id="b-gadget" data-act="gadget">EMP<small id="gadn"></small></button>
+      <button class="tb" id="b-bag" data-act="bag">PACK</button><button class="tb" id="b-pause" data-act="pause">II</button><button class="tb hidden" id="b-interact" data-act="interact">USE</button>`;
+    const $ = (id) => this.el.querySelector('#' + id);
+    this.$ = { compass: $('compass'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget') };
+    this.ctx = this.$.compass.getContext('2d');
+    for (let i = 0; i < 10; i++) { const d = document.createElement('div'); d.className = 'mk hidden'; d.innerHTML = '<i></i><span></span>'; this.$.marks.appendChild(d); this.marks.push(d); }
+    document.body.classList.toggle('kb', !app.input.touch);
+  }
+  begin(raid) { this.raid = raid; this.el.classList.remove('hidden'); this.dirty = true; this.$.tut.classList.add('hidden'); this.$.radio.classList.remove('on'); this.$.prog.classList.add('hidden'); this.$.prompt.classList.add('hidden'); this.pings.length = 0; this.tgT = 0; }
+  end() { this.el.classList.add('hidden'); this.closePanels(); for (const [, el] of this.barks) el.remove(); this.barks.clear(); this.raid = null; }
+
+  toast(m) { const t = this.$.toast; t.textContent = m; t.classList.add('on'); clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('on'), 2600); }
+  banner(t, s, bad) { const b = this.$.banner; b.querySelector('.t').textContent = t; b.querySelector('.s').textContent = s || ''; b.classList.toggle('bad', !!bad); b.classList.add('on'); clearTimeout(this._bt); this._bt = setTimeout(() => b.classList.remove('on'), bad ? 2200 : 3600); }
+  warn(t, dur) { const w = this.$.warn; w.textContent = t; w.classList.add('on'); clearTimeout(this._wt); this._wt = setTimeout(() => w.classList.remove('on'), dur * 1000); }
+  radio(who, text) { const sp = SPEAKERS[who] || SPEAKERS.sys; const r = this.$.radio; r.querySelector('.who').textContent = sp.n + (sp.role ? ' · ' + sp.role : ''); r.querySelector('.who').style.color = sp.c; r.style.borderLeftColor = sp.c; r.querySelector('.txt').textContent = text; r.classList.add('on'); clearTimeout(this._rt); this._rt = setTimeout(() => r.classList.remove('on'), 2200 + text.length * 55 + 1500); }
+  tutorial(text) { if (this._tut === text) return; this._tut = text; this.$.tut.textContent = text; this.$.tut.classList.remove('hidden'); }
+  progress(f, label) { const p = this.$.prog; if (f === null || f === undefined) { p.classList.add('hidden'); return; } p.classList.remove('hidden'); p.querySelector('span').textContent = label || ''; p.querySelector('i').style.transform = `scaleX(${Math.min(1, f)})`; }
+  prompt(t) { if (t === this._pr) return; this._pr = t; this.$.prompt.classList.toggle('hidden', !t); this.$.interact.classList.toggle('hidden', !t); if (t) { this.$.prompt.textContent = (this.app.input.touch ? 'HOLD · ' : 'HOLD [E] · ') + t; this.$.interact.textContent = /EXTRACT/.test(t) ? 'EXTRACT' : /SEARCH|OPEN/.test(t) ? 'SEARCH' : 'USE'; } }
+  hitmarker(kill, head) { const h = this.$.hitm; h.classList.toggle('kill', !!kill || !!head); h.style.transition = 'none'; h.style.opacity = 1; h.style.transform = `scale(${kill ? 1.5 : 1})`; requestAnimationFrame(() => { h.style.transition = 'opacity .35s'; h.style.opacity = 0; }); }
+  damageFrom(pos, soft) { const p = this.raid.player; const a = Math.atan2(pos.x - p.pos.x, pos.z - p.pos.z) - p.camYaw; const d = this.$.dmg; d.style.transform = `rotate(${-a}rad)`; d.style.opacity = soft ? 0.45 : 1; clearTimeout(this._dt); this._dt = setTimeout(() => { d.style.opacity = 0; }, 900); }
+  ping(pos, type) { this.pings.push({ x: pos.x, z: pos.z, t: 9, type }); }
+  bark(r, text) { let el = this.barks.get(r); if (!el) { el = document.createElement('div'); el.className = 'bark'; this.$.marks.appendChild(el); this.barks.set(r, el); } el.innerHTML = `<b>${esc(r.name)} · ${esc(r.F.n)}</b>${esc(text)}`; el.dataset.t = 3.6; el.classList.remove('hidden'); }
+  unbark(r) { const el = this.barks.get(r); if (el) { el.remove(); this.barks.delete(r); } }
+
+  update(raid, dt) {
+    const p = raid.player, $ = this.$, cam = raid.gfx.camera, W = window.innerWidth, H = window.innerHeight;
+    $.hp.firstChild.style.transform = `scaleX(${Math.max(0, p.hp / p.maxHp)})`; $.hp.classList.toggle('low', p.hp < p.maxHp * 0.35); $.st.firstChild.style.transform = `scaleX(${p.stamina / 100})`;
+    const status = (p.bleed > 0 ? 'BLEEDING  ' : '') + (p.stimT > 0 ? 'ADRENAL  ' : '') + (raid.loadout.hungry ? 'HUNGRY' : ''); if (status !== this._st) { this._st = status; $.status.textContent = status; }
+    // detection meter
+    const det = Math.min(1, p.detect); $.detect.style.opacity = det > 0.03 ? 1 : 0; $.detect.firstChild.style.width = (det * 100) + '%'; $.detect.classList.toggle('hot', det >= 1); const dl = det >= 1 ? 'HUNTED' : det > 0.45 ? 'IT IS LOOKING' : det > 0.03 ? 'EXPOSED' : ''; if (dl !== this._dl) { this._dl = dl; $.detectLabel.textContent = dl; $.detectLabel.style.color = det >= 1 ? 'var(--red)' : 'var(--amber)'; }
+    // crosshair spread
+    const w = p.weapon; const sp = w ? (THREE.MathUtils.lerp(w.def.spread, w.def.adsSpread, p.aimT) * (p.speedNow > 0.5 ? 1.5 : 1) + p.bloom) : 2; const px = 4 + sp * (H / cam.fov) * 0.9; const c = $.cross.children; c[1].style.left = (-px - 7) + 'px'; c[2].style.left = px + 'px'; c[3].style.top = (-px - 7) + 'px'; c[4].style.top = px + 'px'; $.cross.style.opacity = raid.uiOpen || p.dead ? 0 : (p.h.sprint ? 0.25 : 0.9);
+    // timer
+    if (raid.timeTotal) { const t = Math.ceil(raid.timeLeft); const s = raid.sweep ? 'SWEEP' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; if (s !== this._tm) { this._tm = s; $.timer.textContent = s; $.timer.classList.toggle('low', t < 180); } } else if (this._tm !== '') { this._tm = ''; $.timer.textContent = ''; }
+    // toggles
+    const inp = this.app.input; $.bCrouch.classList.toggle('act', inp.toggles.crouch); $.bSprint.classList.toggle('act', inp.toggles.sprint); $.bAim.classList.toggle('act', inp.toggles.aim);
+    if (this.dirty) {
+      this.dirty = false;
+      if (w) { $.wname.textContent = ITEMS[w.def.item].n; $.ammo.innerHTML = `${w.mag}<small> / ${bagCount(p.bag, w.def.ammo)}</small>`; } else { $.wname.textContent = 'Unarmed'; $.ammo.textContent = '—'; }
+      $.medn.textContent = bagCount(p.bag, 'bandage') + bagCount(p.bag, 'medkit') || ''; const em = bagCount(p.bag, 'emp'), fl = bagCount(p.bag, 'flare'); $.bGadget.firstChild.textContent = em ? 'EMP' : 'FLARE'; $.gadn.textContent = (em || fl) || ''; $.bGadget.style.opacity = em || fl ? 1 : 0.35;
+      const st = raid.currentStep(); let o = ''; if (raid.tut) o = ''; else if (st) o = `${esc(st.text)}${(st.n || 1) > 1 ? ` <b>${st.count}/${st.n}</b>` : ''}`; else o = raid.steps.length ? '<b>Extract</b> — reach a marked hatch' : 'Free raid — loot and <b>extract</b>'; $.objective.innerHTML = o;
+      if (this.panel && this.panel.kind === 'loot') this.renderLoot();
+    }
+    // markers
+    this.tgT -= dt; if (this.tgT <= 0) { this.tgT = 0.5; this.targets = raid.questTargets(); }
+    const tg = this.targets || []; const half = cam.fov * Math.PI / 360;
+    for (let i = 0; i < this.marks.length; i++) {
+      const el = this.marks[i], t = tg[i]; if (!t || raid.uiOpen) { el.classList.add('hidden'); continue; }
+      _v.set(t.x, t.y, t.z).project(cam); const d = Math.hypot(t.x - p.pos.x, t.z - p.pos.z);
+      if (_v.z > 1 || Math.abs(_v.x) > 0.96 || Math.abs(_v.y) > 0.92 || d < 2.5) { el.classList.add('hidden'); continue; }
+      el.className = 'mk ' + t.c; el.style.transform = `translate(${((_v.x + 1) / 2 * W) | 0}px, ${((1 - _v.y) / 2 * H) | 0}px) translate(-50%,-50%)`; el.lastChild.textContent = (t.label ? t.label + ' · ' : '') + Math.round(d) + 'm';
+    }
+    for (const [r, el] of this.barks) { const tt = (parseFloat(el.dataset.t) || 0) - dt; el.dataset.t = tt; if (tt <= 0 || r.dead) { el.classList.add('hidden'); continue; } _v.set(r.pos.x, r.pos.y + 2.1, r.pos.z).project(cam); if (_v.z > 1 || Math.abs(_v.x) > 1 || Math.abs(_v.y) > 1) { el.classList.add('hidden'); continue; } el.classList.remove('hidden'); el.style.transform = `translate(${((_v.x + 1) / 2 * W) | 0}px, ${((1 - _v.y) / 2 * H) | 0}px) translate(-50%,-100%)`; }
+    this._compass(raid, tg, dt);
+  }
+  _compass(raid, tg, dt) {
+    const c = this.ctx, Wc = 1040, Hc = 52, p = raid.player; c.clearRect(0, 0, Wc, Hc); const span = 2.2; // radians shown
+    const X = (rel) => Wc / 2 - rel / span * Wc; const norm = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    c.lineWidth = 2; c.textAlign = 'center'; c.font = '600 20px -apple-system, Helvetica, Arial'; c.shadowColor = '#000'; c.shadowBlur = 4;
+    for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12; const rel = norm(a - p.camYaw); if (Math.abs(rel) > span / 2) continue; const x = X(rel); const major = i % 6 === 0; c.strokeStyle = `rgba(233,230,223,${major ? 0.9 : 0.4})`; c.beginPath(); c.moveTo(x, major ? 26 : 32); c.lineTo(x, 40); c.stroke(); if (major) { c.fillStyle = 'rgba(233,230,223,.9)'; c.fillText(['N', 'W', 'S', 'E'][i / 6], x, 20); } }
+    c.strokeStyle = 'rgba(233,230,223,.35)'; c.beginPath(); c.moveTo(0, 41); c.lineTo(Wc, 41); c.stroke();
+    const mark = (x, z, col, shape) => { const rel = norm(Math.atan2(x - p.pos.x, z - p.pos.z) - p.camYaw); const cx = Math.max(10, Math.min(Wc - 10, X(Math.max(-span / 2, Math.min(span / 2, rel))))); c.fillStyle = col; c.beginPath(); if (shape === 'dia') { c.moveTo(cx, 42); c.lineTo(cx + 7, 49); c.lineTo(cx, 52); c.lineTo(cx - 7, 49); } else c.arc(cx, 47, 5, 0, 6.3); c.fill(); };
+    for (const t of tg) mark(t.x, t.z, t.c === 'ex' ? '#9fc08a' : t.c === 'bad' ? '#e0503c' : '#e2b36b', t.c === 'ex' ? 'dot' : 'dia');
+    const radioLv = this.app.save.data.upgrades.radio;
+    for (let i = this.pings.length - 1; i >= 0; i--) { const g = this.pings[i]; g.t -= dt; if (g.t <= 0) { this.pings.splice(i, 1); continue; } if (radioLv >= 2) { c.globalAlpha = Math.min(1, g.t / 3); mark(g.x, g.z, '#7fd6e0', 'dot'); c.globalAlpha = 1; } }
+    for (const T of raid.tripods) if (T.state === 'hunt' && T.target === p) mark(T.pos.x, T.pos.z, '#ff3a22', 'dot');
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(Wc / 2, 44); c.lineTo(Wc / 2 - 5, 52); c.lineTo(Wc / 2 + 5, 52); c.fill();
+  }
+
+  // ---------------------------------------------------------- panels
+  closePanels() { if (this.panel) { this.panel.el.remove(); this.panel = null; } if (this.raid) { this.raid.uiOpen = false; if (!this.raid.over) this.app.input.setEnabled(true); } }
+  openLoot(c) {
+    this.closePanels(); const el = document.createElement('div'); el.className = 'panel glass'; this.ui.appendChild(el); this.panel = { el, kind: 'loot', c }; this.raid.uiOpen = true; this.app.input.move.x = this.app.input.move.y = 0; this.app.input.held = {};
+    this.renderLoot();
+  }
+  renderLoot() {
+    const { el, c } = this.panel; const raid = this.raid, p = raid.player; const used = p.bag.length;
+    const left = c ? `<div class="col"><h3><span>${esc((c.label || LOOT_NAMES[c.kind] || 'Container').toUpperCase())}</span><span>${c.items.length} ITEMS</span></h3><div class="list" id="lc">${c.items.length ? c.items.map((s) => itemRow(s, 'TAKE')).join('') : `<div class="empty">${c.rifled ? 'Someone got here first.' : 'Empty.'}</div>`}</div></div>` : '';
+    const wp = p.weapons.map((w, i) => `<button class="slot full" data-w="${i}"><small>${i === p.wi ? 'IN HAND' : 'SLUNG'}</small>${esc(ITEMS[w.def.item].n)} · ${w.mag}/${w.def.mag}</button>`).join('') + (p.weapons.length < 2 ? '<div class="slot"><small>WEAPON SLOT</small>empty</div>' : '');
+    el.innerHTML = `<div class="p-head"><h2>${c ? 'SEARCH' : 'PACK'}</h2><span class="sub">The world does not pause</span><button class="x" id="cl">CLOSE</button></div>
+      <div class="cols">${left}<div class="col"><h3><span>YOUR PACK</span><span>${used}/${p.slots} SLOTS · ${p.weight.toFixed(1)} KG</span></h3><div class="slots">${wp}</div><div class="list" id="lb">${p.bag.length ? p.bag.map((s) => itemRow(s, ITEMS[s.id].use ? 'USE' : (c ? 'PUT' : 'DROP'))).join('') : '<div class="empty">Nothing but lint.</div>'}</div></div></div>
+      <div class="foot"><span class="info">${c ? 'Tap an item to take it.' : 'Tap to use. Weapons: tap to swap, hold nothing — they stay with you.'}</span>${c && c.items.length ? '<button class="x pri" id="all">TAKE ALL</button>' : ''}</div>`;
+    const A = this.app.audio; el.querySelector('#cl').onclick = () => { A.play('ui_back'); this.closePanels(); };
+    const all = el.querySelector('#all'); if (all) all.onclick = () => { for (let i = 0, g = 0; i < c.items.length && g < 40; g++) { if (!raid.takeItem(c, i)) i++; } this.renderLoot(); };
+    el.querySelectorAll('#lc .it').forEach((b, i) => { b.onclick = () => { raid.takeItem(c, i); if (this.panel) this.renderLoot(); }; });
+    el.querySelectorAll('#lb .it').forEach((b, i) => { b.onclick = () => { const s = p.bag[i]; if (!s) return; if (ITEMS[s.id].use) { this.closePanels(); p.useItem(s.id); } else { raid.dropItem(i, c); this.renderLoot(); } }; });
+    el.querySelectorAll('[data-w]').forEach((b) => { b.onclick = () => { p.swap(+b.dataset.w); this.renderLoot(); }; });
+  }
+  showPage(pg) {
+    const prev = this.panel; if (prev) prev.el.classList.add('hidden');
+    const el = document.createElement('div'); el.className = 'panel glass'; el.innerHTML = `<div class="page"><h5>${esc(pg[0])}</h5><p>${esc(pg[1])}</p><div class="foot"><button class="x pri">KEEP IT</button></div></div>`; this.ui.appendChild(el);
+    el.querySelector('button').onclick = () => { el.remove(); if (prev && this.panel === prev) { prev.el.classList.remove('hidden'); this.renderLoot(); } };
+  }
+}

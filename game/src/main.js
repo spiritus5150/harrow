@@ -1,0 +1,152 @@
+import * as THREE from 'three';
+import { Gfx } from './core/gfx.js';
+import { Assets, buildMaterials, Mats } from './core/assets.js';
+import { Input } from './core/input.js';
+import { AudioEngine } from './core/audio.js';
+import { Save } from './core/save.js';
+import { FX } from './game/fx.js';
+import { Raid } from './game/raid.js';
+import { Tripod } from './game/tripod.js';
+import { Hud } from './ui/hud.js';
+import { Menus } from './ui/menus.js';
+import { ITEMS, WEAPONS } from './game/data.js';
+import { INTRO_CARDS, ENDING_CARDS, MISSIONS, CHAPTERS } from './game/story.js';
+import { bagAdd, stashAdd, stashTake } from './game/inv.js';
+
+const $ = (id) => document.getElementById(id);
+
+// A quiet street with one machine walking it: the backdrop for the title and the shelter menus.
+class TitleScene {
+  constructor(app) {
+    this.app = app; this.gfx = app.gfx; this.audio = app.audio; this.fx = app.fx; this.time = 0; this.rivals = []; this.tripods = [];
+    this.player = { pos: new THREE.Vector3(0, 0, -900), dead: false, detect: 0, crouch: true, speedNow: 0, indoor: null };
+    this.world = { half: 400, waterZ: -400, los: () => true, isIndoor: () => null, raycast: (a, b, c, d, e, f, m) => m, nearestNode: () => ({ x: 0, z: 70, links: [] }), addCol() {}, fires: [], lamps: [] };
+    const g = new THREE.PlaneGeometry(900, 900); g.rotateX(-Math.PI / 2); const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3));
+    this.ground = new THREE.Mesh(g, Mats.asphalt); this.ground.receiveShadow = true; this.gfx.scene.add(this.ground);
+    this.tripod = new Tripod(this, { x: 26, z: 78, links: [] }, { id: 0, hold: { x: 8, z: 74, r: 30 } }); this.tripods.push(this.tripod);
+  }
+  noise() {} onHymn() {} onTripodAlert() {} onTripodLost() {} onBeamWarn() {} onTripodDeath() {} toast() {} damageHuman() {} addFire() {} spawnCore() {}
+  update(dt) {
+    this.time += dt; this.tripod.update(dt); const cam = this.gfx.camera, t = this.time;
+    const port = this.gfx.portrait; if (Math.abs(cam.fov - (port ? 78 : 50)) > 0.1) { cam.fov = port ? 78 : 50; cam.updateProjectionMatrix(); }
+    cam.position.set(Math.sin(t * 0.05) * 5, 1.35 + Math.sin(t * 0.21) * 0.08, Math.cos(t * 0.04) * 3);
+    const T = this.tripod.pos; cam.lookAt(T.x * 0.75, T.y * 0.6, T.z);
+    this.audio.setListener(cam.position, Math.atan2(T.x, T.z) + Math.PI);
+    this.fx.update(dt, cam, null, null);
+  }
+  dispose() { this.tripod.dispose(); this.gfx.scene.remove(this.ground); this.ground.geometry.dispose(); this.fx.clear(); }
+}
+
+import { Net } from './core/net.js';
+class App {
+  constructor() {
+    this.save = new Save(); this.gfx = new Gfx($('view')); this.audio = new AudioEngine(); this.input = new Input(); this.mode = 'boot'; this.net = new Net(); this.raid = null; this.title = null; this.frame = 0;
+    const unlock = () => this.audio.unlock(); window.addEventListener('pointerdown', unlock, { passive: true }); window.addEventListener('keydown', unlock);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'raid') this.pause(); if (this.audio.ctx) this.audio.ctx.suspend(); } else if (this.audio.ctx) this.audio.ctx.resume(); });
+  }
+  boot(p, m) { $('bootfill').style.width = Math.round(p * 100) + '%'; if (m !== undefined) $('bootmsg').textContent = m; }
+  showBoot(on, title) { const b = $('boot'); if (title) b.querySelector('.boot-title').textContent = title; if (on) { b.classList.remove('hidden'); b.style.opacity = 1; } else { b.style.opacity = 0; setTimeout(() => b.classList.add('hidden'), 800); } }
+
+  async start() {
+    this.boot(0.05, 'Waking the Burrow');
+    buildMaterials(this.gfx.renderer); this.fx = new FX(this.gfx); this.hud = new Hud(this); this.menus = new Menus(this);
+    await Assets.loadManifests(); this.boot(0.3, 'Counting heads');
+    await Promise.all([Assets.loadScene('tripod'), Assets.loadScene('survivor'), this.gfx.setEnv('dusk')]); this.boot(0.8, 'Listening for the Hymn');
+    this.applySettings(); this.fx.setEnv(this.gfx.env);
+    this.net.init().then((ok) => { if (!ok) return; this.net.presence({ g: { s: 'hub' } }); this.net.peerCb = () => this.coopChip(); this.coopChip(); });
+    this.last = performance.now(); requestAnimationFrame((t) => this.loop(t));
+    this.toTitle(true); this.boot(1, ''); setTimeout(() => this.showBoot(false), 400);
+  }
+  applySettings() { const s = this.save.data.settings; if (this.gfx.quality !== s.quality) this.gfx.setQuality(s.quality); this.input.sens = s.sens; this.audio.vol.music = s.music; this.audio.vol.sfx = s.sfx; this.audio.applyVol(); }
+  goFullscreen() { try { const el = document.documentElement; const f = el.requestFullscreen || el.webkitRequestFullscreen; if (f && !document.fullscreenElement && this.input.touch) { const p = f.call(el); if (p && p.catch) p.catch(() => {}); } } catch (e) { /* refused */ } }
+
+  async ensureTitle(env = 'dusk') { if (!this.title) { await this.gfx.setEnv(env); this.fx.setEnv(this.gfx.env); this.title = new TitleScene(this); } }
+  async toTitle(first) { this.setMode('title'); await this.ensureTitle(); this.audio.setMusic('theme_main'); this.menus.title(); }
+  newGame() { this.audio.setMusic('theme_main'); this.menus.cards(INTRO_CARDS, () => { this.save.data.started = true; this.save.save(); this.deploy(MISSIONS[0]); }); }
+  async toHub() { this.setMode('hub'); if (this.net.ok) this.net.presence({ g: { s: 'hub' } }); { const S = this.save.data; for (const k in S.stash) if (!ITEMS[k] || !(S.stash[k] > 0)) delete S.stash[k]; S.plan = (S.plan || []).filter((s) => ITEMS[s.id]); for (const k of ['w1', 'w2', 'armor', 'pack']) if (S.equip[k] && !ITEMS[S.equip[k]]) S.equip[k] = null; } await this.ensureTitle(); this.audio.setMusic('shelter'); this.audio.loop('amb', 'amb_shelter_loop', 0.5); this.menus.hub(); }
+
+  // ---- co-op: a chip on the title and hub screens that shows who is on the wire, and joins a partner's raid
+  coopOffer() {
+    for (const p of this.net.peers()) { const g = p.pres && p.pres.g; if (!g || typeof g !== 'object' || g.s !== 'raid' || !g.host || g.full) continue; const id = String(g.mi || ''); let m = MISSIONS.find((x) => x.id === id && !x.tutorial);
+      if (!m && id.startsWith('free_')) { const base = MISSIONS.find((x) => 'free_' + x.level === id); if (base) m = { id, chapter: base.chapter, level: base.level, name: 'Free Raid', free: true, time: 900, steps: [], brief: '', reward: {} }; }
+      const seed = Number(g.seed); if (m && Number.isFinite(seed)) return { m, seed: Math.floor(seed), host: p.id }; }
+    return null;
+  }
+  coopChip() {
+    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (!o || (this.mode !== 'hub' && this.mode !== 'title')) return; this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host } }); }; }
+    const show = this.net.ok && (this.mode === 'hub' || this.mode === 'title'); el.classList.toggle('hidden', !show); if (!show) return;
+    const o = this.coopOffer(), n = this.net.peers().length; el.classList.toggle('go', !!o);
+    el.textContent = o ? 'JOIN YOUR PARTNER · ' + (o.m.free ? 'Free Raid' : o.m.name) : n ? 'CO-OP · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : 'CO-OP · nobody else here yet'; el.dataset.m = this.mode;
+  }
+  setMode(m) { this.mode = m; this.coopChip(); }
+
+  async deploy(mission, opts = {}) {
+    const S = this.save.data, eq = S.equip; this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops();
+    this.showBoot(true, mission.name.toUpperCase()); this.boot(0.02, 'Climbing the stairwell'); this.audio.setMusic(null, 1.5);
+    await new Promise((r) => setTimeout(r, 450));
+    if (this.title) { this.title.dispose(); this.title = null; }
+    const slots = eq.pack ? ITEMS[eq.pack].slots : 6; const bag = [];
+    for (const p of S.plan) { const n = Math.min(p.n, S.stash[p.id] || 0); if (n > 0) { const left = bagAdd(bag, p.id, n, slots); if (n - left > 0) stashTake(S.stash, p.id, n - left); } }
+    const weapons = [eq.w1, eq.w2].filter(Boolean).map((id) => ITEMS[id].weapon);
+    let loaner = false; if (!weapons.length && !mission.tutorial) { weapons.push('pistol'); bagAdd(bag, 'a9', 24, slots + 1); loaner = true; }
+    if (S.upgrades.infirmary >= 2) bagAdd(bag, 'bandage', 1, slots);
+    const loadout = { weapons, armor: eq.armor, slots, bag, secure: 2 + S.upgrades.lockers, maxHp: 100 + S.upgrades.infirmary * 10 - (S.hungry ? 15 : 0), bleedMul: S.upgrades.infirmary >= 3 ? 0.6 : 1, hungry: S.hungry, loaner };
+    S.stats.raids++; this.save.save();
+    const raid = new Raid(this, mission, loadout, { seed: opts.seed, coop: opts.coop || (this.net.ok && !mission.tutorial ? { role: 'host' } : null) });
+    try { await raid.load((p, m) => this.boot(p, m)); } catch (e) { console.error(e); this.boot(1, 'Something went wrong on the stairs: ' + e.message); return; }
+    this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
+    if (raid.joinFailed) raid.toast('Could not reach your partner — you are on your own. They may need to share the page with you as “can interact”.'); else if (raid.coop && !raid.coop.isHost) raid.toast('You are topside with your partner');
+    if (CHAPTERS[mission.chapter] && !mission.free && !S.done[mission.id]) this.audio.sting('sting_chapter', 0.8);
+  }
+  pause() { if (this.mode !== 'raid' || this.raid.over) return; this.mode = 'paused'; this.input.setEnabled(false); this.hud.closePanels(); this.input.setEnabled(false); this.audio.duck(0.6); this.menus.pause(() => { this.mode = 'raid'; this.input.setEnabled(true); this.audio.duck(0); this.last = performance.now(); }, () => { this.mode = 'raid'; this.audio.duck(0); this.raid.over = true; this.endRaid({ ok: false, cause: 'You turned back and left it all behind', raid: this.raid, abandoned: true }); }); }
+
+  endRaid(res) {
+    const raid = res.raid, m = raid.mission, S = this.save.data, eq = S.equip; const fade = $('fade'); fade.classList.add('on'); this.mode = 'result';
+    setTimeout(() => {
+      const haul = raid.haul(); const p = raid.player; const st = p.stats; const tut = !!m.tutorial; let out = { ok: res.ok, complete: false, list: [], value: 0, text: '', sub: `${raid.def.name} · Day ${S.day}` };
+      const lines = [];
+      if (res.ok) {
+        for (const s of haul.bag) stashAdd(S.stash, s.id, s.n);
+        const ws = haul.weapons; if (eq.w1 && !ws.includes(eq.w1)) eq.w1 = null; eq.w1 = ws[0] || null; eq.w2 = ws[1] || null;
+        out.list = haul.bag; out.value = haul.value; S.stats.extracts++;
+        for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
+        if (res.complete && !m.free) {
+          out.complete = true; if (!S.done[m.id]) { S.done[m.id] = true; for (const k in (m.reward || {})) stashAdd(S.stash, k, m.reward[k]); S.money += m.money || 0; lines.push('Odile pays out: ' + (Object.keys(m.reward || {}).map((k) => `${m.reward[k]} ${ITEMS[k].n}`).join(', ') || 'her thanks') + (m.money ? ` and ${m.money} rations.` : '.'));
+            if (tut) { for (const [k, n] of [['a9', 30], ['bandage', 2], ['food', 6], ['water', 4], ['pk_satchel', 1], ['cloth', 4], ['scrap', 4]]) stashAdd(S.stash, k, n); S.money += 100; lines.push('Tomas presses a satchel into your hands, already packed: rounds, bandages, a week of tins.'); } }
+          // quest items are handed over
+          for (const id in S.stash) if (ITEMS[id].cat === 'quest') delete S.stash[id];
+        } else if (!m.free && !tut) lines.push('You came home without finishing the job. Odile says nothing. That is worse.');
+        lines.unshift(`${st.looted} containers searched. ${st.shots} shots fired. ${st.kills ? st.kills + ' people will not go home tonight.' : 'Nobody died by your hand.'}`);
+      } else {
+        S.stats.deaths++; out.text = res.cause + '.';
+        if (tut) { lines.push('Tomas pulls you back down the hatch by your collar. "Again," he says. "Slower."'); }
+        else {
+          const keep = p.bag.filter((s) => ITEMS[s.id].cat !== 'quest').sort((a, b) => ITEMS[b.id].v * b.n - ITEMS[a.id].v * a.n).slice(0, res.abandoned ? 0 : raid.loadout.secure);
+          for (const s of keep) stashAdd(S.stash, s.id, s.n); out.list = keep; eq.w1 = eq.w2 = eq.armor = eq.pack = null; if (S.plan.length > 6) S.plan.length = 6;
+          lines.push(res.cause + '.', 'A runner from the east tunnel dragged you to the hatch. Everything you carried is still up there — weapons, armour, pack — except what was in your secure pouch.');
+          for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
+        }
+      }
+      S.stats.tripods += raid.kills.tripod || 0; S.stats.kills += st.kills;
+      if (!tut) { S.day++; const need = Math.max(0, 3 - S.upgrades.garden); const f = Math.min(need, S.stash.food || 0), w = Math.min(1, S.stash.water || 0); if (f) stashTake(S.stash, 'food', f); if (w) stashTake(S.stash, 'water', w); S.hungry = f < need || w < 1; lines.push(S.hungry ? 'The stores could not feed everyone tonight. The Burrow is hungry.' : `The Burrow ate ${f} tins and drank its water.`); }
+      out.text = lines.join('\n\n');
+      this.save.save(); raid.dispose(); this.raid = null; this.audio.stopAllLoops();
+      this.ensureTitle().then(() => {
+        fade.classList.remove('on'); this.audio.setMusic('shelter'); this.audio.loop('amb', 'amb_shelter_loop', 0.5);
+        const after = () => { if (res.ok && out.complete && m.finale) { S.ended = true; this.save.save(); this.audio.setMusic('finale', 1); this.menus.cards(ENDING_CARDS, () => this.toTitle()); } else if (!res.ok && tut) this.deploy(m); else this.toHub(); };
+        this.menus.result(out, () => (out.complete ? this.menus.dialog(m.outro, after) : after()));
+      });
+    }, 900);
+  }
+
+  loop(t) {
+    requestAnimationFrame((x) => this.loop(x));
+    let dt = (t - this.last) / 1000; this.last = t; if (dt > 0.1) dt = 0.1; if (dt <= 0) return; this.frame++;
+    if (this.mode === 'raid' && this.raid) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); }
+    else if (this.mode === 'paused' && this.raid) { if (this.raid.coop && this.raid.coop.partner && !this.raid.over) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); } else this.gfx.render(0.0001, this.raid.player.pos); }
+    else if (this.title && (this.mode === 'title' || this.frame % 2 === 0)) { const d = this.mode === 'title' ? dt : dt * 2; this.title.update(d); this.gfx.fu.fade.value = this.mode === 'title' ? 0 : 0.55; this.gfx.render(d, this.title.tripod.pos); this.gfx.fu.fade.value = 0; }
+  }
+}
+
+const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE };
+app.start().catch((e) => { console.error(e); $('bootmsg').textContent = 'Failed to start: ' + e.message; });
