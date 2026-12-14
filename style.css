@@ -163,3 +163,18 @@ body.kb .tb:not(#b-pause):not(#b-bag) { display: none; }
 .room-row{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
 .room-code{font-size:46px;letter-spacing:.35em;padding-left:.35em;color:#f0c070;font-weight:600}
 .room-in{width:5.2em;font:inherit;font-size:18px;letter-spacing:.3em;text-align:center;text-transform:uppercase;padding:7px 6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:0;outline:none;-webkit-user-select:text;user-select:text}
+
+/* attention meter, hiding, throwable cycling */
+#attn { display: flex; align-items: center; gap: 6px; opacity: 0; transition: opacity .4s; margin-top: 2px; }
+#attn span { font-size: 9px; letter-spacing: .22em; color: var(--dim); }
+#attn .track { position: relative; width: 150px; height: 4px; background: rgba(255, 255, 255, .12); border-radius: 2px; overflow: hidden; }
+#attn .track i { display: block; height: 100%; width: 0; background: #7fd6e0; transition: width .5s, background .5s; }
+#attn .track b { position: absolute; top: 0; width: 1px; height: 100%; background: rgba(0, 0, 0, .7); }
+#attn .track b:nth-of-type(1) { left: 25%; } #attn .track b:nth-of-type(2) { left: 50%; } #attn .track b:nth-of-type(3) { left: 75%; }
+#attn.t1 .track i { background: var(--amber); } #attn.t2 .track i { background: #e88a3c; } #attn.t3 .track i, #attn.t4 .track i { background: var(--red); }
+#attn.t2 span, #attn.t3 span, #attn.t4 span { color: var(--amber); }
+#b-gsel { left: calc(50% + 114px); bottom: calc(var(--sab) + 10px); width: 40px; height: 40px; font-size: 8px; }
+#b-hide { right: calc(var(--sar) + 118px); bottom: calc(var(--sab) + 176px); width: 58px; height: 58px; border-color: #7fd6e0; color: #7fd6e0; font-size: 10px; }
+#hidehint { display: none; position: absolute; left: 50%; bottom: calc(var(--sab) + 150px); transform: translateX(-50%); font-size: 11px; letter-spacing: .18em; color: #7fd6e0; text-shadow: 0 1px 3px #000; }
+body.kb #hidehint:not(.hidden) { display: block; }
+.it.lock { opacity: .45; }
