@@ -81,8 +81,10 @@ export class Player {
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw); const rx = -fz, rz = fx;
     let dx = fx * -my + rx * mx, dz = fz * -my + rz * mx; const moving = ml > 0.12;
     const heavy = Math.max(0, this.weight - 22) / 30; const wmul = (this.weapon ? this.weapon.def.move : 1) * (1 - Math.min(0.35, heavy));
-    let sprint = input.sprint && moving && !this.crouch && !aiming && my < -0.3 && this.stamina > 1 && !this.action;
-    if (input.sprint && this.stamina <= 1) input.toggles.sprint = false;
+    // out of breath: no sprinting until a third of the bar is back (without this, a held sprint flickers on and off at zero)
+    if (this.stamina <= 0.5 && !this.winded) { this.winded = true; R.hud.dirty = true; if (input.sprint) R.toast('Out of breath'); } else if (this.winded && this.stamina >= 33) { this.winded = false; R.hud.dirty = true; }
+    if (this.winded) input.toggles.sprint = false;
+    let sprint = input.sprint && moving && !this.crouch && !aiming && my < -0.3 && !this.winded && !this.action;
     let sp = this.crouch ? 1.7 : sprint ? 6.4 : (ml > 0.75 ? 4.4 : 2.2); if (aiming) sp = Math.min(sp, 2.0); if (this.action) sp = Math.min(sp, 1.4); sp *= wmul * Math.min(1, ml / 0.75 + 0.25);
     if (!moving) sp = 0;
     this.speedNow += (sp - this.speedNow) * Math.min(1, dt * 9);
@@ -170,16 +172,18 @@ export class Player {
     const side = THREE.MathUtils.lerp(port ? 0.38 : 0.62, port ? 0.3 : 0.46, a), dist = dead ? 5 : THREE.MathUtils.lerp(port ? 3.3 : 2.75, zoom > 2 ? 0.55 : 1.25, a);
     const px = this.pos.x + rx * side, py = this.pos.y + this.eyeH + 0.12, pz = this.pos.z + rz * side;
     // pivot must not poke through a wall beside the player
-    let s2 = side; { const t = W.raycast(this.pos.x, py, this.pos.z, rx, 0, rz, side + 0.25); if (t < side + 0.25) s2 = Math.max(0, t - 0.25); }
-    const ox = this.pos.x + rx * s2, oz = this.pos.z + rz * s2;
-    const bx = -fx * cp, by = -spt, bz = -fz * cp; let t = W.raycast(ox, py, oz, bx, by, bz, dist + 0.3); let d = Math.min(dist, t - 0.3); if (d < 0.25) d = 0.25;
+    let sT = side; { const t = W.raycast(this.pos.x, py, this.pos.z, rx, 0, rz, side + 0.25); if (t < side + 0.25) sT = Math.max(0, t - 0.25); }
+    if (this.camSide === undefined) this.camSide = sT; this.camSide += (sT - this.camSide) * Math.min(1, dt * (sT < this.camSide ? 16 : 5)); const s2 = Math.min(this.camSide, sT + 0.12);
+    // the boom runs from the head, which is always in free space, to the wanted camera spot: it cannot start inside a wall
+    const bx = -fx * cp, by = -spt, bz = -fz * cp; let vx = rx * s2 + bx * dist, vy = by * dist, vz = rz * s2 + bz * dist; const len = Math.hypot(vx, vy, vz) || 1; vx /= len; vy /= len; vz /= len;
+    const t = W.raycast(this.pos.x, py, this.pos.z, vx, vy, vz, len + 0.3); let d = Math.min(len, t - 0.3); if (d < 0.25) d = 0.25;
     // ground
-    if (py + by * d < 0.25) d = Math.max(0.25, (0.25 - py) / by);
-    this.camDist += (d - this.camDist) * Math.min(1, dt * (d < this.camDist ? 30 : 6));
-    cam.position.set(ox + bx * this.camDist, py + by * this.camDist, oz + bz * this.camDist);
+    if (py + vy * d < 0.25) d = Math.max(0.25, (0.25 - py) / vy);
+    const f = d / len; if (this.camF === undefined) this.camF = f; this.camF += (f - this.camF) * Math.min(1, dt * (f < this.camF ? 18 : 5)); this.camDist = len * this.camF;
+    cam.position.set(this.pos.x + vx * this.camDist, py + vy * this.camDist, this.pos.z + vz * this.camDist);
     cam.rotation.set(0, 0, 0); cam.lookAt(cam.position.x + fx * cp, cam.position.y + spt, cam.position.z + fz * cp);
     // hide the body when the camera is inside it
-    this.h.root.visible = this.camDist > 0.7 || dead;
+    this.bodyVis = dead || this.camDist > (this.bodyVis === false ? 0.95 : 0.7); this.h.root.visible = this.bodyVis;
     R.audio.setListener(cam.position, this.camYaw + Math.PI);
   }
   dispose() { this.h.dispose(); }

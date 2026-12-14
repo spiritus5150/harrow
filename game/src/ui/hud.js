@@ -49,7 +49,7 @@ export class Hud {
 
   update(raid, dt) {
     const p = raid.player, $ = this.$, cam = raid.gfx.camera, W = window.innerWidth, H = window.innerHeight;
-    $.hp.firstChild.style.transform = `scaleX(${Math.max(0, p.hp / p.maxHp)})`; $.hp.classList.toggle('low', p.hp < p.maxHp * 0.35); $.st.firstChild.style.transform = `scaleX(${p.stamina / 100})`;
+    $.hp.firstChild.style.transform = `scaleX(${Math.max(0, p.hp / p.maxHp)})`; $.hp.classList.toggle('low', p.hp < p.maxHp * 0.35); $.st.firstChild.style.transform = `scaleX(${p.stamina / 100})`; $.st.classList.toggle('low', !!p.winded);
     const status = (p.bleed > 0 ? 'BLEEDING  ' : '') + (p.stimT > 0 ? 'ADRENAL  ' : '') + (raid.loadout.hungry ? 'HUNGRY' : ''); if (status !== this._st) { this._st = status; $.status.textContent = status; }
     // detection meter
     const det = Math.min(1, p.detect); $.detect.style.opacity = det > 0.03 ? 1 : 0; $.detect.firstChild.style.width = (det * 100) + '%'; $.detect.classList.toggle('hot', det >= 1); const dl = det >= 1 ? 'HUNTED' : det > 0.45 ? 'IT IS LOOKING' : det > 0.03 ? 'EXPOSED' : ''; if (dl !== this._dl) { this._dl = dl; $.detectLabel.textContent = dl; $.detectLabel.style.color = det >= 1 ? 'var(--red)' : 'var(--amber)'; }

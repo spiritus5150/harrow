@@ -34,7 +34,7 @@ export class RemotePlayer {
   update(dt) {
     const a = this.net, h = this.h; if (!a) return;
     const k = Math.min(1, dt * 12); const dx = a[0] - this.pos.x, dz = a[2] - this.pos.z; if (dx * dx + dz * dz > 400) this.pos.set(a[0], a[1], a[2]); else { this.pos.x += dx * k; this.pos.y += (a[1] - this.pos.y) * k; this.pos.z += dz * k; }
-    h.yaw = lerpAng(h.yaw, a[3], k); h.pitch = a[4]; h.speed = this.downed ? 0 : a[6]; h.crouch = this.crouch || this.downed; h.sprint = a[6] > 5.4; h.downed = this.downed; h.alert = h.aiming;
+    h.yaw = lerpAng(h.yaw, a[3], k); h.pitch = a[4]; { const sp = this.downed ? 0 : a[6]; h.speed += (sp - h.speed) * Math.min(1, dt * 10); if (h.speed < 0.05) h.speed = 0; } h.crouch = this.crouch || this.downed; h.sprint = a[6] > 5.4; h.downed = this.downed; h.alert = h.aiming;
     if (this.dead && !h.dead) h.die(); h.update(dt);
     this.pendT -= dt; if (this.pendT <= 0) { this.pendT = 0.1; for (const t in this.pend) { const p = this.pend[t]; if (p.d > 0) this.raid.coop.send('dmg', { d: r1(p.d), ty: t, x: r1(p.x), z: r1(p.z), n: p.n }, this.peer); } this.pend = {}; }
   }

@@ -53,7 +53,7 @@ export class Rival {
     if (this.percT <= 0) {
       this.percT = 0.22 + Math.random() * 0.1; this.indoor = W.isIndoor(this.pos.x, this.pos.z);
       // tripod fear
-      let danger = null, dd = 1e9; for (const T of raid.tripods) { if (T.state === 'dead' || T.state === 'stunned') continue; const d = Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z); if (d < dd) { dd = d; danger = T; } }
+      let danger = null, dd = 1e9; for (const T of raid.tripods) { if (T.state === 'dead' || T.state === 'stunned') continue; const d = Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z); if (d < dd) { dd = d; danger = T; } } this.dangerD = dd;
       if (danger) { if ((danger.target === this && danger.state === 'hunt') || (danger.state === 'hunt' && dd < 50)) { if (this.state !== 'flee') this.flee(danger.pos); } else if (dd < 42 && this.state !== 'combat' && this.state !== 'flee' && this.state !== 'hide') { this.prevState = this.state; this.state = 'hide'; this.t = 4; this.path = null; this.goal = null; } }
       // enemies
       const pSeen = this.canSee(p, 46);
@@ -87,7 +87,7 @@ export class Rival {
         break; }
       case 'loot': { this.crouch = true; this.lootT -= dt; if (this.lootTarget) face = this.lootTarget; if (this.lootT <= 0) { const c = this.lootTarget; if (c && !c.opened && !c.quest) { const take = c.items.splice(0, Math.ceil(c.items.length * 0.7)); this.carry = (this.carry || []).concat(take); c.rifled = true; if (raid.coop) raid.coop.sendLoot(c); raid.noise(this.pos, 8, 0.2, this); } this.lootTarget = null; this.state = 'roam'; this.t = 0.5; } break; }
       case 'wary': { face = p; this.h.alert = true; const d = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z); if (d < 12 && !this.goal) { const a = Math.atan2(this.pos.x - p.pos.x, this.pos.z - p.pos.z); this.setGoal(this.pos.x + Math.sin(a) * 8, this.pos.z + Math.cos(a) * 8, false); } speed = 1.8; if (this.goal && this._arrived(1.5)) this.goal = null; if (this.t <= 0 || raid.time - (this.lastSeenPlayer || 0) > 4) { this.state = 'roam'; this.t = 0.5; this.goal = null; } break; }
-      case 'hide': { this.crouch = true; if (this.t <= 0) { this.state = this.prevState === 'loot' ? 'roam' : (this.prevState || 'roam'); if (this.state === 'hide') this.state = 'roam'; this.t = 1; } break; }
+      case 'hide': { this.crouch = true; if (this.t <= 0 && this.dangerD < 46) this.t = 1; /* stay down while the machine is still close */ if (this.t <= 0) { this.state = this.prevState === 'loot' ? 'roam' : (this.prevState || 'roam'); if (this.state === 'hide') this.state = 'roam'; this.t = 1; } break; }
       case 'flee': { speed = 5.6; this.fleeT -= dt; if (this._arrived(3) || this.fleeT <= 0) { this.state = 'roam'; this.goal = null; this.t = 2; this.enemy = null; } break; }
       case 'combat': {
         const e = this.enemy; if (!e) { this.state = 'roam'; break; } this.h.alert = true; face = this.seenT < 2.5 ? e : this.lastSeen;
@@ -111,28 +111,29 @@ export class Rival {
     if (this.goal && speed > 0) {
       if (!this.path) { this.pathT -= dt; if (this.pathT <= 0 && raid.pathBudget > 0) { raid.pathBudget--; this.path = W.findPath(this.pos.x, this.pos.z, this.goal.x, this.goal.z); this.pi = 0; this.pathT = 1.2; if (!this.path) { this.goal = null; this.t = 1; } } }
       if (this.path) {
-        const wp = this.path[this.pi]; const dx = wp.x - this.pos.x, dz = wp.z - this.pos.z; const d = Math.hypot(dx, dz);
-        if (d < 0.5) { this.pi++; if (this.pi >= this.path.length) { this.path = null; this.arrivedFlag = true; } }
-        else { const sp = this.crouch ? 1.5 : speed; this.pos.x += dx / d * sp * dt; this.pos.z += dz / d * sp * dt; moved = sp; if (!face) { const want = Math.atan2(dx, dz); let dy = want - h.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.yaw += dy * Math.min(1, dt * 8); } else { const fwd = Math.sin(h.yaw) * dx + Math.cos(h.yaw) * dz; h.reverse = fwd < -0.2 * d; } }
+        let wp = this.path[this.pi]; let dx = wp.x - this.pos.x, dz = wp.z - this.pos.z; let d = Math.hypot(dx, dz);
+        // reaching a waypoint carries straight on to the next one: no one-frame halt
+        if (d < 0.5) { this.pi++; if (this.pi >= this.path.length) { this.path = null; this.arrivedFlag = true; } else { wp = this.path[this.pi]; dx = wp.x - this.pos.x; dz = wp.z - this.pos.z; d = Math.hypot(dx, dz); } }
+        if (this.path && d >= 0.05) { const sp = this.crouch ? 1.5 : speed; this.pos.x += dx / d * sp * dt; this.pos.z += dz / d * sp * dt; moved = sp; if (!face) { const want = Math.atan2(dx, dz); let dy = want - h.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.yaw += dy * Math.min(1, dt * 8); } else { const fwd = Math.sin(h.yaw) * dx + Math.cos(h.yaw) * dz; h.reverse = fwd < -0.2 * d; } }
         this.stuckT = (this.stuckT || 0) + dt; if (this.stuckT > 1) { if (this.lastPos && this.lastPos.distanceTo(this.pos) < 0.25 && moved > 0) { this.path = null; this.pathT = 0.2; } this.lastPos = (this.lastPos || new THREE.Vector3()).copy(this.pos); this.stuckT = 0; }
       }
     }
     if (!moved) h.reverse = false;
     W.collide(this.pos, h.radius, 0, 1.7);
     if (face) { const fp = face.pos || face; const want = Math.atan2(fp.x - this.pos.x, fp.z - this.pos.z); let dy = want - h.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.yaw += dy * Math.min(1, dt * 7); const dd = Math.hypot(fp.x - this.pos.x, fp.z - this.pos.z); h.pitch = Math.atan2(((fp.y || 0) + 1.2) - 1.4, dd || 1); } else h.pitch = 0;
-    this.speedNow = moved; h.speed = moved; h.crouch = this.crouch; h.aiming = this.h.alert;
+    this.speedNow = moved; h.speed += (moved - h.speed) * Math.min(1, dt * 10); if (h.speed < 0.05) h.speed = 0; h.crouch = this.crouch; h.aiming = this.h.alert;
     // footsteps the player can hear
     if (moved > 0.3) { this.stepD = (this.stepD || 0) + moved * dt; if (this.stepD > 1.6) { this.stepD = 0; raid.audio.play('step_concrete', { pos: this.pos, max: 26, vol: 0.5 }); } }
     const lp = raid.player; const dp = Math.hypot(lp.pos.x - this.pos.x, lp.pos.z - this.pos.z); h.root.visible = dp < 170;
-    if (dp < 120) h.update(dt);
+    if (dp < 170) h.update(dt);
   }
   _net(dt) { // guest side: follow the host
     const s = this.netS, h = this.h, raid = this.raid; if (!s) { h.update(dt); return; }
     if (s[4] & 4) { if (!this.dead) { this.dead = true; h.die(); raid.hud.unbark(this); } h.update(dt); return; }
     const dx = s[1] - this.pos.x, dz = s[2] - this.pos.z; if (dx * dx + dz * dz > 225) { this.pos.x = s[1]; this.pos.z = s[2]; } else { const k = Math.min(1, dt * 8); this.pos.x += dx * k; this.pos.z += dz * k; }
     let dy = s[3] - h.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.yaw += dy * Math.min(1, dt * 10);
-    this.crouch = !!(s[4] & 1); h.alert = !!(s[4] & 2); h.aiming = h.alert; h.crouch = this.crouch; h.speed = s[5]; this.speedNow = s[5];
-    const lp = raid.player; const dp = Math.hypot(lp.pos.x - this.pos.x, lp.pos.z - this.pos.z); h.root.visible = dp < 170; if (dp < 120) h.update(dt);
+    this.crouch = !!(s[4] & 1); h.alert = !!(s[4] & 2); h.aiming = h.alert; h.crouch = this.crouch; h.speed += (s[5] - h.speed) * Math.min(1, dt * 10); if (h.speed < 0.05) h.speed = 0; this.speedNow = s[5];
+    const lp = raid.player; const dp = Math.hypot(lp.pos.x - this.pos.x, lp.pos.z - this.pos.z); h.root.visible = dp < 170; if (dp < 170) h.update(dt);
     if (s[5] > 0.3 && dp < 26) { this.stepD = (this.stepD || 0) + s[5] * dt; if (this.stepD > 1.6) { this.stepD = 0; raid.audio.play('step_concrete', { pos: this.pos, max: 26, vol: 0.5 }); } }
   }
   _arrived(r) { if (!this.goal) return true; if (this.arrivedFlag) { this.arrivedFlag = false; return true; } return Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z) < r; }
