@@ -3,6 +3,7 @@ import { Human } from './character.js';
 import { WEAPONS, ITEMS } from './data.js';
 import { bagCount, bagRemove, bagWeight } from './inv.js';
 
+const GADGETS = ['emp', 'flare', 'decoy', 'smoke'];
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _p = new THREE.Vector3(), _o = new THREE.Vector3();
 
 export class Player {
@@ -19,6 +20,10 @@ export class Player {
     this.stats = { shots: 0, kills: 0, looted: 0, dmgTaken: 0 };
     this.flags = {};
   }
+  get concealed() { return !!this.hidden && !(this.hidden.spotted > 0); }
+  // which throwable the gadget button uses
+  gadgetId() { const have = GADGETS.filter((g) => bagCount(this.bag, g)); if (!have.length) return null; if (!have.includes(this.gsel)) this.gsel = have[0]; return this.gsel; }
+  cycleGadget() { const have = GADGETS.filter((g) => bagCount(this.bag, g)); if (have.length < 2) { if (!have.length) this.raid.toast('Nothing to throw'); return; } this.gsel = have[(have.indexOf(this.gadgetId()) + 1) % have.length]; this.raid.toast(ITEMS[this.gsel].n + ' ready'); this.raid.audio.play('item_equip', { vol: 0.6 }); this.raid.hud.dirty = true; }
   get weapon() { return this.weapons[this.wi] || null; }
   get weight() { let w = bagWeight(this.bag); for (const x of this.weapons) w += ITEMS[x.def.item].w; return w; }
 
@@ -37,19 +42,23 @@ export class Player {
   dropped() { this.grabbed = null; this.gripSeen = undefined; this.vy = 0; }
   // carried off in a collector's basket: no second chance
   taken(T) { if (this.dead) return; this.grabbed = null; this.downed = false; this.h.downed = false; this.hp = 0; this.dead = true; this.h.root.visible = false; this.takenBy = T; this.raid.hud.progress(null); this.raid.onPlayerDeath({ type: 'taken', from: T }); }
+  // shut in a basket while the crew is still on the street: they have a little while to cut you out
+  cage(T) { this.grabbed = null; this.caged = T; this.cageT = 45; this.cancelAction(); this.downed = false; this.h.downed = false; this.raid.x.leave(); this.raid.hud.closePanels(); this.raid.hud.banner('CAGED', 'Your crew can still cut you out: an EMP, or shoot the basket latch', true); }
+  uncage() { const T = this.caged; if (!T) return; this.caged = null; this.vy = 0; this.fallFrom = 6; this.wasGrabbed = true; this.raid.hud.banner('THE BASKET OPENS', 'Run', false); }
   cancelAction() { if (this.action) { this.action = null; this.raid.audio.stopLoop('use'); this.raid.hud.progress(null); } }
   startAction(kind, time, label, done, loopSfx) { this.action = { kind, t: 0, time, label, done }; if (loopSfx) this.raid.audio.play(loopSfx, { vol: 0.8 }); }
 
   useItem(id) {
     const it = ITEMS[id]; if (!it || !it.use || this.action || this.dead) return false; if (!bagCount(this.bag, id)) return false;
     const R = this.raid;
-    if (it.use === 'bandage') this.startAction('heal', 2.5, 'Bandaging', () => { bagRemove(this.bag, id, 1); this.bleed = 0; this.hp = Math.min(this.maxHp, this.hp + 15); this.flags.healed = true; }, 'bandage');
-    else if (it.use === 'medkit') this.startAction('heal', 5, 'Treating wounds', () => { bagRemove(this.bag, id, 1); this.bleed = 0; this.hp = Math.min(this.maxHp, this.hp + 60); this.flags.healed = true; }, 'medkit');
+    if (it.use === 'bandage') this.startAction('heal', 2.5 * R.perk.healMul, 'Bandaging', () => { bagRemove(this.bag, id, 1); this.bleed = 0; this.hp = Math.min(this.maxHp, this.hp + 15); this.flags.healed = true; }, 'bandage');
+    else if (it.use === 'medkit') this.startAction('heal', 5 * R.perk.healMul, 'Treating wounds', () => { bagRemove(this.bag, id, 1); this.bleed = 0; this.hp = Math.min(this.maxHp, this.hp + 60); this.flags.healed = true; }, 'medkit');
     else if (it.use === 'stim') this.startAction('heal', 1.2, 'Injecting', () => { bagRemove(this.bag, id, 1); this.stimT = 30; this.stamina = 100; }, 'item_equip');
     else if (it.use === 'eat') this.startAction('heal', 3, 'Eating', () => { bagRemove(this.bag, id, 1); this.stamina = 100; this.hp = Math.min(this.maxHp, this.hp + 5); }, 'eat');
     else if (it.use === 'drink') this.startAction('heal', 2, 'Drinking', () => { bagRemove(this.bag, id, 1); this.stamina = 100; }, 'drink');
     else if (it.use === 'emp') { bagRemove(this.bag, id, 1); R.throwGadget('emp', this); }
     else if (it.use === 'flare') { bagRemove(this.bag, id, 1); R.throwGadget('flare', this); }
+    else if (it.use === 'decoy' || it.use === 'smoke') { bagRemove(this.bag, id, 1); R.throwGadget(it.use, this); }
     return true;
   }
   quickHeal() {
@@ -77,12 +86,19 @@ export class Player {
       const T = this.grabbed; if (input.pressed.fire || input.pressed.use || input.pressed.reload) { const a = 9; if (T.puppet) { if (R.coop) R.coop.send('esc', { id: T.id, a }, R.coop.hostPeer); this.gripSeen = Math.max(0, (this.gripSeen ?? 100) - a); } else T.struggle(a); h.flinch(); R.gfx.addShake(0.12); }
       const grip = T.puppet ? (this.gripSeen ?? 100) : T.grab.grip, max = T.puppet ? 100 : 100 + 22 * (T.grab.n - 1); R.hud.progress(Math.max(0, grip / max), 'TAP FIRE — TEAR LOOSE'); this.fallFrom = this.pos.y; this.wasGrabbed = true;
       for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false); return; }
+    if (this.caged) { // in the basket: nothing to do but watch and hope
+      const T = this.caged, c = T.model.cages[0]; _v.copy(c.center).applyMatrix4(T.hull.matrixWorld); this.pos.set((_v.x + T.pos.x) / 2, _v.y - 0.6, (_v.z + T.pos.z) / 2); h.speed = 0; this.speedNow = 0; h.crouch = true; this.crouch = true; this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2);
+      this.cageT -= dt; R.hud.progress(Math.max(0, this.cageT / 45), 'CAGED — THE LID IS CLOSING'); this.wasGrabbed = true; for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false);
+      if (this.cageT <= 0 || T.state === 'dead' && !T.puppet) { this.caged = null; if (T.state === 'dead') this.uncage(); else this.taken(T); } return; }
     if (this.wasGrabbed) { this.wasGrabbed = false; R.hud.progress(null); }
     if (this.pos.y > 0.01) { // dropped: fall
       this.vy = (this.vy || 0) - 24 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= 0) { this.pos.y = 0; this.vy = 0; const hgt = this.fallFrom || 0; this.fallFrom = 0; R.audio.play('hurt_thud', { vol: 1 }); R.gfx.addShake(0.6); R.fx.dust(this.pos, 1.2, 8, 0.4); const d = Math.min(48, Math.max(0, (hgt - 2.5) * 3.4)); if (d > 0) this.takeDamage(d, { type: 'fall' }); }
       for (const k in input.pressed) input.pressed[k] = false; h.speed = 0; h.update(dt); this._camera(dt, input, false); return; }
     if (this.downed) { h.downed = true; h.crouch = true; this.crouch = true; h.speed = 0; this.speedNow = 0; h.aiming = false; this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2); for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false); return; }
     h.downed = false;
+    if (this.hidden) { // tucked out of sight: look, breathe, wait (the breath game lives in extras)
+      this.crouch = true; h.crouch = true; h.speed = 0; this.speedNow = 0; h.aiming = false; h.sprint = false; this.cancelAction(); this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -0.5, 0.6);
+      this.stamina = Math.min(100, this.stamina + dt * 14); this.hurtT = Math.max(0, this.hurtT - dt * 0.9); h.update(dt); this._camera(dt, input, false); return; }
     // ----- look
     const aiming = input.aim && !!this.weapon && !this.action; this.aimT += ((aiming ? 1 : 0) - this.aimT) * Math.min(1, dt * 10);
     const zoom = this.weapon && this.weapon.def.zoom ? this.weapon.def.zoom : 1.25; const sensMul = 1 / (1 + this.aimT * (zoom - 1) * 1.2);
@@ -147,7 +163,8 @@ export class Player {
     if (input.consume('swap')) this.swap();
     if (input.consume('w1')) this.swap(0); if (input.consume('w2')) this.swap(1);
     if (input.consume('heal')) this.quickHeal();
-    if (input.consume('gadget')) { if (bagCount(this.bag, 'emp')) this.useItem('emp'); else if (bagCount(this.bag, 'flare')) this.useItem('flare'); else R.toast('No EMP charges or flares'); }
+    if (input.consume('gsel')) this.cycleGadget();
+    if (input.consume('gadget')) { const g = this.gadgetId(); if (g) { this.useItem(g); R.hud.dirty = true; } else R.toast('Nothing to throw'); }
     this._camera(dt, input, false);
   }
 
@@ -179,7 +196,7 @@ export class Player {
     const zoom = this.weapon && this.weapon.def.zoom ? this.weapon.def.zoom : 1.28;
     const port = R.gfx.portrait; const baseFov = port ? 84 : 62; const fov = THREE.MathUtils.lerp(baseFov, baseFov / zoom, a) + this.kick * 1.2 + (this.h.sprint ? 3 : 0);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 12); cam.updateProjectionMatrix(); }
-    const eye = (this.crouch ? 1.12 : 1.58) + (dead ? -0.6 : 0); this.eyeH = (this.eyeH || eye) + (eye - (this.eyeH || eye)) * Math.min(1, dt * 9);
+    const eye = (this.hidden ? 0.5 : this.crouch ? 1.12 : 1.58) + (dead ? -0.6 : 0); this.eyeH = (this.eyeH || eye) + (eye - (this.eyeH || eye)) * Math.min(1, dt * 9);
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw), cp = Math.cos(this.camPitch), spt = Math.sin(this.camPitch); const rx = -fz, rz = fx;
     const side = THREE.MathUtils.lerp(port ? 0.38 : 0.62, port ? 0.3 : 0.46, a), dist = dead ? 5 : THREE.MathUtils.lerp(port ? 3.3 : 2.75, zoom > 2 ? 0.55 : 1.25, a);
     const px = this.pos.x + rx * side, py = this.pos.y + this.eyeH + 0.12, pz = this.pos.z + rz * side;
@@ -195,7 +212,7 @@ export class Player {
     cam.position.set(this.pos.x + vx * this.camDist, py + vy * this.camDist, this.pos.z + vz * this.camDist);
     cam.rotation.set(0, 0, 0); cam.lookAt(cam.position.x + fx * cp, cam.position.y + spt, cam.position.z + fz * cp);
     // hide the body when the camera is inside it
-    this.bodyVis = dead || this.camDist > (this.bodyVis === false ? 0.95 : 0.7); this.h.root.visible = this.bodyVis && !this.takenBy;
+    this.bodyVis = dead || this.camDist > (this.bodyVis === false ? 0.95 : 0.7); this.h.root.visible = this.bodyVis && !this.takenBy && !this.hidden && !this.caged;
     R.audio.setListener(cam.position, this.camYaw + Math.PI);
   }
   dispose() { this.h.dispose(); }

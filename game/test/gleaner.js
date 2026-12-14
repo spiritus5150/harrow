@@ -50,7 +50,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   ok(r.mode === 'idle' && r.blind > 10 && r.shots <= 4, 'shooting the probe head blinds it', r);
   // ---- E: it takes rivals
   r = await p.evaluate(() => { const a = window.__app, R = a.raid, pl = R.player, G = window.__G; const v = window.__rv.find((x) => !x.dead); if (!v) return null; const s = window.__open(); window.__put(s.x, s.z); G.probe.blind = 99; pl.pos.set(s.x - 120, 0, s.z); v.pos.set(s.x + 14, 0, s.z + 9); const c0 = G.caught; G.target = v; G.lastKnown.copy(v.pos); G.suspicion = 1; G.setState('hunt'); G._see = (t) => (t === v ? 1 : 0);
-    let lifted = 0; const n = window.__step(1500, () => { if (v.grabbed) lifted = Math.max(lifted, v.pos.y); if (v.dead) return false; }); return { frames: n, gone: !!v.gone, dead: v.dead, lifted: +lifted.toFixed(1), caught: [c0, G.caught], vis: v.h.root.visible }; });
+    let lifted = 0; const n = window.__step(1500, () => { if (v.grabbed) lifted = Math.max(lifted, v.pos.y); if (v.dead || v.caged) return false; }); return { frames: n, gone: !!v.caged && G.inCage.includes(v), dead: v.dead, lifted: +lifted.toFixed(1), caught: [c0, G.caught], vis: v.h.root.visible }; });
   if (r) ok(r.gone && r.lifted > 8 && r.caught[1] === Math.min(6, r.caught[0] + 1) && !r.vis, 'a rival is seized, lifted and caged', r); await shot('caged');
   // ---- F: no struggle -> taken
   r = await p.evaluate(() => { const a = window.__app, R = a.raid, pl = R.player, G = window.__G; delete G._see; const s = window.__open(); window.__put(s.x, s.z); G.probe.blind = 99; pl.pos.set(s.x + 15, 0, s.z + 8); pl.hp = pl.maxHp; G.target = pl; G.lastKnown.copy(pl.pos); G.suspicion = 1; G.setState('hunt');

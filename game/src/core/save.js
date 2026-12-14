@@ -4,12 +4,13 @@ const fresh = () => ({
   v: 1, started: false, stash: {}, money: 0, day: 49, hungry: false,
   equip: { w1: null, w2: null, armor: null, pack: null }, plan: [],
   upgrades: { workshop: 0, infirmary: 0, garden: 0, radio: 0, lockers: 0 },
-  done: {}, pages: [], stats: { raids: 0, extracts: 0, deaths: 0, tripods: 0, kills: 0 }, ended: false,
+  done: {}, pages: [], stats: { raids: 0, extracts: 0, deaths: 0, tripods: 0, kills: 0, taken: 0, escapes: 0 }, ended: false,
+  rescued: 0, rep: { magpie: 0 }, captive: null, daily: { id: '', done: false }, seen: {},
   settings: { quality: 1, sens: 1, music: 0.7, sfx: 0.9 },
 });
 export class Save {
   constructor() { this.data = fresh(); this.ok = true; this.load(); }
-  load() { try { const s = localStorage.getItem(KEY); if (s) { const d = JSON.parse(s); const f = fresh(); this.data = { ...f, ...d, equip: { ...f.equip, ...d.equip }, upgrades: { ...f.upgrades, ...d.upgrades }, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings } }; } } catch (e) { this.ok = false; } }
+  load() { try { const s = localStorage.getItem(KEY); if (s) { const d = JSON.parse(s); const f = fresh(); this.data = { ...f, ...d, equip: { ...f.equip, ...d.equip }, upgrades: { ...f.upgrades, ...d.upgrades }, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings }, rep: { ...f.rep, ...(d.rep || {}) }, daily: { ...f.daily, ...(d.daily || {}) }, seen: { ...(d.seen || {}) } }; } } catch (e) { this.ok = false; } }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { this.ok = false; } }
   reset() { const s = this.data.settings; this.data = fresh(); this.data.settings = s; this.save(); }
 }

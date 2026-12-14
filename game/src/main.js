@@ -10,7 +10,8 @@ import { Tripod } from './game/tripod.js';
 import { Hud } from './ui/hud.js';
 import { Menus } from './ui/menus.js';
 import { ITEMS, WEAPONS } from './game/data.js';
-import { INTRO_CARDS, ENDING_CARDS, MISSIONS, CHAPTERS } from './game/story.js';
+import { INTRO_CARDS, MISSIONS, CHAPTERS, PEN, endingCards } from './game/story.js';
+import { perks, residents, rep as magpieRep, repWord, REP_MIN, REP_MAX, findMission, dayNumber } from './game/people.js';
 import { bagAdd, stashAdd, stashTake } from './game/inv.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +21,7 @@ class TitleScene {
   constructor(app) {
     this.app = app; this.gfx = app.gfx; this.audio = app.audio; this.fx = app.fx; this.time = 0; this.rivals = []; this.tripods = [];
     this.player = { pos: new THREE.Vector3(0, 0, -900), dead: false, detect: 0, crouch: true, speedNow: 0, indoor: null };
+    this.x = { sightMul: 1, clouds: [], blocks: () => false }; this.perk = { eyeMul: 1, probeMul: 1 };
     this.world = { half: 400, waterZ: -400, los: () => true, isIndoor: () => null, raycast: (a, b, c, d, e, f, m) => m, nearestNode: () => ({ x: 0, z: 70, links: [] }), addCol() {}, fires: [], lamps: [] };
     const g = new THREE.PlaneGeometry(900, 900); g.rotateX(-Math.PI / 2); const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3));
     this.ground = new THREE.Mesh(g, Mats.asphalt); this.ground.receiveShadow = true; this.gfx.scene.add(this.ground);
@@ -63,17 +65,16 @@ class App {
   async ensureTitle(env = 'dusk') { if (!this.title) { await this.gfx.setEnv(env); this.fx.setEnv(this.gfx.env); this.title = new TitleScene(this); } }
   async toTitle(first) { this.setMode('title'); await this.ensureTitle(); this.audio.setMusic('theme_main'); this.menus.title(); }
   newGame() { this.audio.setMusic('theme_main'); this.menus.cards(INTRO_CARDS, () => { this.save.data.started = true; this.save.save(); this.deploy(MISSIONS[0]); }); }
-  async toHub() { this.setMode('hub'); this.net.presence({ g: { s: 'hub' } }); { const S = this.save.data; for (const k in S.stash) if (!ITEMS[k] || !(S.stash[k] > 0)) delete S.stash[k]; S.plan = (S.plan || []).filter((s) => ITEMS[s.id]); for (const k of ['w1', 'w2', 'armor', 'pack']) if (S.equip[k] && !ITEMS[S.equip[k]]) S.equip[k] = null; } await this.ensureTitle(); this.audio.setMusic('shelter'); this.audio.loop('amb', 'amb_shelter_loop', 0.5); this.menus.hub(); }
+  async toHub() { if (this.save.data.captive) return this.deploy(PEN, { captive: this.save.data.captive.items }); this.setMode('hub'); this.net.presence({ g: { s: 'hub' } }); { const S = this.save.data; for (const k in S.stash) if (!ITEMS[k] || !(S.stash[k] > 0)) delete S.stash[k]; S.plan = (S.plan || []).filter((s) => ITEMS[s.id]); for (const k of ['w1', 'w2', 'armor', 'pack']) if (S.equip[k] && !ITEMS[S.equip[k]]) S.equip[k] = null; } await this.ensureTitle(); this.audio.setMusic('shelter'); this.audio.loop('amb', 'amb_shelter_loop', 0.5); this.menus.hub(); }
 
   // ---- co-op: a chip on the title and hub screens that shows who is on the wire, and joins a partner's raid
   coopOffer() {
-    for (const p of this.net.peers()) { const g = p.pres && p.pres.g; if (!g || typeof g !== 'object' || g.s !== 'raid' || !g.host || g.full) continue; const id = String(g.mi || ''); let m = MISSIONS.find((x) => x.id === id && !x.tutorial);
-      if (!m && id.startsWith('free_')) { const base = MISSIONS.find((x) => 'free_' + x.level === id); if (base) m = { id, chapter: base.chapter, level: base.level, name: 'Free Raid', free: true, time: 900, steps: [], brief: '', reward: {} }; }
+    for (const p of this.net.peers()) { const g = p.pres && p.pres.g; if (!g || typeof g !== 'object' || g.s !== 'raid' || !g.host || g.full) continue; const id = String(g.mi || ''); const m = findMission(id);
       const seed = Number(g.seed), rid = String(g.rid || ''); if (m && Number.isFinite(seed) && /^[a-z0-9]{1,12}$/.test(rid)) return { m, seed: Math.floor(seed), host: p.id, rid }; }
     return null;
   }
   coopChip() {
-    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (this.mode !== 'hub' && this.mode !== 'title') return; if (!o) { if (this.net.p2p) { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); this.roomPanel(); } return; } this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host, rid: o.rid } }); }; }
+    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (this.mode !== 'hub' && this.mode !== 'title') return; if (!o) { if (this.net.p2p) { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); this.roomPanel(); } return; } this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } if (S.captive) return; this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host, rid: o.rid } }); }; }
     const N = this.net; const show = (N.ok || N.p2p) && (this.mode === 'hub' || this.mode === 'title'); el.classList.toggle('hidden', !show); if (!show) { this.roomPanel(true); return; }
     const o = this.coopOffer(), n = this.net.peers().length; el.classList.toggle('go', !!o);
     el.classList.toggle('tap', N.p2p && !o); if (N.p2p && !N.linked && !o) { el.textContent = N.code ? 'ROOM ' + N.code + ' · waiting for your crew' : 'CO-OP · host or join a room'; el.dataset.m = this.mode; return; }
@@ -109,18 +110,18 @@ class App {
     this.showBoot(true, mission.name.toUpperCase()); this.boot(0.02, 'Climbing the stairwell'); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450));
     if (this.title) { this.title.dispose(); this.title = null; }
-    const slots = eq.pack ? ITEMS[eq.pack].slots : 6; const bag = [];
-    for (const p of S.plan) { const n = Math.min(p.n, S.stash[p.id] || 0); if (n > 0) { const left = bagAdd(bag, p.id, n, slots); if (n - left > 0) stashTake(S.stash, p.id, n - left); } }
-    const weapons = [eq.w1, eq.w2].filter(Boolean).map((id) => ITEMS[id].weapon);
-    let loaner = false; if (!weapons.length && !mission.tutorial) { weapons.push('pistol'); bagAdd(bag, 'a9', 24, slots + 1); loaner = true; }
-    if (S.upgrades.infirmary >= 2) bagAdd(bag, 'bandage', 1, slots);
-    const loadout = { weapons, armor: eq.armor, slots, bag, secure: 2 + S.upgrades.lockers, maxHp: 100 + S.upgrades.infirmary * 10 - (S.hungry ? 15 : 0), bleedMul: S.upgrades.infirmary >= 3 ? 0.6 : 1, hungry: S.hungry, loaner };
+    const pen = !!mission.pen, pk = perks(S); const slots = eq.pack && !pen ? ITEMS[eq.pack].slots : 6; const bag = [];
+    if (!pen) for (const p of S.plan) { const n = Math.min(p.n, S.stash[p.id] || 0); if (n > 0) { const left = bagAdd(bag, p.id, n, slots); if (n - left > 0) stashTake(S.stash, p.id, n - left); } }
+    const weapons = pen ? [] : [eq.w1, eq.w2].filter(Boolean).map((id) => ITEMS[id].weapon);
+    let loaner = false; if (!weapons.length && !mission.tutorial && !pen) { weapons.push('pistol'); bagAdd(bag, 'a9', 24, slots + 1); loaner = true; }
+    if (S.upgrades.infirmary >= 2 && !pen) bagAdd(bag, 'bandage', 1, slots); if (pk.freeDecoy && !pen && !mission.tutorial) bagAdd(bag, 'decoy', pk.freeDecoy, slots);
+    const loadout = { weapons, armor: pen ? null : eq.armor, slots, bag, secure: pen ? 0 : 2 + S.upgrades.lockers, maxHp: 100 + S.upgrades.infirmary * 10 + pk.hpAdd - (S.hungry ? 15 : 0), bleedMul: S.upgrades.infirmary >= 3 ? 0.6 : 1, hungry: S.hungry, loaner };
     S.stats.raids++; this.save.save();
-    const raid = new Raid(this, mission, loadout, { seed: opts.seed, coop: opts.coop || (this.net.ok && !mission.tutorial ? { role: 'host' } : null) });
+    const raid = new Raid(this, mission, loadout, { seed: opts.seed, captive: opts.captive, coop: pen ? null : opts.coop || (this.net.ok && !mission.tutorial ? { role: 'host' } : null) });
     try { await raid.load((p, m) => this.boot(p, m)); } catch (e) { console.error(e); this.boot(1, 'Something went wrong on the stairs: ' + e.message); return; }
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
     if (raid.joinFailed) raid.toast('Could not reach the raid — you are on your own. They may need to share the page with you as “can interact”.'); else if (raid.coop && !raid.coop.isHost) raid.toast('You are topside with your crew');
-    if (CHAPTERS[mission.chapter] && !mission.free && !S.done[mission.id]) this.audio.sting('sting_chapter', 0.8);
+    if (CHAPTERS[mission.chapter] && !mission.free && !mission.pen && !mission.daily && !S.done[mission.id]) this.audio.sting('sting_chapter', 0.8);
   }
   pause() { if (this.mode !== 'raid' || this.raid.over) return; this.mode = 'paused'; this.input.setEnabled(false); this.hud.closePanels(); this.input.setEnabled(false); this.audio.duck(0.6); this.menus.pause(() => { this.mode = 'raid'; this.input.setEnabled(true); this.audio.duck(0); this.last = performance.now(); }, () => { this.mode = 'raid'; this.audio.duck(0); this.raid.over = true; this.endRaid({ ok: false, cause: 'You turned back and left it all behind', raid: this.raid, abandoned: true }); }); }
 
@@ -128,18 +129,31 @@ class App {
     const raid = res.raid, m = raid.mission, S = this.save.data, eq = S.equip; const fade = $('fade'); fade.classList.add('on'); this.mode = 'result';
     setTimeout(() => {
       const haul = raid.haul(); const p = raid.player; const st = p.stats; const tut = !!m.tutorial; let out = { ok: res.ok, complete: false, list: [], value: 0, text: '', sub: `${raid.def.name} · Day ${S.day}` };
-      const lines = [];
-      if (res.ok) {
+      const lines = []; const pen = !!m.pen, before = residents(S).length;
+      if (res.taken) {
+        // carried off alive: everything you had goes on the spoil heap, and you wake standing in a row
+        const kit = p.bag.filter((s) => ITEMS[s.id] && ITEMS[s.id].cat !== 'quest').map((s) => ({ id: s.id, n: s.n })); for (const w of p.weapons) kit.push({ id: w.def.item, n: 1 }); if (eq.armor) kit.push({ id: eq.armor, n: 1 }); if (eq.pack) kit.push({ id: eq.pack, n: 1 });
+        S.captive = { items: kit.slice(0, 40), day: S.day }; eq.w1 = eq.w2 = eq.armor = eq.pack = null; if (S.plan.length > 6) S.plan.length = 6; S.stats.taken = (S.stats.taken || 0) + 1; out.taken = true;
+        out.text = res.cause + '.'; lines.push(res.cause + '.', 'The lid closes. It does not hurt. That is the worst of it.', 'You are not dead. The machine walks north for a long time, and when the basket opens you are set down, gently, in a row.');
+        for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
+      } else if (pen) {
+        const held = S.captive; S.captive = null;
+        if (res.ok) { for (const s of haul.bag) stashAdd(S.stash, s.id, s.n); eq.w1 = haul.weapons[0] || null; eq.w2 = haul.weapons[1] || null; out.list = haul.bag; out.value = haul.value; S.stats.escapes = (S.stats.escapes || 0) + 1; for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
+          lines.push('You walked out of the Pens. Almost nobody has.', haul.bag.length ? 'What you pulled off the spoil heap came home with you.' : 'Your kit is still on the spoil heap. You are not.', 'Odile looks at you for a long time. "What is your name?" she asks. You tell her. She breathes out.'); }
+        else { S.stats.deaths++; S.runner = (S.runner || 1) + 1; out.text = res.cause + '.'; lines.push(res.cause + '.', 'Nobody carries you home from the Pens. The Burrow waits three nights, then gives your bunk and your number to the next runner.', 'You are that runner. The stash is yours. Everything the last one carried is gone' + (held && held.items.length ? ' — ' + held.items.length + ' things on a heap that no one will ever sort.' : '.')); }
+      } else if (res.ok) {
         for (const s of haul.bag) stashAdd(S.stash, s.id, s.n);
         const ws = haul.weapons; if (eq.w1 && !ws.includes(eq.w1)) eq.w1 = null; eq.w1 = ws[0] || null; eq.w2 = ws[1] || null;
         out.list = haul.bag; out.value = haul.value; S.stats.extracts++;
         for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
         if (res.complete && !m.free) {
-          out.complete = true; if (!S.done[m.id]) { S.done[m.id] = true; for (const k in (m.reward || {})) stashAdd(S.stash, k, m.reward[k]); S.money += m.money || 0; lines.push('Odile pays out: ' + (Object.keys(m.reward || {}).map((k) => `${m.reward[k]} ${ITEMS[k].n}`).join(', ') || 'her thanks') + (m.money ? ` and ${m.money} rations.` : '.'));
+          out.complete = true; if (!S.done[m.id] && !(m.daily && S.daily.id === m.id && S.daily.done)) { S.done[m.id] = true; for (const k in (m.reward || {})) stashAdd(S.stash, k, m.reward[k]); S.money += m.money || 0; lines.push((m.daily ? 'Contract paid: ' : m.side ? 'They insist you take something: ' : 'Odile pays out: ') + (Object.keys(m.reward || {}).map((k) => `${m.reward[k]} ${ITEMS[k].n}`).join(', ') || 'her thanks') + (m.money ? ` and ${m.money} rations.` : '.'));
+            if (m.daily) { S.daily = { id: m.id, done: true }; delete S.done[m.id]; }
             if (tut) { for (const [k, n] of [['a9', 30], ['bandage', 2], ['food', 6], ['water', 4], ['pk_satchel', 1], ['cloth', 4], ['scrap', 4]]) stashAdd(S.stash, k, n); S.money += 100; lines.push('Tomas presses a satchel into your hands, already packed: rounds, bandages, a week of tins.'); } }
           // quest items are handed over
           for (const id in S.stash) if (ITEMS[id].cat === 'quest') delete S.stash[id];
-        } else if (!m.free && !tut) lines.push('You came home without finishing the job. Odile says nothing. That is worse.');
+        } else if (m.daily) lines.push('The contract is still open until the day turns.');
+        else if (!m.free && !tut) lines.push('You came home without finishing the job. Odile says nothing. That is worse.');
         lines.unshift(`${st.looted} containers searched. ${st.shots} shots fired. ${st.kills ? st.kills + ' people will not go home tonight.' : 'Nobody died by your hand.'}`);
       } else {
         S.stats.deaths++; out.text = res.cause + '.';
@@ -152,13 +166,17 @@ class App {
         }
       }
       S.stats.tripods += raid.kills.tripod || 0; S.stats.kills += st.kills;
-      if (!tut) { S.day++; const need = Math.max(0, 3 - S.upgrades.garden); const f = Math.min(need, S.stash.food || 0), w = Math.min(1, S.stash.water || 0); if (f) stashTake(S.stash, 'food', f); if (w) stashTake(S.stash, 'water', w); S.hungry = f < need || w < 1; lines.push(S.hungry ? 'The stores could not feed everyone tonight. The Burrow is hungry.' : `The Burrow ate ${f} tins and drank its water.`); }
+      // the people who dropped out of the baskets found the hatches on their own
+      if (raid.rescued > 0 && !res.abandoned) { S.rescued = (S.rescued || 0) + raid.rescued; lines.push(raid.rescued === 1 ? 'One stranger came down the east hatch tonight, asking for whoever opened the basket.' : raid.rescued + ' strangers came down the east hatch tonight, asking for whoever opened the baskets.'); for (const r of residents(S).slice(before)) lines.push(`${r.n}, ${r.role.toLowerCase()}, is staying. ${r.text}`); }
+      { const d = raid.repChange ? raid.repChange() : 0; if (d && !tut) { const was = magpieRep(S); S.rep.magpie = Math.max(REP_MIN, Math.min(REP_MAX, was + d)); const now = magpieRep(S); if (now !== was) lines.push((d > 0 ? 'Word reaches the Magpies. ' : 'The Magpies count their dead. ') + 'Standing with Dace: ' + repWord(now) + '.'); } }
+      const pk = perks(S);
+      if (!tut && !res.taken) { S.day++; const need = Math.max(0, 3 - S.upgrades.garden - pk.foodLess); const wn = pk.waterFree ? 0 : 1; const f = Math.min(need, S.stash.food || 0), w = Math.min(wn, S.stash.water || 0); if (f) stashTake(S.stash, 'food', f); if (w) stashTake(S.stash, 'water', w); S.hungry = f < need || w < wn; lines.push(S.hungry ? 'The stores could not feed everyone tonight. The Burrow is hungry.' : `The Burrow ate ${f} tins and drank its water.`); }
       out.text = lines.join('\n\n');
       this.save.save(); raid.dispose(); this.raid = null; this.audio.stopAllLoops();
       this.ensureTitle().then(() => {
         fade.classList.remove('on'); this.audio.setMusic('shelter'); this.audio.loop('amb', 'amb_shelter_loop', 0.5);
-        const after = () => { if (res.ok && out.complete && m.finale) { S.ended = true; this.save.save(); this.audio.setMusic('finale', 1); this.menus.cards(ENDING_CARDS, () => this.toTitle()); } else if (!res.ok && tut) this.deploy(m); else this.toHub(); };
-        this.menus.result(out, () => (out.complete ? this.menus.dialog(m.outro, after) : after()));
+        const after = () => { if (res.ok && out.complete && m.finale) { S.ended = true; this.save.save(); this.audio.setMusic('finale', 1); this.menus.cards(endingCards(magpieRep(S)), () => this.toTitle()); } else if (!res.ok && tut) this.deploy(m); else this.toHub(); };
+        this.menus.result(out, () => (out.complete && m.outro && m.outro.length ? this.menus.dialog(m.outro, after) : after()));
       });
     }, 900);
   }
@@ -172,5 +190,5 @@ class App {
   }
 }
 
-const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE };
+const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE, PEN, findMission, dayNumber };
 app.start().catch((e) => { console.error(e); $('bootmsg').textContent = 'Failed to start: ' + e.message; });

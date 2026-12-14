@@ -32,6 +32,8 @@ export const ITEMS = {
   // ---- gear
   emp: { n: 'EMP Charge', cat: 'gear', stack: 2, w: 2.5, v: 220, use: 'emp', d: 'Throw it at a Tripod. Twelve seconds of silence. Make them count.' },
   flare: { n: 'Signal Flare', cat: 'gear', stack: 3, w: 0.2, v: 25, use: 'flare', d: 'Draws every eye and every lens. Tripods walk to the light.' },
+  decoy: { n: 'Rattler', cat: 'gear', stack: 3, w: 0.3, v: 20, use: 'decoy', d: 'A wind-up alarm in a biscuit tin. Throw it: machines and people walk to the noise for fifteen seconds.' },
+  smoke: { n: 'Smoke Canister', cat: 'gear', stack: 2, w: 0.5, v: 35, use: 'smoke', d: 'Twenty seconds of thick smoke. Nothing sees through it: not eyes, not lenses.' },
   // ---- weapons (as items)
   w_pistol: { n: 'Service Pistol', cat: 'weapon', stack: 1, w: 1.0, v: 90, weapon: 'pistol' },
   w_smg: { n: 'Courier SMG', cat: 'weapon', stack: 1, w: 2.6, v: 260, weapon: 'smg' },
@@ -56,6 +58,9 @@ export const ITEMS = {
   q_tags: { n: 'Runner\'s Tags', cat: 'quest', stack: 4, w: 0.05, v: 0, d: 'Scratched steel. A name you knew.' },
   q_sample: { n: 'Bloom Sample', cat: 'quest', stack: 4, w: 0.5, v: 0, d: 'Sealed in a jar. It is still growing.' },
   q_beacon: { n: 'Pulse Beacon', cat: 'quest', stack: 3, w: 3, v: 0, d: 'Wren\'s machine. Plays the Hymn backwards.' },
+  q_pharma: { n: 'Dispensary Stock', cat: 'quest', stack: 3, w: 0.4, v: 0, d: 'Sealed boxes with Ines\'s handwriting on the labels.' },
+  q_cache: { n: 'Aubrey\'s Cache', cat: 'quest', stack: 2, w: 2, v: 0, d: 'An ammunition tin, soldered shut. Somebody meant to come back for it.' },
+  q_seed: { n: 'Seed Stock', cat: 'quest', stack: 3, w: 0.3, v: 0, d: 'Paper packets, dry and labelled. Next year, in a tin.' },
   note: { n: 'Found Page', cat: 'quest', stack: 20, w: 0, v: 0, d: 'Somebody wrote this down so it would not be lost.' },
 };
 
@@ -70,16 +75,16 @@ export const WEAPONS = {
 
 // Loot tables: [itemId, weight, min, max]
 export const LOOT = {
-  crate: [['scrap', 10, 1, 3], ['cloth', 9, 1, 3], ['food', 8, 1, 2], ['water', 6, 1, 2], ['a9', 7, 6, 18], ['chem', 4, 1, 2], ['elec', 4, 1, 2], ['bandage', 4, 1, 1], ['tools', 1, 1, 1], ['fuel', 2, 1, 1], ['flare', 2, 1, 1]],
+  crate: [['scrap', 10, 1, 3], ['cloth', 9, 1, 3], ['food', 8, 1, 2], ['water', 6, 1, 2], ['a9', 7, 6, 18], ['chem', 4, 1, 2], ['elec', 4, 1, 2], ['bandage', 4, 1, 1], ['tools', 1, 1, 1], ['fuel', 2, 1, 1], ['flare', 2, 1, 1], ['decoy', 2.5, 1, 1], ['smoke', 1, 1, 1]],
   food: [['food', 14, 1, 3], ['water', 10, 1, 2], ['chem', 2, 1, 1], ['cloth', 2, 1, 2], ['watch', 1, 1, 1]],
   medical: [['bandage', 12, 1, 2], ['medkit', 5, 1, 1], ['meds_rx', 3, 1, 1], ['stim', 3, 1, 1], ['chem', 4, 1, 2], ['cloth', 5, 1, 3]],
-  weapon: [['a9', 10, 8, 24], ['a556', 8, 8, 24], ['a12', 6, 3, 8], ['a308', 5, 3, 8], ['w_pistol', 3, 1, 1], ['w_smg', 1.4, 1, 1], ['w_shotgun', 1.4, 1, 1], ['w_carbine', 0.9, 1, 1], ['w_rifle', 0.9, 1, 1], ['ar_jacket', 2, 1, 1], ['ar_vest', 1, 1, 1], ['a50', 0.7, 1, 2], ['emp', 0.4, 1, 1], ['pk_day', 1, 1, 1]],
+  weapon: [['a9', 10, 8, 24], ['a556', 8, 8, 24], ['a12', 6, 3, 8], ['a308', 5, 3, 8], ['w_pistol', 3, 1, 1], ['w_smg', 1.4, 1, 1], ['w_shotgun', 1.4, 1, 1], ['w_carbine', 0.9, 1, 1], ['w_rifle', 0.9, 1, 1], ['ar_jacket', 2, 1, 1], ['ar_vest', 1, 1, 1], ['a50', 0.7, 1, 2], ['emp', 0.4, 1, 1], ['pk_day', 1, 1, 1], ['smoke', 1.5, 1, 1]],
   locker: [['cloth', 8, 1, 3], ['watch', 4, 1, 1], ['jewelry', 3, 1, 1], ['a9', 5, 4, 12], ['bandage', 4, 1, 1], ['pk_satchel', 2, 1, 1], ['pk_day', 1, 1, 1], ['ar_jacket', 2, 1, 1], ['food', 4, 1, 1], ['elec', 3, 1, 1]],
   tool: [['scrap', 10, 2, 4], ['elec', 8, 1, 3], ['tools', 4, 1, 1], ['fuel', 5, 1, 1], ['battery', 3, 1, 1], ['chem', 4, 1, 2], ['a12', 2, 2, 5]],
   safe: [['jewelry', 10, 1, 3], ['watch', 8, 1, 2], ['meds_rx', 4, 1, 2], ['a308', 3, 4, 8], ['w_pistol', 2, 1, 1], ['stim', 2, 1, 1]],
   alien: [['shard', 10, 1, 3], ['elec', 3, 2, 3]],
   core: [['core', 1, 1, 1]],
-  body: [['a9', 8, 4, 16], ['a556', 4, 6, 18], ['a12', 3, 2, 5], ['bandage', 6, 1, 1], ['food', 6, 1, 1], ['water', 4, 1, 1], ['scrap', 4, 1, 2], ['cloth', 4, 1, 2], ['watch', 2, 1, 1], ['medkit', 1.5, 1, 1], ['jewelry', 1.5, 1, 1], ['elec', 2, 1, 1]],
+  body: [['a9', 8, 4, 16], ['a556', 4, 6, 18], ['a12', 3, 2, 5], ['bandage', 6, 1, 1], ['food', 6, 1, 1], ['water', 4, 1, 1], ['scrap', 4, 1, 2], ['cloth', 4, 1, 2], ['watch', 2, 1, 1], ['medkit', 1.5, 1, 1], ['jewelry', 1.5, 1, 1], ['elec', 2, 1, 1], ['decoy', 1.5, 1, 1]],
 };
 // which prop model shows for a loot kind
 export const LOOT_MODELS = {
@@ -96,6 +101,8 @@ export const RECIPES = [
   { id: 'r_a556', out: 'a556', n: 20, cost: { scrap: 3, chem: 2 }, tier: 1 },
   { id: 'r_a308', out: 'a308', n: 10, cost: { scrap: 3, chem: 2 }, tier: 2 },
   { id: 'r_a50', out: 'a50', n: 3, cost: { scrap: 5, chem: 3, shard: 1 }, tier: 3 },
+  { id: 'r_decoy', out: 'decoy', n: 2, cost: { scrap: 1, elec: 1 }, tier: 0 },
+  { id: 'r_smoke', out: 'smoke', n: 2, cost: { chem: 2, cloth: 1 }, tier: 1 },
   { id: 'r_flare', out: 'flare', n: 2, cost: { chem: 1, cloth: 1 }, tier: 0 },
   { id: 'r_stim', out: 'stim', n: 1, cost: { chem: 2, meds_rx: 1 }, tier: 2 },
   { id: 'r_emp', out: 'emp', n: 1, cost: { battery: 1, elec: 4, shard: 2 }, tier: 2 },
@@ -118,21 +125,21 @@ export const UPGRADES = {
 };
 
 export const TRADER_STOCK = [
-  ['a9', 0], ['bandage', 0], ['food', 0], ['water', 0], ['flare', 0], ['pk_satchel', 0], ['w_pistol', 0],
-  ['a12', 1], ['a556', 1], ['medkit', 1], ['pk_day', 1], ['ar_jacket', 1], ['w_shotgun', 1], ['w_smg', 1],
+  ['a9', 0], ['bandage', 0], ['food', 0], ['water', 0], ['flare', 0], ['decoy', 0], ['pk_satchel', 0], ['w_pistol', 0],
+  ['a12', 1], ['a556', 1], ['smoke', 1], ['medkit', 1], ['pk_day', 1], ['ar_jacket', 1], ['w_shotgun', 1], ['w_smg', 1],
   ['a308', 2], ['stim', 2], ['w_carbine', 2], ['w_rifle', 2], ['ar_vest', 2], ['pk_ruck', 2],
   ['a50', 3], ['emp', 3], ['ar_plate', 3], ['pk_exp', 3],
 ];
 
 export const FACTIONS = {
   magpie: { n: 'Magpies', color: 0x6b5a3a, tint: [0.62, 0.52, 0.34], hostile: 0.25, greed: 0.8, skill: 0.45,
-    barks: { wary: ['Keep walking.', 'We saw it first.', 'Hands where I can see them.', 'Not your street.', 'Easy. Easy now.'], hostile: ['Drop the pack!', 'Take it off them!', 'They\'re loaded — go!', 'Nothing personal.'], flee: ['Legs! LEGS!', 'It\'s seen us — scatter!', 'Leave it, leave it!'], loot: ['Mine.', 'Check the lockers.', 'Quick. Before it comes back.'] } },
+    barks: { wary: ['Keep walking.', 'We saw it first.', 'Hands where I can see them.', 'Not your street.', 'Easy. Easy now.'], hostile: ['Drop the pack!', 'Take it off them!', 'They\'re loaded — go!', 'Nothing personal.'], flee: ['Legs! LEGS!', 'It\'s seen us — scatter!', 'Leave it, leave it!'], loot: ['Mine.', 'Check the lockers.', 'Quick. Before it comes back.'], truce: ['All right. Guns down.', 'Fine. Nobody shoots nobody.', 'You keep yours low, we keep ours.'], thanks: ['I owe you a breath, mole.', 'Out of the basket. God. Thank you.'], aid: ['Go! We\'ll pull it off you!', 'Shoot the arm! The ARM!', 'Light it up — get them loose!'] } },
   reaver: { n: 'Reavers', color: 0x5a2420, tint: [0.42, 0.16, 0.14], hostile: 1, greed: 1, skill: 0.62,
-    barks: { wary: ['There.'], hostile: ['Runner. Kill it.', 'Strip the body after.', 'No one walks out.', 'Push! Push!'], flee: ['Machine! Back!', 'Break off!'], loot: ['Bag it.'] } },
+    barks: { wary: ['There.'], hostile: ['Runner. Kill it.', 'Strip the body after.', 'No one walks out.', 'Push! Push!'], flee: ['Machine! Back!', 'Break off!'], loot: ['Bag it.'], truce: [], thanks: ['...Didn\'t see that. Go.'], aid: [] } },
   choir: { n: 'The Choir', color: 0x8a8a92, tint: [0.72, 0.72, 0.78], hostile: 0.6, greed: 0.2, skill: 0.5,
-    barks: { wary: ['It hears you.', 'Kneel, and be gathered.', 'You carry too much.'], hostile: ['Give them to the Tall!', 'Sing them in!', 'Hold them for the light!'], flee: ['Not yet — not us —'], loot: ['An offering.'] } },
+    barks: { wary: ['It hears you.', 'Kneel, and be gathered.', 'You carry too much.'], hostile: ['Give them to the Tall!', 'Sing them in!', 'Hold them for the light!'], flee: ['Not yet — not us —'], loot: ['An offering.'], truce: ['Walk, then. The Tall will find you without us.', 'Peace. For an hour.'], thanks: ['It had me. It had me and you took me back.'], aid: ['Not this one! Not yet!'] } },
 };
 
-export const RIVAL_NAMES = ['Dace', 'Petra', 'Colm', 'Ines', 'Brandt', 'Yusuf', 'Marit', 'Oskar', 'Lena', 'Rook', 'Tamsin', 'Varga', 'Iben', 'Cato', 'Sorrel', 'Hale', 'Niko', 'Brea'];
+export const RIVAL_NAMES = ['Wick', 'Petra', 'Colm', 'Ines', 'Brandt', 'Yusuf', 'Marit', 'Oskar', 'Lena', 'Rook', 'Tamsin', 'Varga', 'Iben', 'Cato', 'Sorrel', 'Hale', 'Niko', 'Brea'];
 
 export function itemName(id) { return ITEMS[id] ? ITEMS[id].n : id; }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { ITEMS, LOOT_NAMES } from '../game/data.js';
 import { SPEAKERS } from '../game/story.js';
-import { bagCount, bagWeight } from '../game/inv.js';
+import { bagCount, bagWeight, bagAdd, bagRemove } from '../game/inv.js';
+const GSHORT = { emp: 'EMP', flare: 'FLARE', decoy: 'RATTLE', smoke: 'SMOKE' };
 
 const _v = new THREE.Vector3();
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -14,7 +15,7 @@ export class Hud {
   constructor(app) {
     this.app = app; this.el = document.getElementById('hud'); this.ui = document.getElementById('ui'); this.dirty = true; this.marks = []; this.barks = new Map(); this.pings = []; this.panel = null;
     this.el.innerHTML = `
-      <div class="h-top"><canvas id="compass" width="1040" height="52"></canvas><div id="objective"></div><div id="detectlabel"></div><div id="detect"><i></i></div></div>
+      <div class="h-top"><canvas id="compass" width="1040" height="52"></canvas><div id="objective"></div><div id="detectlabel"></div><div id="detect"><i></i></div><div id="attn"><span>ATTENTION</span><div class="track"><i></i><b></b><b></b><b></b></div></div></div>
       <div id="timer"></div><div id="radio"><div class="who"></div><div class="txt"></div></div><div id="tut" class="hidden"></div>
       <div class="h-vitals"><div id="status"></div><div class="bar" id="hp"><i></i></div><div class="bar sm" id="st"><i></i></div></div>
       <div class="h-weapon"><div id="wname"></div><div id="ammo"></div></div>
@@ -24,20 +25,22 @@ export class Hud {
       <button class="tb" id="b-fire" data-act="fire">FIRE</button><button class="tb" id="b-fire2" data-act="fire2">FIRE</button><button class="tb" id="b-aim" data-act="aim">AIM</button><button class="tb" id="b-reload" data-act="reload">RLD</button>
       <button class="tb" id="b-crouch" data-act="crouch">CROUCH</button><button class="tb" id="b-sprint" data-act="sprint">RUN</button><button class="tb" id="b-swap" data-act="swap">SWAP</button>
       <button class="tb" id="b-heal" data-act="heal">MED<small id="medn"></small></button><button class="tb" id="b-gadget" data-act="gadget">EMP<small id="gadn"></small></button>
+      <button class="tb" id="b-gsel" data-act="gsel">NEXT</button><button class="tb hidden" id="b-hide" data-act="hide">HIDE</button><div id="hidehint" class="hidden"></div>
       <button class="tb" id="b-bag" data-act="bag">PACK</button><button class="tb" id="b-pause" data-act="pause">II</button><button class="tb hidden" id="b-interact" data-act="interact">USE</button>`;
     const $ = (id) => this.el.querySelector('#' + id);
-    this.$ = { compass: $('compass'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget') };
+    this.$ = { compass: $('compass'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
     this.ctx = this.$.compass.getContext('2d');
     for (let i = 0; i < 10; i++) { const d = document.createElement('div'); d.className = 'mk hidden'; d.innerHTML = '<i></i><span></span>'; this.$.marks.appendChild(d); this.marks.push(d); }
     document.body.classList.toggle('kb', !app.input.touch);
   }
-  begin(raid) { this.raid = raid; this.el.classList.remove('hidden'); this.dirty = true; this.$.tut.classList.add('hidden'); this.$.radio.classList.remove('on'); this.$.prog.classList.add('hidden'); this.$.prompt.classList.add('hidden'); this.pings.length = 0; this.tgT = 0; }
-  end() { this.el.classList.add('hidden'); this.closePanels(); for (const [, el] of this.barks) el.remove(); this.barks.clear(); this.raid = null; }
+  begin(raid) { this.raid = raid; this.el.classList.remove('hidden'); this.dirty = true; this.$.tut.classList.add('hidden'); this.$.radio.classList.remove('on'); this.$.prog.classList.add('hidden'); this.$.prompt.classList.add('hidden'); this.pings.length = 0; this.tgT = 0; this.hideBtn(null); this._at = -1; }
+  end() { this.el.classList.add('hidden'); this.closePanels(); if (this.pageEl) { this.pageEl.remove(); this.pageEl = null; } for (const [, el] of this.barks) el.remove(); this.barks.clear(); this.raid = null; }
 
   toast(m) { const t = this.$.toast; t.textContent = m; t.classList.add('on'); clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('on'), 2600); }
   banner(t, s, bad) { const b = this.$.banner; b.querySelector('.t').textContent = t; b.querySelector('.s').textContent = s || ''; b.classList.toggle('bad', !!bad); b.classList.add('on'); clearTimeout(this._bt); this._bt = setTimeout(() => b.classList.remove('on'), bad ? 2200 : 3600); }
   warn(t, dur) { const w = this.$.warn; w.textContent = t; w.classList.add('on'); clearTimeout(this._wt); this._wt = setTimeout(() => w.classList.remove('on'), dur * 1000); }
   radio(who, text) { const sp = SPEAKERS[who] || SPEAKERS.sys; const r = this.$.radio; r.querySelector('.who').textContent = sp.n + (sp.role ? ' · ' + sp.role : ''); r.querySelector('.who').style.color = sp.c; r.style.borderLeftColor = sp.c; r.querySelector('.txt').textContent = text; r.classList.add('on'); clearTimeout(this._rt); this._rt = setTimeout(() => r.classList.remove('on'), 2200 + text.length * 55 + 1500); }
+  hideBtn(label) { const b = this.$.bHide, h = this.$.hideHint; b.classList.toggle('hidden', !label); h.classList.toggle('hidden', !label); if (label) { b.textContent = label === 'COME OUT' ? 'OUT' : label; h.textContent = '[V] ' + label; } }
   tutorial(text) { if (this._tut === text) return; this._tut = text; this.$.tut.textContent = text; this.$.tut.classList.remove('hidden'); }
   progress(f, label) { const p = this.$.prog; if (f === null || f === undefined) { p.classList.add('hidden'); return; } p.classList.remove('hidden'); p.querySelector('span').textContent = label || ''; p.querySelector('i').style.transform = `scaleX(${Math.min(1, f)})`; }
   prompt(t) { if (t === this._pr) return; this._pr = t; this.$.prompt.classList.toggle('hidden', !t); this.$.interact.classList.toggle('hidden', !t); if (t) { this.$.prompt.textContent = (this.app.input.touch ? 'HOLD · ' : 'HOLD [E] · ') + t; this.$.interact.textContent = /EXTRACT/.test(t) ? 'EXTRACT' : /SEARCH|OPEN/.test(t) ? 'SEARCH' : 'USE'; } }
@@ -53,6 +56,8 @@ export class Hud {
     const status = (p.bleed > 0 ? 'BLEEDING  ' : '') + (p.stimT > 0 ? 'ADRENAL  ' : '') + (raid.loadout.hungry ? 'HUNGRY' : ''); if (status !== this._st) { this._st = status; $.status.textContent = status; }
     // detection meter
     const det = Math.min(1, p.detect); $.detect.style.opacity = det > 0.03 ? 1 : 0; $.detect.firstChild.style.width = (det * 100) + '%'; $.detect.classList.toggle('hot', det >= 1); const dl = det >= 1 ? 'HUNTED' : det > 0.45 ? 'IT IS LOOKING' : det > 0.03 ? 'EXPOSED' : ''; if (dl !== this._dl) { this._dl = dl; $.detectLabel.textContent = dl; $.detectLabel.style.color = det >= 1 ? 'var(--red)' : 'var(--amber)'; }
+    // attention: how awake the district is
+    { const X = raid.x, a = Math.round(X.attention), k = a * 10 + X.tier; if (k !== this._at) { this._at = k; const el = $.attn; el.style.opacity = a > 1 ? 1 : 0; el.querySelector('i').style.width = a + '%'; el.className = 't' + X.tier; } }
     // crosshair spread
     const w = p.weapon; const sp = w ? (THREE.MathUtils.lerp(w.def.spread, w.def.adsSpread, p.aimT) * (p.speedNow > 0.5 ? 1.5 : 1) + p.bloom) : 2; const px = 4 + sp * (H / cam.fov) * 0.9; const c = $.cross.children; c[1].style.left = (-px - 7) + 'px'; c[2].style.left = px + 'px'; c[3].style.top = (-px - 7) + 'px'; c[4].style.top = px + 'px'; $.cross.style.opacity = raid.uiOpen || p.dead ? 0 : (p.h.sprint ? 0.25 : 0.9);
     // timer
@@ -62,8 +67,8 @@ export class Hud {
     if (this.dirty) {
       this.dirty = false;
       if (w) { $.wname.textContent = ITEMS[w.def.item].n; $.ammo.innerHTML = `${w.mag}<small> / ${bagCount(p.bag, w.def.ammo)}</small>`; } else { $.wname.textContent = 'Unarmed'; $.ammo.textContent = '—'; }
-      $.medn.textContent = bagCount(p.bag, 'bandage') + bagCount(p.bag, 'medkit') || ''; const em = bagCount(p.bag, 'emp'), fl = bagCount(p.bag, 'flare'); $.bGadget.firstChild.textContent = em ? 'EMP' : 'FLARE'; $.gadn.textContent = (em || fl) || ''; $.bGadget.style.opacity = em || fl ? 1 : 0.35;
-      const st = raid.currentStep(); let o = ''; if (raid.tut) o = ''; else if (st) o = `${esc(st.text)}${(st.n || 1) > 1 ? ` <b>${st.count}/${st.n}</b>` : ''}`; else o = raid.steps.length ? '<b>Extract</b> — reach a marked hatch' : 'Free raid — loot and <b>extract</b>'; $.objective.innerHTML = o;
+      $.medn.textContent = bagCount(p.bag, 'bandage') + bagCount(p.bag, 'medkit') || ''; const gid = p.gadgetId(), gn = gid ? bagCount(p.bag, gid) : 0; $.bGadget.firstChild.textContent = GSHORT[gid] || 'THROW'; $.gadn.textContent = gn || ''; $.bGadget.style.opacity = gn ? 1 : 0.35; $.bGsel.style.opacity = ['emp', 'flare', 'decoy', 'smoke'].filter((g) => bagCount(p.bag, g)).length > 1 ? 1 : 0.25;
+      const st = raid.currentStep(); let o = ''; if (raid.tut) o = ''; else if (st) o = `${esc(st.text)}${(st.n || 1) > 1 ? ` <b>${st.count}/${st.n}</b>` : ''}`; else o = raid.mission.pen ? 'Get out of the Pens — <b>reach a hatch</b>. Your kit is on the spoil heap.' : raid.steps.length ? '<b>Extract</b> — reach a marked hatch' : 'Free raid — loot and <b>extract</b>'; $.objective.innerHTML = o;
       if (this.panel && this.panel.kind === 'loot') this.renderLoot();
     }
     // markers
@@ -111,9 +116,23 @@ export class Hud {
     el.querySelectorAll('#lb .it').forEach((b, i) => { b.onclick = () => { const s = p.bag[i]; if (!s) return; if (ITEMS[s.id].use) { this.closePanels(); p.useItem(s.id); } else { raid.dropItem(i, c); this.renderLoot(); } }; });
     el.querySelectorAll('[data-w]').forEach((b) => { b.onclick = () => { p.swap(+b.dataset.w); this.renderLoot(); }; });
   }
+  // barter with someone who has lowered their gun: one of yours for one of theirs
+  openTrade(v) {
+    this.closePanels(); const el = document.createElement('div'); el.className = 'panel glass'; this.ui.appendChild(el); this.panel = { el, kind: 'trade', v }; this.raid.uiOpen = true; this.app.input.move.x = this.app.input.move.y = 0; this.app.input.held = {};
+    const raid = this.raid, p = raid.player, A = this.app.audio; const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+    const render = () => {
+      el.textContent = ''; const head = mk('div', 'p-head'); head.appendChild(mk('h2', '', 'TRADE')); head.appendChild(mk('span', 'sub', v.name + ' · ' + v.F.n)); const cl = mk('button', 'x', 'CLOSE'); cl.onclick = () => { A.play('ui_back'); this.closePanels(); }; head.appendChild(cl); el.appendChild(head);
+      const list = mk('div', 'list'); list.style.marginTop = '12px'; el.appendChild(list); const stock = v.offers(); if (!stock.length) list.appendChild(mk('div', 'empty', 'They have nothing left to swap.'));
+      stock.forEach((o, i) => { const want = o.n * ITEMS[o.id].v * 1.1; let pay = null; for (const s of [...p.bag].sort((a, b) => (ITEMS[a.id].v || 0) - (ITEMS[b.id].v || 0))) { const d = ITEMS[s.id]; if (!d || d.cat === 'quest' || s.id === o.id || !(d.v > 0)) continue; const n = Math.ceil(want / d.v); if (n <= bagCount(p.bag, s.id) && (!pay || n * d.v < pay.n * ITEMS[pay.id].v)) pay = { id: s.id, n }; }
+        const row = mk('button', 'it' + (pay ? '' : ' lock')); const nm = mk('span', 'n'); nm.appendChild(mk('b', '', ITEMS[o.id].n + (o.n > 1 ? ' ×' + o.n : ''))); nm.appendChild(mk('span', '', pay ? 'for your ' + pay.n + ' × ' + ITEMS[pay.id].n : 'You carry nothing they would take for it')); row.appendChild(nm); if (pay) row.appendChild(mk('span', 'a', 'SWAP'));
+        row.onclick = () => { if (!pay) { A.play('ui_error'); return; } bagRemove(p.bag, pay.id, pay.n); const left = bagAdd(p.bag, o.id, o.n, p.slots); if (left === o.n) { bagAdd(p.bag, pay.id, pay.n, p.slots + 1); this.toast('No room in your pack'); A.play('ui_error'); return; } v.carry = (v.carry || []).concat([{ id: pay.id, n: pay.n }]); if (left > 0) o.n = left; else stock.splice(i, 1); A.play('item_pickup'); if (v.faction === 'magpie') raid.repEv.trade++; v.barkT = 0; v.bark('thanks'); this.dirty = true; render(); }; list.appendChild(row); });
+      const foot = mk('div', 'foot'); foot.appendChild(mk('span', 'info', 'A fair swap is remembered. So is a bullet.')); el.appendChild(foot);
+    };
+    render();
+  }
   showPage(pg) {
     const prev = this.panel; if (prev) prev.el.classList.add('hidden');
-    const el = document.createElement('div'); el.className = 'panel glass'; el.innerHTML = `<div class="page"><h5>${esc(pg[0])}</h5><p>${esc(pg[1])}</p><div class="foot"><button class="x pri">KEEP IT</button></div></div>`; this.ui.appendChild(el);
-    el.querySelector('button').onclick = () => { el.remove(); if (prev && this.panel === prev) { prev.el.classList.remove('hidden'); this.renderLoot(); } };
+    const el = document.createElement('div'); el.className = 'panel glass'; el.innerHTML = `<div class="page"><h5>${esc(pg[0])}</h5><p>${esc(pg[1])}</p><div class="foot"><button class="x pri">KEEP IT</button></div></div>`; this.ui.appendChild(el); if (this.pageEl) this.pageEl.remove(); this.pageEl = el;
+    el.querySelector('button').onclick = () => { el.remove(); if (this.pageEl === el) this.pageEl = null; if (prev && this.panel === prev) { prev.el.classList.remove('hidden'); if (prev.kind === 'loot') this.renderLoot(); } };
   }
 }

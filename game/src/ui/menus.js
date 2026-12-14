@@ -2,6 +2,7 @@ import { ITEMS, RECIPES, UPGRADES, TRADER_STOCK, WEAPONS } from '../game/data.js
 import { MISSIONS, CHAPTERS, LEVELS, PAGES, SPEAKERS, TITLE, TAGLINE } from '../game/story.js';
 import { stashAdd, stashTake, canAfford, pay } from '../game/inv.js';
 import { itemRow } from './hud.js';
+import { RESIDENTS, residents, nextResident, perks, SIDE, rep, repWord, dailyMission, dailyDone } from '../game/people.js';
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const costStr = (cost, stash) => Object.keys(cost).map((k) => `<span class="${(stash[k] || 0) < cost[k] ? 'no' : ''}">${cost[k]} ${esc(ITEMS[k].n)}</span>`).join(' · ');
@@ -38,10 +39,10 @@ export class Menus {
   }
 
   // ------------------------------------------------------------ hub
-  unlocked(i) { return i === 0 || this.S.done[MISSIONS[i - 1].id]; }
+  unlocked(i) { const D = this.S.done; return i === 0 || !!D[MISSIONS[i - 1].id] || MISSIONS.slice(i).some((m) => D[m.id]); }
   chapterReached() { let c = 0; MISSIONS.forEach((m, i) => { if (this.unlocked(i)) c = Math.max(c, m.chapter); }); return c; }
   hub(tab) {
-    if (tab) this.tab = tab; const S = this.S; const need = Math.max(0, 3 - S.upgrades.garden);
+    if (tab) this.tab = tab; const S = this.S; const need = Math.max(0, 3 - S.upgrades.garden - perks(S).foodLess);
     const tabs = [['missions', 'THE SURFACE'], ['kit', 'KIT'], ['bench', 'WORKBENCH'], ['trade', 'QUARTERMASTER'], ['burrow', 'THE BURROW'], ['journal', 'JOURNAL']];
     const el = this.mount('panel hub', `<div class="p-head"><h2>THE BURROW</h2><span class="sub">Day ${S.day} · Marlow Line</span><div class="res"><span>RATIONS <b>${S.money}</b></span><span class="${(S.stash.food || 0) < need ? 'bad' : ''}">FOOD <b>${S.stash.food || 0}</b></span><span class="${(S.stash.water || 0) < 1 ? 'bad' : ''}">WATER <b>${S.stash.water || 0}</b></span></div><button class="x" data-a="menu">MENU</button></div>
       <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${k === this.tab ? 'on' : ''}" data-t="${k}">${n}</button>`).join('')}</div><div class="cols" id="body"></div>`);
@@ -52,18 +53,24 @@ export class Menus {
 
   _missions(body) {
     const S = this.S; let html = '<div class="col"><div class="list">'; let lastCh = -1; let firstOpen = null;
+    // extra work: today's contract, and what the people you brought down are asking for
+    const extra = []; const daily = dailyMission(S); if (daily) extra.push(daily); const here = new Set(residents(S).map((r) => r.id)); for (const m of SIDE) if (here.has(m.side)) extra.push(m);
+    const xDone = (m) => (m.daily ? dailyDone(S, m) : !!S.done[m.id]);
+    if (daily) { html += `<div class="chap">TODAY'S CONTRACT<span>One job a day off the open band. New at midnight UTC.</span></div><button class="mission" data-x="${daily.id}"><small>${esc(LEVELS[daily.level].name)} · ${esc(daily.name.replace('Contract — ', ''))}</small><b>Contract</b>${xDone(daily) ? '<span class="ok">DONE</span>' : ''}</button>`; }
+    if (extra.length > (daily ? 1 : 0)) { html += '<div class="chap">REQUESTS<span>Favours for the people you brought down.</span></div>'; for (const m of extra) if (!m.daily) html += `<button class="mission" data-x="${m.id}"><small>${esc(LEVELS[m.level].name)} · ${esc((RESIDENTS.find((r) => r.id === m.side) || {}).n || '')}</small><b>${esc(m.name)}</b>${xDone(m) ? '<span class="ok">DONE</span>' : ''}</button>`; }
+    if (this.selX && !extra.find((m) => m.id === this.selX)) this.selX = null;
     MISSIONS.forEach((m, i) => { if (m.chapter !== lastCh) { lastCh = m.chapter; const c = CHAPTERS[m.chapter]; html += `<div class="chap">${c.n} — ${c.t}<span>${esc(c.d)}</span></div>`; }
       const un = this.unlocked(i), dn = S.done[m.id]; if (un && !dn && firstOpen === null) firstOpen = i;
-      html += `<button class="mission ${un ? '' : 'lock'}" data-i="${i}"><small>${esc(LEVELS[m.level].name)}</small><b>${un ? esc(m.name) : '— — —'}</b>${dn ? '<span class="ok">DONE</span>' : ''}</button>`; });
+      html += `<button class="mission st ${un ? '' : 'lock'}" data-i="${i}"><small>${esc(LEVELS[m.level].name)}</small><b>${un ? esc(m.name) : '— — —'}</b>${dn ? '<span class="ok">DONE</span>' : ''}</button>`; });
     html += '</div></div><div class="col"><div class="list" id="brief"></div><div class="foot" id="go"></div></div>'; body.innerHTML = html;
     if (this.sel === null || !this.unlocked(this.sel)) this.sel = firstOpen !== null ? firstOpen : MISSIONS.length - 1;
-    const showBrief = () => { const m = MISSIONS[this.sel], lv = LEVELS[m.level], dn = S.done[m.id]; body.querySelectorAll('.mission').forEach((b, i) => b.classList.toggle('sel', i === this.sel));
+    const showBrief = () => { const xm = this.selX ? extra.find((q) => q.id === this.selX) : null; const m = xm || MISSIONS[this.sel], lv = LEVELS[m.level], dn = xm ? xDone(xm) : S.done[m.id]; body.querySelectorAll('.mission').forEach((b) => b.classList.toggle('sel', xm ? b.dataset.x === xm.id : b.dataset.i === String(this.sel)));
       const rw = Object.keys(m.reward || {}).map((k) => `${m.reward[k]} ${ITEMS[k].n}`).join(', ');
-      body.querySelector('#brief').innerHTML = `<div class="brief"><h4>${esc(m.name)}</h4><div class="meta">${esc(lv.name)} · ${esc(lv.sub)}${m.time ? ` · ${Math.round(m.time / 60)} min before the sweep` : ''}</div>${esc(m.brief)}${rw && !dn ? `\n\n<span style="color:var(--dim);font-size:12px;font-family:var(--sans)">ODILE PAYS: ${esc(rw)}${m.money ? ` · ${m.money} rations` : ''}</span>` : ''}</div>`;
+      body.querySelector('#brief').innerHTML = `<div class="brief"><h4>${esc(m.name)}</h4><div class="meta">${esc(lv.name)} · ${esc(lv.sub)}${m.time ? ` · ${Math.round(m.time / 60)} min before the sweep` : ''}</div>${esc(m.brief)}${rw && !dn ? `\n\n<span style="color:var(--dim);font-size:12px;font-family:var(--sans)">${xm ? (xm.daily ? 'CONTRACT PAYS' : 'THEY OFFER') : 'ODILE PAYS'}: ${esc(rw)}${m.money ? ` · ${m.money} rations` : ''}</span>` : ''}</div>`;
       const eq = S.equip; const armed = eq.w1 || eq.w2;
-      body.querySelector('#go').innerHTML = `<span class="info">${armed ? `Carrying: ${[eq.w1, eq.w2].filter(Boolean).map((w) => ITEMS[w].n).join(', ')}` : m.tutorial ? 'You go up with empty hands.' : 'No weapon equipped — Odile will lend you a pistol.'}${S.hungry ? ' · The Burrow is hungry: −15 max health.' : ''}</span>${dn && !m.finale ? '<button class="x" data-a="free">FREE RAID</button>' : ''}<button class="x pri" data-a="go">${dn ? 'REPLAY' : 'CLIMB'}</button>`;
+      body.querySelector('#go').innerHTML = `<span class="info">${armed ? `Carrying: ${[eq.w1, eq.w2].filter(Boolean).map((w) => ITEMS[w].n).join(', ')}` : m.tutorial ? 'You go up with empty hands.' : 'No weapon equipped — Odile will lend you a pistol.'}${S.hungry ? ' · The Burrow is hungry: −15 max health.' : ''}</span>${dn && !m.finale && !xm ? '<button class="x" data-a="free">FREE RAID</button>' : ''}<button class="x pri" data-a="go">${dn ? 'REPLAY' : 'CLIMB'}</button>`;
       this.click(body, '[data-a=go]', () => this.app.deploy(m)); this.click(body, '[data-a=free]', () => this.app.deploy({ id: 'free_' + m.level, chapter: m.chapter, level: m.level, name: 'Free Raid', free: true, time: 900, steps: [], brief: '', reward: {} })); };
-    this.click(body, '.mission', (b) => { const i = +b.dataset.i; if (!this.unlocked(i)) return; this.sel = i; showBrief(); }); showBrief();
+    this.click(body, '.mission.st', (b) => { const i = +b.dataset.i; if (!this.unlocked(i)) return; this.sel = i; this.selX = null; showBrief(); }); this.click(body, '[data-x]', (b) => { this.selX = b.dataset.x; showBrief(); }); showBrief();
   }
 
   _kit(body) {
@@ -110,22 +117,24 @@ export class Menus {
     this.click(body, '#sell .it', (b, i) => { const id = sellable[i]; const n = Math.min(unit(id), S.stash[id]); stashTake(S.stash, id, n); S.money += ITEMS[id].v * n; this.app.save.save(); this.hub(); }, 'item_drop');
   }
   _burrow(body) {
-    const S = this.S;
+    const S = this.S; const pk = perks(S), res = residents(S), nx = nextResident(S), saved = S.rescued || 0, r = rep(S);
+    const people = res.map((p) => `<div class="up"><b>${esc(p.n)}</b><span class="lv">${esc(p.role)}</span><p>${esc(p.text)}</p></div>`).join('') + (nx ? `<div class="up" style="opacity:.55"><b>An empty bunk</b><span class="lv">${saved}/${nx.at}</span><p>Open a collector's baskets — an EMP, or fire on the latch — and the people inside find their own way down. ${nx.at - saved} more and someone new stays.</p></div>` : '');
     body.innerHTML = `<div class="col"><div class="list">${Object.keys(UPGRADES).map((k) => { const u = UPGRADES[k], lv = S.upgrades[k]; const cost = u.cost[lv]; const af = cost && canAfford(S.stash, cost); return `<div class="up"><b>${esc(u.n)}</b><span class="lv">${lv}/${u.max}</span><p>${esc(u.d[lv])}${cost ? `<br><span style="color:var(--ink)">Next: ${esc(u.d[lv + 1])}</span>` : ''}</p>${cost ? `<div class="foot"><span class="info cost">${costStr(cost, S.stash)}</span><button class="x ${af ? 'pri' : ''}" data-u="${k}" ${af ? '' : 'disabled'}>BUILD</button></div>` : '<div class="cost">Complete.</div>'}</div>`; }).join('')}</div></div>
-      <div class="col"><div class="list"><div class="brief"><h4>Sixty-one people</h4><div class="meta">Day ${S.day} · ${S.stats.raids} climbs · ${S.stats.extracts} returns · ${S.stats.deaths} lost kits · ${S.stats.tripods} machines felled</div>The Burrow eats ${Math.max(0, 3 - S.upgrades.garden)} tinned food and drinks 1 clean water for every day you spend on the surface.\n\n${S.hungry ? 'The stores ran out. People are going without. You climb weaker for it.' : 'Tonight, everybody ate.'}\n\nEvery climb costs a day. Every death costs everything you carried, except what fits in your secure pouch (${2 + S.upgrades.lockers} most valuable stacks).</div></div></div>`;
+      <div class="col"><div class="list"><div class="brief"><h4>${61 + saved} people</h4><div class="meta">Day ${S.day} · ${S.stats.raids} climbs · ${S.stats.extracts} returns · ${S.stats.deaths} lost kits · ${S.stats.tripods} machines felled · ${saved} brought down from the baskets${S.stats.escapes ? ' · walked out of the Pens ' + S.stats.escapes + '×' : ''}${S.runner > 1 ? ' · you are runner no. ' + S.runner : ''}</div>The Burrow eats ${Math.max(0, 3 - S.upgrades.garden - pk.foodLess)} tinned food and drinks ${pk.waterFree ? 'from Marek\'s condenser' : '1 clean water'} for every day you spend on the surface.\n\nThe Magpies: ${esc(repWord(r))}. ${r >= 3 ? 'Dace leaves you a cache at the stairs and her crews hold their fire.' : r <= -3 ? 'Dace\'s crews shoot on sight, and no truce of hers covers you.' : 'Lower your weapon and hail them; trade fair; cut their people out of the baskets. Or don\'t. Dace keeps count either way.'}\n\n${S.hungry ? 'The stores ran out. People are going without. You climb weaker for it.' : 'Tonight, everybody ate.'}\n\nEvery climb costs a day. Every death costs everything you carried, except what fits in your secure pouch (${2 + S.upgrades.lockers} most valuable stacks). If a collector takes you alive you wake in the Pens with nothing: walk out and you keep your life; die there and the next runner takes your bunk.</div>${people}</div></div>`;
     this.click(body, '[data-u]', (b) => { const k = b.dataset.u, u = UPGRADES[k], lv = S.upgrades[k]; if (!u.cost[lv] || !canAfford(S.stash, u.cost[lv])) return; pay(S.stash, u.cost[lv]); S.upgrades[k]++; this.app.save.save(); this.app.audio.play('item_rare'); this.hub(); }, 'ui_confirm');
   }
   _journal(body) {
-    const S = this.S; body.innerHTML = `<div class="col"><h3><span>FOUND PAGES</span><span>${S.pages.length}/${PAGES.length}</span></h3><div class="list">${PAGES.map((p, i) => (S.pages.includes(i) ? `<button class="mission" data-p="${i}"><small>${esc(p[0])}</small><b style="font-size:14px;font-style:italic">${esc(p[1].slice(0, 60))}…</b></button>` : '<div class="mission lock"><small>Not yet found</small><b>— — —</b></div>')).join('')}</div></div><div class="col"><div class="list" id="pg"><div class="empty">Pages turn up in crates, lockers and dead men's packs. Somebody wrote them down so they would not be lost.</div></div></div>`;
+    const S = this.S; const voices = residents(S); body.innerHTML = `<div class="col"><h3><span>FOUND PAGES</span><span>${S.pages.length}/${PAGES.length}</span></h3><div class="list">${voices.length ? '<div class="chap">VOICES<span>What the people from the baskets remember.</span></div>' + voices.map((p) => `<button class="mission" data-v="${p.id}"><small>${esc(p.voice[0])}</small><b style="font-size:14px;font-style:italic">${esc(p.voice[1].slice(0, 60))}…</b></button>`).join('') + '<div class="chap">PAGES<span></span></div>' : ''}${PAGES.map((p, i) => (S.pages.includes(i) ? `<button class="mission" data-p="${i}"><small>${esc(p[0])}</small><b style="font-size:14px;font-style:italic">${esc(p[1].slice(0, 60))}…</b></button>` : '<div class="mission lock"><small>Not yet found</small><b>— — —</b></div>')).join('')}</div></div><div class="col"><div class="list" id="pg"><div class="empty">Pages turn up in crates, lockers and dead men's packs. Somebody wrote them down so they would not be lost.</div></div></div>`;
+    this.click(body, '[data-v]', (b) => { const p = RESIDENTS.find((x) => x.id === b.dataset.v).voice; body.querySelector('#pg').innerHTML = `<div class="page" style="margin:0"><h5>${esc(p[0])}</h5><p>${esc(p[1])}</p></div>`; }, 'ui_tab');
     this.click(body, '[data-p]', (b) => { const p = PAGES[+b.dataset.p]; body.querySelector('#pg').innerHTML = `<div class="page" style="margin:0"><h5>${esc(p[0])}</h5><p>${esc(p[1])}</p></div>`; }, 'ui_tab');
   }
 
   // ------------------------------------------------------------ result
   result(r, done) {
     const good = r.ok; const rows = (r.list || []).map((s) => itemRow(s, '')).join('');
-    const el = this.mount('panel hub result', `<div class="p-head"><h2 class="${good ? 'good' : 'bad'}">${good ? (r.complete ? 'MISSION COMPLETE' : 'EXTRACTED') : 'LOST ON THE SURFACE'}</h2><span class="sub">${esc(r.sub || '')}</span></div>
-      <div class="cols"><div class="col"><h3><span>${good ? 'BROUGHT HOME' : 'SAVED IN YOUR SECURE POUCH'}</span><span>${r.value ? r.value + ' R VALUE' : ''}</span></h3><div class="list">${rows || `<div class="empty">${good ? 'You came back with empty hands. But you came back.' : 'Nothing. It all stayed up there.'}</div>`}</div></div>
-      <div class="col"><div class="list"><div class="brief">${esc(r.text)}</div></div></div></div><div class="foot"><button class="x pri">${good ? 'GO BELOW' : 'WAKE IN THE BURROW'}</button></div>`);
+    const el = this.mount('panel hub result', `<div class="p-head"><h2 class="${good ? 'good' : 'bad'}">${good ? (r.complete ? 'MISSION COMPLETE' : 'EXTRACTED') : r.taken ? 'TAKEN' : 'LOST ON THE SURFACE'}</h2><span class="sub">${esc(r.sub || '')}</span></div>
+      <div class="cols"><div class="col"><h3><span>${good ? 'BROUGHT HOME' : r.taken ? 'STILL IN YOUR HANDS' : 'SAVED IN YOUR SECURE POUCH'}</span><span>${r.value ? r.value + ' R VALUE' : ''}</span></h3><div class="list">${rows || `<div class="empty">${good ? 'You came back with empty hands. But you came back.' : 'Nothing. It all stayed up there.'}</div>`}</div></div>
+      <div class="col"><div class="list"><div class="brief">${esc(r.text)}</div></div></div></div><div class="foot"><button class="x pri">${good ? 'GO BELOW' : r.taken ? 'OPEN YOUR EYES' : 'WAKE IN THE BURROW'}</button></div>`);
     this.click(el, '.x', done);
   }
   pause(resume, abandon) {
@@ -138,7 +147,7 @@ export class Menus {
       <div class="set"><span>Look sensitivity</span><input type="range" min="0.4" max="2.2" step="0.05" value="${s.sens}" data-k="sens"></div>
       <div class="set"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.music}" data-k="music"></div>
       <div class="set"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-k="sfx"></div>
-      <div class="set"><span style="color:var(--dim);font-size:12px">Controls — left thumb moves, right thumb looks. Hold FIRE and drag to track a target. Push the stick far forward to sprint. Keyboard: WASD, mouse, Shift sprint, C crouch, R reload, E use, Q medical, G EMP/flare, F swap, Tab pack.</span></div></div>`);
+      <div class="set"><span style="color:var(--dim);font-size:12px">Controls — left thumb moves, right thumb looks. Hold FIRE and drag to track a target. Push the stick far forward to sprint. Keyboard: WASD, mouse, Shift sprint, C crouch, R reload, E use, Q medical, G throw, X next throwable, V hide (beside a vehicle, bin or locker), F swap, Tab pack.</span></div></div>`);
     this.click(el, '[data-a=b]', back, 'ui_back');
     this.click(el, '.seg button', (b) => { s.quality = +b.dataset.v; this.app.applySettings(); this.app.save.save(); this.settings(back); });
     el.querySelectorAll('input[type=range]').forEach((inp) => { inp.oninput = () => { s[inp.dataset.k] = parseFloat(inp.value); this.app.applySettings(); }; inp.onchange = () => this.app.save.save(); });

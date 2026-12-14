@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { Human } from './character.js';
-import { WEAPONS, FACTIONS, RIVAL_NAMES } from './data.js';
+import { WEAPONS, FACTIONS, RIVAL_NAMES, ITEMS } from './data.js';
+import { DACE_LINES } from './people.js';
 import { rollLoot } from './world.js';
 import { bagValue } from './inv.js';
 
 const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Vector3();
 const pickOf = (a) => a[Math.floor(Math.random() * a.length)];
+const _aid = { pos: new THREE.Vector3(), crouch: false, speedNow: 0 };
 
 export class Rival {
   constructor(raid, faction, x, z, squad, idx, weapon) {
@@ -17,13 +19,28 @@ export class Rival {
     this.hp = 80 + tier * 10; this.dead = false; this.crouch = false; this.indoor = null; this.speedNow = 0; this.state = 'roam'; this.t = Math.random() * 2; this.path = null; this.pi = 0; this.pathT = 0;
     this.skill = this.F.skill + tier * 0.05 + (Math.random() - 0.5) * 0.15; this.mag = this.wdef.mag; this.burst = 0; this.fireCd = 0; this.burstCd = 1; this.percT = Math.random() * 0.3;
     this.enemy = null; this.lastSeen = new THREE.Vector3(); this.seenT = 99; this.hostile = false; this.aimedT = 0; this.barkT = 0; this.goal = null; this.strafeT = 0; this.fleeT = 0; this.lootT = 0; this.react = 0;
-    this.truce = raid.mission && raid.mission.truce === faction;
+    this.truce = raid.truceFaction === faction; this.ally = false; this.allyT = 0; this.leader = false; this.caged = null;
   }
-  bark(kind) { if (this.barkT > 0 || this.dead) return; const list = this.F.barks[kind]; if (!list) return; this.barkT = 5 + Math.random() * 4; this.raid.hud.bark(this, pickOf(list)); }
+  // Dace: the Magpie who keeps the books. She is tougher than her crew and she remembers.
+  makeLeader() { this.leader = true; this.name = 'Dace'; this.hp += 60; this.skill += 0.15; const rep = this.raid.rep; if (rep <= -3) for (const m of this.squad.members) m.judged = true; else if (rep >= 3) { for (const m of this.squad.members) { m.truce = true; m.judged = false; } this.squad.hailed = true; } }
+  // the player lowers their weapon and calls out. One chance per crew.
+  hailedBy(p) {
+    const raid = this.raid, sq = this.squad; if (sq.hailed || this.dead) return; sq.hailed = true; raid.noise(p.pos, 22, 0.3, p);
+    let near = false; for (const T of raid.tripods) if (T.state !== 'dead' && Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z) < 95) near = true;
+    let ch = this.faction === 'magpie' ? 0.7 + raid.rep * 0.06 : this.faction === 'choir' ? 0.4 : 0; if (ch > 0 && near) ch += 0.25; if (p.hp < 45 && this.faction !== 'magpie') ch -= 0.15;
+    if (Math.random() < ch) { for (const m of sq.members) { m.truce = true; m.hostile = false; m.judged = false; m.aimedT = 0; if (near) { m.ally = true; m.allyT = 75; } if (m.state === 'wary') { m.state = 'roam'; m.t = 1; } } this.barkT = 0; this.bark('truce'); raid.toast(near ? 'The ' + this.F.n + ' lower their guns. While that thing is close, they are with you.' : 'The ' + this.F.n + ' lower their guns. Walk up to trade.'); raid.audio.play('radio_blip', { vol: 0.6 }); }
+    else { for (const m of sq.members) { m.hostile = true; m.judged = true; } this.barkT = 0; this.bark('hostile'); raid.toast(this.faction === 'reaver' ? 'Reavers do not talk.' : 'They are not interested in talking.'); }
+  }
+  makeFriend(bark) { for (const m of this.squad.members) { if (m.dead) continue; m.truce = true; m.hostile = false; m.judged = false; m.enemy = m.enemy && m.enemy.isPlayer ? null : m.enemy; if (m.state === 'combat' && !m.enemy) { m.state = 'roam'; m.t = 1; } } this.squad.hailed = true; this.barkT = 0; this.bark(bark); }
+  // what this one will swap, decided the first time someone asks
+  offers() { if (this.stock) return this.stock; const pool = this.faction === 'choir' ? ['bandage', 'water', 'food', 'smoke', 'a12', 'medkit'] : ['bandage', 'a9', 'a556', 'a12', 'decoy', 'smoke', 'medkit', 'food', 'water', 'stim', 'emp']; const out = []; const used = new Set(); let guard = 0; while (out.length < 3 && guard++ < 40) { const id = pickOf(pool); if (used.has(id) || !ITEMS[id] || (id === 'emp' && Math.random() < 0.7)) continue; used.add(id); const st = ITEMS[id].stack || 1; out.push({ id, n: st >= 20 ? 12 + Math.floor(Math.random() * 12) : 1 + (st > 1 && Math.random() < 0.4 ? 1 : 0) }); } this.stock = out; return out; }
+  cage(T) { this.grabbed = null; this.caged = T; this.h.root.visible = false; this.pos.y = 400; this.raid.hud.unbark(this); this.enemy = null; this.path = null; this.goal = null; }
+  uncage(pos) { this.caged = null; this.pos.set(pos.x + (Math.random() - 0.5) * 2, Math.max(1, pos.y), pos.z + (Math.random() - 0.5) * 2); this.vy = 0; this.fallFrom = 3; this.h.root.visible = true; this.hostile = false; }
+  bark(kind) { if (this.barkT > 0 || this.dead) return; const list = this.F.barks[kind]; if (!list || !list.length) return; this.barkT = 5 + Math.random() * 4; this.raid.hud.bark(this, pickOf(list)); }
   setGoal(x, z, run) { this.goal = { x, z }; this.run = run; this.path = null; this.pathT = 0; }
   takeDamage(d, info = {}) {
     if (this.dead || this.puppet) return; this.hp -= d; this.h.flinch();
-    if (info.from && info.from.isPlayer) { const pl = info.from; this.hostile = true; this.truce = false; this.enemy = pl; this.lastSeen.copy(pl.pos); this.seenT = 0; if (this.state !== 'flee') this.state = 'combat'; for (const m of this.squad.members) if (!m.dead && m !== this) { m.hostile = true; m.truce = false; if (m.state !== 'combat' && m.state !== 'flee') { m.enemy = pl; m.lastSeen.copy(pl.pos); m.state = 'combat'; } } }
+    if (info.from && info.from.isPlayer) { const pl = info.from; if (!this.hostile && !this.squad.wronged) { this.squad.wronged = true; if (this.truce && this.faction === 'magpie') this.raid.repEv.broke++; } this.ally = false; this.hostile = true; this.truce = false; this.enemy = pl; this.lastSeen.copy(pl.pos); this.seenT = 0; if (this.state !== 'flee') this.state = 'combat'; for (const m of this.squad.members) if (!m.dead && m !== this) { m.hostile = true; m.truce = false; m.ally = false; if (m.state !== 'combat' && m.state !== 'flee') { m.enemy = pl; m.lastSeen.copy(pl.pos); m.state = 'combat'; } } }
     else if (info.from && info.from.isRival && info.from.faction !== this.faction) { this.enemy = info.from; this.lastSeen.copy(info.from.pos); if (this.state !== 'flee') this.state = 'combat'; }
     else if (info.type === 'beam' || info.type === 'heat' || info.type === 'stomp') this.flee(info.from ? info.from.pos : this.pos);
     if (this.hp <= 0) this.die(info);
@@ -42,8 +59,9 @@ export class Rival {
   flee(fromPos) { if (this.dead) return; this.state = 'flee'; this.fleeT = 9 + Math.random() * 5; const a = Math.atan2(this.pos.x - fromPos.x, this.pos.z - fromPos.z) + (Math.random() - 0.5); const W = this.raid.world; const x = THREE.MathUtils.clamp(this.pos.x + Math.sin(a) * 55, -W.half + 5, W.half - 5), z = THREE.MathUtils.clamp(this.pos.z + Math.cos(a) * 55, W.waterZ + 5, W.half - 5); this.setGoal(x, z, true); this.bark('flee'); this.crouch = false; }
 
   canSee(tg, range) {
-    if (!tg || tg.dead || tg.downed) return false; const dx = tg.pos.x - this.pos.x, dz = tg.pos.z - this.pos.z; const d = Math.hypot(dx, dz); const r = range * (tg.crouch ? 0.5 : 1) * (this.raid.darkMul); if (d > r) return false;
+    if (!tg || tg.dead || tg.downed || tg.caged || tg.concealed) return false; const X = this.raid.x; range *= X.sightMul; const dx = tg.pos.x - this.pos.x, dz = tg.pos.z - this.pos.z; const d = Math.hypot(dx, dz); const r = range * (tg.crouch ? 0.5 : 1) * (this.raid.darkMul); if (d > r) return false;
     if (d > 5) { const f = (Math.sin(this.h.yaw) * dx + Math.cos(this.h.yaw) * dz) / d; if (f < 0.25 && !(tg.lit)) return false; }
+    if (X.clouds.length && X.blocks(this.pos.x, 1.5, this.pos.z, tg.pos.x, tg.pos.y + 1.2, tg.pos.z)) return false;
     return this.raid.world.los(this.pos.x, this.h.eyeY(), this.pos.z, tg.pos.x, tg.pos.y + (tg.crouch ? 0.8 : 1.4), tg.pos.z);
   }
 
@@ -51,6 +69,7 @@ export class Rival {
     const raid = this.raid, W = raid.world, p = raid.nearestPlayer(this.pos), h = this.h;
     if (this.puppet) { this._net(dt); return; }
     if (this.dead) { h.update(dt); return; }
+    if (this.caged) return;
     if (this.grabbed) { h.speed = 0; h.crouch = false; h.yaw += dt * 2; this.speedNow = 0; h.update(dt); return; }
     if (this.pos.y > 0.01) { this.vy = (this.vy || 0) - 24 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= 0) { const hh = this.fallFrom || 0; this.pos.y = 0; this.vy = 0; this.takeDamage(Math.max(0, (hh - 2.5) * 5), { type: 'fall' }); if (!this.dead) this.flee(this.pos); } h.update(dt); return; }
     this.t -= dt; this.barkT -= dt; this.fireCd -= dt; this.percT -= dt;
@@ -62,6 +81,10 @@ export class Rival {
       if (danger) { if ((danger.target === this && danger.state === 'hunt') || (danger.state === 'hunt' && dd < 50)) { if (this.state !== 'flee') this.flee(danger.pos); } else if (dd < 42 && this.state !== 'combat' && this.state !== 'flee' && this.state !== 'hide') { this.prevState = this.state; this.state = 'hide'; this.t = 4; this.path = null; this.goal = null; } }
       // enemies
       const pSeen = this.canSee(p, 46);
+      if (this.allyT > 0) { this.allyT -= 0.27; if (this.allyT <= 0) this.ally = false; }
+      // a crew that has lowered its guns will shoot at a collector that has hold of you
+      if ((this.truce || this.ally) && !this.hostile && this.state !== 'flee' && this.state !== 'assist') for (const T of raid.tripods) { if (T.tents && T.state !== 'dead' && T.grab.mode === 'lift' && T.grab.who && T.grab.who.isPlayer && Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z) < 75) { this.state = 'assist'; this.aidT = T; this.t = 9; this.path = null; this.goal = null; this.react = 0.4; this.barkT = 0; this.bark('aid'); break; } }
+      if (pSeen && this.leader && !this.spoke && !raid.tutorial) { this.spoke = true; const L = DACE_LINES[raid.rep >= 3 ? 'good' : raid.rep <= -3 ? 'bad' : 'neutral']; raid.radio([['magpie', pickOf(L)]]); }
       if (pSeen) { this.lastSeenPlayer = raid.time;
         if (!this.hostile && !this.truce) {
           const rich = bagValue(p.bag) > 260 ? this.F.greed * 0.35 : 0; const weak = p.hp < 45 ? 0.25 : 0; const dist = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
@@ -93,6 +116,9 @@ export class Rival {
       case 'loot': { this.crouch = true; this.lootT -= dt; if (this.lootTarget) face = this.lootTarget; if (this.lootT <= 0) { const c = this.lootTarget; if (c && !c.opened && !c.quest) { const take = c.items.splice(0, Math.ceil(c.items.length * 0.7)); this.carry = (this.carry || []).concat(take); c.rifled = true; if (raid.coop) raid.coop.sendLoot(c); raid.noise(this.pos, 8, 0.2, this); } this.lootTarget = null; this.state = 'roam'; this.t = 0.5; } break; }
       case 'wary': { face = p; this.h.alert = true; const d = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z); if (d < 12 && !this.goal) { const a = Math.atan2(this.pos.x - p.pos.x, this.pos.z - p.pos.z); this.setGoal(this.pos.x + Math.sin(a) * 8, this.pos.z + Math.cos(a) * 8, false); } speed = 1.8; if (this.goal && this._arrived(1.5)) this.goal = null; if (this.t <= 0 || raid.time - (this.lastSeenPlayer || 0) > 4) { this.state = 'roam'; this.t = 0.5; this.goal = null; } break; }
       case 'hide': { this.crouch = true; if (this.t <= 0 && this.dangerD < 46) this.t = 1; /* stay down while the machine is still close */ if (this.t <= 0) { this.state = this.prevState === 'loot' ? 'roam' : (this.prevState || 'roam'); if (this.state === 'hide') this.state = 'roam'; this.t = 1; } break; }
+      case 'assist': { const T = this.aidT; if (!T || T.state === 'dead' || T.grab.mode !== 'lift' || this.t <= 0) { this.state = 'roam'; this.t = 1; this.aidT = null; break; } this.h.alert = true; const tip = T.grab.tent.tip; _aid.pos.set(tip.x, tip.y - 1.15, tip.z); face = _aid; this.react -= dt; this.burstCd -= dt;
+        if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) this.mag = this.wdef.mag; } else if (this.burst > 0 && this.fireCd <= 0) this._shoot(_aid, 30); else if (this.burst <= 0 && this.burstCd <= 0 && this.react <= 0) { this.burst = this.wdef.auto ? 4 : 1; this.burstCd = 0.5; }
+        break; }
       case 'flee': { speed = 5.6; this.fleeT -= dt; if (this._arrived(3) || this.fleeT <= 0) { this.state = 'roam'; this.goal = null; this.t = 2; this.enemy = null; } break; }
       case 'combat': {
         const e = this.enemy; if (!e) { this.state = 'roam'; break; } this.h.alert = true; face = this.seenT < 2.5 ? e : this.lastSeen;
@@ -135,6 +161,7 @@ export class Rival {
   _net(dt) { // guest side: follow the host
     const s = this.netS, h = this.h, raid = this.raid; if (!s) { h.update(dt); return; }
     if (s[4] & 8) { if (!this.gone) { this.gone = true; this.dead = true; h.root.visible = false; raid.hud.unbark(this); } return; }
+    if (this.gone) { this.gone = false; this.dead = false; this.pos.set(s[1], 0, s[2]); }
     if (s[4] & 4) { if (!this.dead) { this.dead = true; h.die(); raid.hud.unbark(this); } h.update(dt); return; }
     this.pos.y += (((s[4] & 16) ? (s[6] || 0) : 0) - this.pos.y) * Math.min(1, dt * 8);
     const dx = s[1] - this.pos.x, dz = s[2] - this.pos.z; if (dx * dx + dz * dz > 225) { this.pos.x = s[1]; this.pos.z = s[2]; } else { const k = Math.min(1, dt * 8); this.pos.x += dx * k; this.pos.z += dz * k; }

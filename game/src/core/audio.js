@@ -66,6 +66,12 @@ export class AudioEngine {
     src.connect(g); node.connect(o.music ? this.musicBus : this.sfxBus); src.start(this.ctx.currentTime + delay);
     return { src, g };
   }
+  // a plain synthesised tone, for alarms and wind-up noise-makers
+  beep(freq, dur, o = {}) {
+    if (!this.ctx) return; let gain = (o.vol ?? 0.5) * 0.5, pan = 0; if (o.pos) { const s = this._spatial(o.pos, o.max ?? 120); if (s.gain < 0.004) return; gain *= s.gain; pan = s.pan; }
+    const t = this.ctx.currentTime, osc = this.ctx.createOscillator(), g = this.ctx.createGain(); osc.type = o.type || 'square'; osc.frequency.value = freq; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.008); g.gain.setValueAtTime(gain, t + dur * 0.8); g.gain.linearRampToValueAtTime(0, t + dur);
+    let node = g; if (this.ctx.createStereoPanner) { const p = this.ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); node = p; } osc.connect(g); node.connect(this.sfxBus); osc.start(t); osc.stop(t + dur + 0.02);
+  }
   // persistent loop keyed by id
   loop(id, name, vol = 1, pos = null, max = 60, rate = 1) {
     if (!this.ctx) return;

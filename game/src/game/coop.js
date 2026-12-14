@@ -25,7 +25,7 @@ export class RemotePlayer {
   apply(a) { // [x,y,z,yaw,pitch,flags,speed,weapon,hp,maxHp,quest]
     if (!Array.isArray(a) || a.length < 11) return; for (let i = 0; i < 7; i++) if (typeof a[i] !== 'number' || !isFinite(a[i])) return;
     this.net = a; if (this.first) { this.pos.set(a[0], a[1], a[2]); this.h.yaw = a[3]; this.first = false; }
-    const f = a[5]; this.crouch = !!(f & 1); this.h.aiming = !!(f & 2); this.downed = !!(f & 4); this.dead = !!(f & 8); this.lit = !!(f & 16); this.indoor = (f & 32) ? this.raid.world.isIndoor(a[0], a[2]) : null;
+    const f = a[5]; this.crouch = !!(f & 1); this.h.aiming = !!(f & 2); this.downed = !!(f & 4); this.dead = !!(f & 8); this.lit = !!(f & 16); this.concealed = !!(f & 64); this.cagedNet = !!(f & 128); if (this.dead) this.caged = null; this.indoor = (f & 32) ? this.raid.world.isIndoor(a[0], a[2]) : null;
     this.speedNow = a[6]; this.hp = +a[8] || 0; this.maxHp = +a[9] || 100; this.q = +a[10] || 0; this.camYaw = a[3];
     const w = typeof a[7] === 'string' && WEAPONS[a[7]] ? a[7] : null; if (w !== this.weaponId) { this.weaponId = w; this.h.setWeapon(w); }
   }
@@ -35,13 +35,13 @@ export class RemotePlayer {
     const a = this.net, h = this.h; if (!a) return;
     const k = Math.min(1, dt * 12); const dx = a[0] - this.pos.x, dz = a[2] - this.pos.z; if (dx * dx + dz * dz > 400) this.pos.set(a[0], a[1], a[2]); else { this.pos.x += dx * k; this.pos.y += (a[1] - this.pos.y) * k; this.pos.z += dz * k; }
     h.yaw = lerpAng(h.yaw, a[3], k); h.pitch = a[4]; { const sp = this.downed ? 0 : a[6]; h.speed += (sp - h.speed) * Math.min(1, dt * 10); if (h.speed < 0.05) h.speed = 0; } h.crouch = this.crouch || this.downed; h.sprint = a[6] > 5.4; h.downed = this.downed; h.alert = h.aiming;
-    if (this.dead && !h.dead) h.die(); h.update(dt);
+    if (this.dead && !h.dead) h.die(); h.update(dt); if (a[5] & 192) h.root.visible = false;
     this.pendT -= dt; if (this.pendT <= 0) { this.pendT = 0.1; for (const t in this.pend) { const p = this.pend[t]; if (p.d > 0) this.raid.coop.send('dmg', { d: r1(p.d), ty: t, x: r1(p.x), z: r1(p.z), n: p.n }, this.peer); } this.pend = {}; }
   }
   dispose() { this.h.dispose(); }
 }
 
-const TYPES = ['join', 'init', 'ent', 'hit', 'dmg', 'shot', 'loot', 'lootnew', 'gad', 'step', 'use', 'rv', 'noise', 'bye', 'left', 'page'];
+const TYPES = ['join', 'init', 'ent', 'hit', 'dmg', 'shot', 'loot', 'lootnew', 'gad', 'step', 'use', 'rv', 'noise', 'bye', 'left', 'page', 'esc', 'rel', 'taken', 'late', 'alarm', 'caged', 'free'];
 export class Coop {
   constructor(raid, net, opts) {
     this.raid = raid; this.net = net; this.isHost = opts.role !== 'guest'; this.hostPeer = opts.host || null; this.rid = opts.rid || Math.random().toString(36).slice(2, 10); this.ready = this.isHost;
@@ -52,6 +52,10 @@ export class Coop {
     on('hit', (d, from) => this._onHit(d, from)); on('esc', (d, from) => { if (!this.isHost) return; const T = R.tripods.find((t) => t.id === (d.id | 0)); const rp = this.partners.get(from); if (T && T.grab && rp && T.grab.who === rp) T.struggle(Math.max(0, Math.min(12, +d.a || 0))); }); on('rel', (d, from) => { if (this.isHost || from !== this.hostPeer) return; const pl = R.player; if (pl.grabbed) { pl.grabbed = null; pl.dropped(); R.toast('You tear loose'); } }); on('taken', (d, from) => { if (this.isHost || from !== this.hostPeer) return; R.player.taken(R.tripods.find((t) => t.id === (d.id | 0)) || null); }); on('dmg', (d, from) => this._onDmg(d, from)); on('shot', (d, from) => this._onShot(d, from)); on('loot', (d) => this._onLoot(d)); on('lootnew', (d) => this._onLootNew(d));
     on('gad', (d) => this._onGadget(d)); on('step', (d) => this._onStep(d)); on('use', (d) => this._onUse(d)); on('rv', () => this._onRevive()); on('noise', (d) => this._onNoise(d));
     on('bye', (d, from) => this._gone(from, d.why || 'left')); net.on('left', (d, from) => { if (!this.gone) this._gone(from, 'left'); });
+    on('late', (d, from) => { if (this.isHost || !this.ready || from !== this.hostPeer) return; this._mkEnt(d); });
+    on('alarm', (d) => { const x = +d.x || 0, z = +d.z || 0; let best = null, bd = 9; for (const sp of R.x.spots) { const dd = (sp.x - x) ** 2 + (sp.z - z) ** 2; if (sp.alarm && !sp.used && dd < bd) { bd = dd; best = sp; } } if (best) R.x.rigAlarm(best, true); });
+    on('caged', (d, from) => { if (this.isHost || from !== this.hostPeer) return; const T = R.tripods.find((t) => t.id === (d.id | 0)); if (T && T.tents && !R.player.dead) R.player.cage(T); });
+    on('free', (d, from) => { if (this.isHost || from !== this.hostPeer) return; const T = R.tripods.find((t) => t.id === (d.id | 0)); if (!T) return; if (R.player.caged === T) R.player.uncage(); const p = Array.isArray(d.p) ? d.p : [T.pos.x, 8, T.pos.z]; R.onCagesOpen(T, Math.max(0, Math.min(6, d.n | 0)), !!d.v, new THREE.Vector3(+p[0] || 0, Math.max(0, Math.min(40, +p[1] || 0)), +p[2] || 0), true); });
     on('page', (d) => { if (typeof d.k === 'number' && !raid.notes.includes(d.k)) raid.notes.push(d.k); });
   }
   // to: one peer; omitted: everyone in this raid (receivers ignore senders that are not in their raid)
@@ -82,8 +86,13 @@ export class Coop {
     to('ent', { k: 'end' });
   }
   _onInit(d, from) { if (this.isHost || from !== this.hostPeer) return; const R = this.raid; this.initInfo = d; if (typeof d.t === 'number') R.timeLeft = d.t; this._applyStep(d.step | 0, d.uses); }
+  // a machine that arrived after the raid began (reinforcements)
+  sendLate(e, k) { if (!this.list.length) return; this.send('late', { k, id: e.id, x: r1(e.pos.x), z: r1(e.pos.z), g: e.type === 'gleaner' ? 1 : 0 }); }
   _onEnt(d, from) {
-    if (this.isHost || this.ready || from !== this.hostPeer) return; const R = this.raid, W = R.world;
+    if (this.isHost || this.ready || from !== this.hostPeer) return; this._mkEnt(d);
+  }
+  _mkEnt(d) {
+    const R = this.raid, W = R.world;
     if (d.k === 't') { if (R.tripods.some((t) => t.id === (d.id | 0))) return; const T = new Tripod(R, { x: +d.x || 0, z: +d.z || 0, links: [] }, { id: d.id | 0, boss: !!d.boss, hold: null, type: d.g ? 'gleaner' : 'pyre' }); T.puppet = true; if (d.boss) { T.isMatriarch = true; R.boss = T; } R.tripods.push(T); }
     else if (d.k === 'd') { if (R.drones.some((x) => x.id === (d.id | 0))) return; const D = new Drone(R, +d.x || 0, +d.z || 0, d.id | 0); D.puppet = true; if (d.dead) { D.dead = true; R.gfx.scene.remove(D.group); } R.drones.push(D); }
     else if (d.k === 'r') { if ((d.id | 0) !== R.rivals.length) return; const f = ['magpie', 'reaver', 'choir'].includes(d.f) ? d.f : 'magpie'; let sq = R.squads.find((s) => s.id === (d.sq | 0)); if (!sq) { sq = { id: d.sq | 0, faction: f, members: [] }; R.squads.push(sq); } const v = new Rival(R, f, +d.x || 0, +d.z || 0, sq, R.rivals.length, WEAPONS[d.w] ? d.w : 'pistol'); v.puppet = true; if (d.dead) { v.dead = true; v.h.die(); } sq.members.push(v); R.rivals.push(v); }
@@ -111,7 +120,7 @@ export class Coop {
   update(dt) {
     const R = this.raid, pl = R.player, net = this.net; const patch = {};
     this.pT -= dt; this.wT -= dt; this.noiseT -= dt; this.shotT -= dt;
-    if (this.pT <= 0) { this.pT = 0.12; const st = R.currentStep(); const f = (pl.crouch ? 1 : 0) | (pl.h.aiming ? 2 : 0) | (pl.downed ? 4 : 0) | (pl.dead ? 8 : 0) | (pl.lit ? 16 : 0) | (pl.indoor ? 32 : 0);
+    if (this.pT <= 0) { this.pT = 0.12; const st = R.currentStep(); const f = (pl.crouch ? 1 : 0) | (pl.h.aiming ? 2 : 0) | (pl.downed ? 4 : 0) | (pl.dead ? 8 : 0) | (pl.lit ? 16 : 0) | (pl.indoor ? 32 : 0) | (pl.concealed ? 64 : 0) | (pl.caged ? 128 : 0);
       patch.p = [r2(pl.pos.x), r2(pl.pos.y), r2(pl.pos.z), r2(pl.h.yaw), r2(pl.h.pitch || 0), f, r1(pl.speedNow || 0), pl.weapon ? pl.weapon.id : 0, Math.round(pl.hp), Math.round(pl.maxHp), st && st.type === 'collect' ? bagCount(pl.bag, st.item) : 0]; }
     if (this.isHost && this.list.length && this.wT <= 0) { this.wT = 0.16; patch.w = this._snapshot(); }
     if (patch.p || patch.w) net.presence(patch);
@@ -132,9 +141,9 @@ export class Coop {
   }
   _snapshot() {
     const R = this.raid; const P = [this.net.me, ...this.partners.keys()]; const pid = (t) => (t === R.player ? 10 : t && t.remote ? 10 + Math.max(0, P.indexOf(t.peer)) : t ? 3 : 0);
-    const w = { t: Math.round(R.timeLeft), k: R.kills, sw: R.sweep ? 1 : 0, P,
+    const w = { t: Math.round(R.timeLeft), k: R.kills, sw: R.sweep ? 1 : 0, a: Math.round(R.x.attention), P,
       T: R.tripods.map((T) => [T.id, r1(T.pos.x), r1(T.pos.z), r2(T.yaw), T_STATES.indexOf(T.state), T_ATT.indexOf(T.attack), Math.round(T.hp), r1(T.lookPt.x), r1(T.lookPt.z), r1(T.beamPt.x), r1(T.beamPt.z), r2(T.suspicion), pid(T.target), r1(T.speed), r2(T.attackP || 0), ...(T.tents ? T.netExtra(pid) : [])]),
-      R: R.rivals.map((v, i) => (v.dead ? [i, 0, 0, 0, v.gone ? 12 : 4, 0] : v.grabbed ? [i, r1(v.pos.x), r1(v.pos.z), r2(v.h.yaw), 16, 0, r1(v.pos.y)] : [i, r1(v.pos.x), r1(v.pos.z), r2(v.h.yaw), (v.crouch ? 1 : 0) | (v.h.alert ? 2 : 0), r1(v.speedNow)])),
+      R: R.rivals.map((v, i) => (v.dead ? [i, 0, 0, 0, v.gone ? 12 : 4, 0] : v.caged ? [i, r1(v.caged.pos.x), r1(v.caged.pos.z), 0, 8, 0] : v.grabbed ? [i, r1(v.pos.x), r1(v.pos.z), r2(v.h.yaw), 16, 0, r1(v.pos.y)] : [i, r1(v.pos.x), r1(v.pos.z), r2(v.h.yaw), (v.crouch ? 1 : 0) | (v.h.alert ? 2 : 0), r1(v.speedNow)])),
       D: R.drones.map((D) => [D.id, r1(D.pos.x), r1(D.pos.z), r2(D.yaw), D.dead ? 2 : D.state === 'alert' ? 1 : 0, r2(D.suspicion)]) };
     // a player's shared state is capped at 4 KiB: on a crowded map send rivals and drones in alternating halves
     if (JSON.stringify(w).length > 3000) { this.alt = this.alt ? 0 : 1; w.R = w.R.filter((x, i) => (i & 1) === this.alt); w.D = w.D.filter((x, i) => (i & 1) === this.alt); }
@@ -144,6 +153,7 @@ export class Coop {
     const R = this.raid; if (!w || typeof w !== 'object' || !this.ready) return; const num = (a) => Array.isArray(a) && a.every((v) => typeof v === 'number' && isFinite(v));
     if (Array.isArray(w.P)) this.snapP = w.P.slice(0, MAXP).map((x) => String(x));
     if (typeof w.t === 'number') R.timeLeft = w.t; if (w.k && typeof w.k === 'object') { const k = {}; for (const f of ['tripod', 'matriarch', 'drone', 'magpie', 'reaver', 'choir']) if (typeof w.k[f] === 'number') k[f] = w.k[f]; const ch = JSON.stringify(k) !== JSON.stringify(R.kills); R.kills = k; if (ch) R._checkSteps(); }
+    if (typeof w.a === 'number') R.x.attention = Math.max(0, Math.min(100, w.a));
     if (w.sw && !R.sweep) { R.sweep = true; R.hud.warn('THE SWEEP', 5); }
     if (Array.isArray(w.T)) for (const a of w.T) { if (!num(a) || a.length < 15) continue; const T = R.tripods.find((t) => t.id === a[0]); if (T) T.netS = a; }
     if (Array.isArray(w.R)) for (const a of w.R) { if (!num(a) || a.length < 6) continue; const v = R.rivals[a[0]]; if (v) v.netS = a; }
@@ -166,7 +176,7 @@ export class Coop {
   noise(pos, radius, strength) { if (this.noiseT > 0 && strength < 1) return; this.noiseT = 0.25; this.send('noise', { x: r1(pos.x), z: r1(pos.z), r: Math.round(radius), s: r2(strength) }, this.hostPeer); }
   _onNoise(d) { if (!this.isHost) return; this.raid.noise({ x: +d.x || 0, z: +d.z || 0 }, Math.min(200, +d.r || 0), Math.min(2, +d.s || 0), null); }
   sendGadget(kind, pos, vel) { this.send('gad', { kind, o: [r1(pos.x), r1(pos.y), r1(pos.z)], v: [r1(vel.x), r1(vel.y), r1(vel.z)] }); }
-  _onGadget(d) { if (!Array.isArray(d.o) || !Array.isArray(d.v)) return; const kind = d.kind === 'flare' ? 'flare' : 'emp'; this.raid.spawnGadget(kind, new THREE.Vector3(+d.o[0] || 0, +d.o[1] || 0, +d.o[2] || 0), new THREE.Vector3(+d.v[0] || 0, +d.v[1] || 0, +d.v[2] || 0), !this.isHost); }
+  _onGadget(d) { if (!Array.isArray(d.o) || !Array.isArray(d.v)) return; const kind = ['flare', 'decoy', 'smoke'].includes(d.kind) ? d.kind : 'emp'; this.raid.spawnGadget(kind, new THREE.Vector3(+d.o[0] || 0, +d.o[1] || 0, +d.o[2] || 0), new THREE.Vector3(+d.v[0] || 0, +d.v[1] || 0, +d.v[2] || 0), !this.isHost); }
   revive(rp = this.list.find((x) => x.downed && !x.dead)) { if (rp) this.send('rv', {}, rp.peer); }
   _onRevive() { const pl = this.raid.player; if (!pl.downed) return; pl.downed = false; pl.h.downed = false; pl.hp = Math.min(pl.maxHp, 30); pl.bleed = 0; this.raid.toast('Back on your feet'); this.raid.audio.play('medkit', { vol: 0.8 }); this.raid.input.setEnabled(true); }
 

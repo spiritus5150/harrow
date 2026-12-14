@@ -55,6 +55,21 @@ export const LEVELS = {
     landmarks: ['office_ruin', 'church', 'tripod_wreck', 'subway_entrance'], density: 0.95, crater: true,
     tripods: 3, drones: 3, rivals: ['reaver', 'choir'], lootMul: 1.9, bloom: 1, extracts: 2,
   },
+  // where the baskets are emptied: you only come here in one
+  pens: {
+    name: 'The Pens', sub: 'A harvest yard · you do not know where', biome: 'industrial', size: 230, seed: 7741, env: 'night',
+    roads: { step: [80, 74], width: 11 }, music: 'raid_night', amb: 'amb_city_dead_loop',
+    buildings: { warehouse: 3, silo_tank: 2, factory: 1, office_ruin: 0.6, water_tower: 0.6 },
+    landmarks: ['warehouse', 'subway_entrance'], density: 0.7,
+    tripods: 1, drones: 2, rivals: ['choir'], lootMul: 0.5, bloom: 0.8, extracts: 2, pens: true,
+  },
+};
+
+// Captivity: what happens when a basket closes on you. Not on the mission list.
+export const PEN = {
+  id: 'pen', pen: true, chapter: 2, level: 'pens', name: 'The Pens', time: 600, gleaners: 1, weather: 'fog', steps: [],
+  brief: '', reward: {}, outro: [],
+  radio: { start: [['you', 'Standing. I\'m standing in a row. How long have I been standing?'], ['you', 'Hundreds of them. Eyes open. Breathing in time with the Hymn. Nobody is hurt. Nobody is here.'], ['you', 'It took my pack and my guns — there is a heap of what they strip off people, past the rows. No wire. No Tomas. Find a hatch before it comes back to read me.']] },
 };
 
 // ---------------------------------------------------------------- missions
@@ -132,7 +147,18 @@ export const MISSIONS = [
     radio: { start: [['wren', 'Nine seconds each. Don\'t breathe on the microphone.']],
       step: [[['wren', 'That\'s three. Three notes, three machines, three recordings. Come home and I\'ll show you what they add up to.']]] },
     reward: { elec: 6, emp: 1, a556: 30 }, money: 480,
-    outro: [['wren', 'Played backwards, slowed forty times, the Hymn is a map. A route. It ends in the middle of the city — the place they first stood up.'], ['wren', 'We\'re calling it the Cradle. Everyone they\'ve gathered is there. Alive. I think they\'re alive.'], ['odile', 'Then we need more hands than we have. The harbour runners went quiet a week ago. Find them.']],
+    outro: [['wren', 'Played backwards, slowed forty times, the Hymn is a map. A route. It ends in the middle of the city — the place they first stood up.'], ['wren', 'We\'re calling it the Cradle. Everyone they\'ve gathered is there. Alive. I think they\'re alive.'], ['odile', 'Then we need more hands than we have. The harbour runners went quiet a week ago. Find them.'], ['tomas', 'Three of those runners I trained myself. I\'ll walk the Heights tonight and pick up their trail. Don\'t argue with me — you bought me a month, and I mean to spend it.']],
+  },
+  {
+    id: 'mt', gleaners: 1, chapter: 3, level: 'marlow', name: 'The Empty Chair', time: 900, noTomas: true, rescue: 'tomas', def: { env: 'night' },
+    brief: 'Tomas went up alone to find the harbour runners\' trail. At ten past three his wire cut out in the middle of a word.\n\nWren heard the Hymn, and then the falling note a Gleaner makes when a basket closes.\n\nIt is still walking Marlow Heights, and he is in the cage on its back. An EMP charge will buckle it and spill the baskets. So will gunfire on the cage latch — thirty rounds of anything.\n\nGet under it. Bring him home.',
+    steps: [
+      { type: 'rescue', n: 1, text: 'Free Tomas from the Gleaner\'s baskets' },
+    ],
+    radio: { start: [['wren', 'His chair is empty and his tea is still warm. I can\'t — just go. Please.'], ['odile', 'Odile here. The one carrying him has full baskets: you\'ll see them lit. EMP it, or shoot the latch where the ribs meet. Don\'t let it take you too.']],
+      step: [[['wren', 'He\'s out? He\'s OUT — I can hear him swearing on the open channel. He\'s making for the hatch. Go with him.']]] },
+    reward: { emp: 1, medkit: 2, a556: 40 }, money: 500,
+    outro: [['tomas', 'I was in the row eleven hours. Wren says eleven. It felt like a Sunday afternoon.'], ['tomas', 'It went through me a year at a time. Every street I ever ran. And I watched it take them — not steal them. Copy them. Careful as a clerk.'], ['tomas', 'I can\'t remember my daughter\'s middle name. I knew it yesterday. It knows it now.'], ['odile', 'Then we get it back. All of it. From all of them.']],
   },
   {
     id: 'm7', gleaners: 1, chapter: 3, level: 'saltmarsh', name: 'Tideline', time: 960,
@@ -224,7 +250,19 @@ export const PAGES = [
   ['Day 44 — Wren\'s working', '3 notes. Period 7.2 s. Sub-carrier 41 Hz. It isn\'t language. It\'s inventory. Every Hymn is a list of what was gathered and where it was taken. They\'re keeping us. Why are they KEEPING us?'],
   ['Day 47 — Tomas, to whoever runs next', 'You will want to help people you meet up there. Sometimes you can. Mostly, the kindest thing you can do is make it home with the bag full. Forgive yourself in advance.'],
   ['Day 48 — unsigned', 'I saw the pens from the multi-storey. Thousands. Standing in rows, swaying, eyes open. Not one of them hurt. A machine walks the rows all night like a nurse.'],
+  // found only inside the Pens
+  ['The Pens — scratched on a fence post', 'ROW 14. IF YOU CAN READ THIS YOU ARE STILL YOU. SAY YOUR NAME. SAY YOUR STREET. SAY WHAT YOU ATE ON YOUR BIRTHDAY. KEEP SAYING IT.', 'pen'],
+  ['The Pens — a tally on cardboard', 'It comes down the row once a night. It stops at each of us for as long as a song. When it moves on, something I knew is gone and I cannot tell what. Eleven nights. I have stopped being afraid, and that frightens me more than anything.', 'pen'],
+  ['The Pens — in a child\'s hand', 'the big one in the middle has all of us in it. mum is in there and she is still talking. I heard her. she is not in mum anymore she is in there', 'pen'],
 ];
+
+// the last card depends on how you left things with the Magpies
+export function endingCards(magpieRep) {
+  const c = ENDING_CARDS.slice(0, -1);
+  if (magpieRep >= 3) c.push('Dace walked out of the Cradle beside Odile, arguing about who owed whom.\n\nThe Magpies took the north bank. They leave a tin of something on the Marlow steps on the first of every month. Nobody has ever seen who brings it.');
+  else if (magpieRep <= -3) c.push('The Magpies did not come to the Cradle.\n\nThey are still out there, north of the river. They do not trade with the Burrow, and they do not forget.');
+  c.push(ENDING_CARDS[ENDING_CARDS.length - 1]); return c;
+}
 
 export const TUTORIAL = [
   { id: 'move', text: 'LEFT THUMB: move.  RIGHT THUMB: look around.', kb: 'WASD to move. Mouse to look.', check: 'moved' },

@@ -79,6 +79,8 @@ export function buildPyre(emitMat) {
   return { hull, eye, emitter, emitTip, hips: hp, hitR: 4.4, eyeR: 1.5 };
 }
 
+// a plain human figure: basket captives, and the rows in the Pens
+export function figureGeo() { return mergeGeometries([shade(xf(new THREE.CapsuleGeometry(0.24, 0.75, 3, 8), 0, 0.72, 0)), shade(xf(sphere(0.15, 8, 6), 0, 1.42, 0.06)), shade(xf(new THREE.CapsuleGeometry(0.1, 0.6, 2, 6), 0.3, 0.75, 0.1, 0.3, 0, 0.2)), shade(xf(new THREE.CapsuleGeometry(0.1, 0.6, 2, 6), -0.3, 0.75, 0.1, 0.3, 0, -0.2))]); }
 export function buildGleaner(emitMat) {
   const P = { alien_hull: [], alien_joint: [], metal_dark: [], emit: [] };
   P.alien_joint.push(xf(sphere(1, 20, 14), 0, -0.3, 0, 0, 0, 0, 3.3, 2.1, 4.9));
@@ -107,7 +109,7 @@ export function buildGleaner(emitMat) {
   const eye = eyeGroup(emitMat, 0.7, [[-1.2, 0, 0.42], [1.2, 0, 0.42], [-2.1, 0.1, 0.3], [2.1, 0.1, 0.3]]); eye.position.set(0, -0.75, 5.35); hull.add(eye);
   const emitter = new THREE.Group(); emitter.position.set(0, -2.2, 2.6); const emitTip = new THREE.Object3D(); emitter.add(emitTip); hull.add(emitter);
   // captives: dim figures slumped in the baskets, shown as the baskets fill
-  const cap = []; const fg = mergeGeometries([shade(xf(new THREE.CapsuleGeometry(0.24, 0.75, 3, 8), 0, 0.72, 0)), shade(xf(sphere(0.15, 8, 6), 0, 1.42, 0.06)), shade(xf(new THREE.CapsuleGeometry(0.1, 0.6, 2, 6), 0.3, 0.75, 0.1, 0.3, 0, 0.2)), shade(xf(new THREE.CapsuleGeometry(0.1, 0.6, 2, 6), -0.3, 0.75, 0.1, 0.3, 0, -0.2))]);
+  const cap = []; const fg = figureGeo();
   for (const c of cages) for (const sl of c.slots) { const m = new THREE.Mesh(fg, Mats.char_cloth_b); m.position.copy(sl); m.rotation.set(0.25 * Math.sin(sl.x * 9), sl.z * 7, 0.3 * Math.cos(sl.z * 5)); m.castShadow = true; m.frustumCulled = false; m.visible = false; hull.add(m); cap.push(m); }
   const roots = [[1.5, -2.5, 2.9], [-1.5, -2.5, 2.9], [1.9, -2.5, 0.5], [-1.9, -2.5, 0.5]].map((r) => new THREE.Vector3(...r));
   return { hull, eye, emitter, emitTip, hips: hp, hitR: 5.0, eyeR: 1.4, cages, captives: cap, roots, probeRoot: new THREE.Vector3(0, -2.5, 3.9) };
