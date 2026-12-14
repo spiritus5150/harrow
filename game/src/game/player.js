@@ -30,7 +30,7 @@ export class Player {
     if (this.action && (info.type === 'bullet' || info.type === 'stomp' || info.type === 'blast') && d >= 8) this.cancelAction();
     if (this.hp <= 0) {
       const co = this.raid.coop;
-      if (co && co.partnerUp) { this.hp = 1; this.bleed = 0; this.downed = true; this.downT = 45; this.cancelAction(); this.raid.hud.closePanels(); this.raid.hud.banner('YOU ARE DOWN', 'Your partner can pull you up', true); this.raid.audio.play('hurt_thud', { vol: 1 }); }
+      if (co && co.anyUp) { this.hp = 1; this.bleed = 0; this.downed = true; this.downT = 45; this.cancelAction(); this.raid.hud.closePanels(); this.raid.hud.banner('YOU ARE DOWN', 'Another runner can pull you up', true); this.raid.audio.play('hurt_thud', { vol: 1 }); }
       else { this.hp = 0; this.dead = true; this.h.die(); this.raid.onPlayerDeath(info); }
     }
   }

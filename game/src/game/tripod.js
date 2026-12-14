@@ -104,7 +104,7 @@ export class Tripod {
     if (this.puppet) this._net(dt); else {
     let seenAny = 0;
     if (this.state !== 'stunned') {
-      let p = raid.player, v = this._see(p, dt); const other = raid.coop && raid.coop.partner; if (other) { const v2 = this._see(other, dt); if (v2 > v) { p = other; v = v2; } } seenAny = v;
+      let p = raid.player, v = this._see(p, dt); if (raid.coop) for (const other of raid.coop.list) { const v2 = this._see(other, dt); if (v2 > v) { p = other; v = v2; } } seenAny = v;
       if (v > 0) { this.suspicion = Math.min(1.2, this.suspicion + v * dt * (this.state === 'hunt' ? 2 : 0.85)); if (this.suspicion > 0.5 || this.state === 'hunt') this.lastKnown.copy(p.pos); }
       else this.suspicion = Math.max(0, this.suspicion - dt * (this.state === 'hunt' ? 0.05 : 0.11));
       { const lp = raid.player; lp.detect = Math.max(lp.detect, this.state === 'hunt' && this.target === lp ? 1 : (p === lp || Math.hypot(lp.pos.x - this.pos.x, lp.pos.z - this.pos.z) < 60 ? this.suspicion : 0)); if (v > 0 && p === lp) lp.seenBy = this; }

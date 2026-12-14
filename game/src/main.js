@@ -69,15 +69,15 @@ class App {
   coopOffer() {
     for (const p of this.net.peers()) { const g = p.pres && p.pres.g; if (!g || typeof g !== 'object' || g.s !== 'raid' || !g.host || g.full) continue; const id = String(g.mi || ''); let m = MISSIONS.find((x) => x.id === id && !x.tutorial);
       if (!m && id.startsWith('free_')) { const base = MISSIONS.find((x) => 'free_' + x.level === id); if (base) m = { id, chapter: base.chapter, level: base.level, name: 'Free Raid', free: true, time: 900, steps: [], brief: '', reward: {} }; }
-      const seed = Number(g.seed); if (m && Number.isFinite(seed)) return { m, seed: Math.floor(seed), host: p.id }; }
+      const seed = Number(g.seed), rid = String(g.rid || ''); if (m && Number.isFinite(seed) && /^[a-z0-9]{1,12}$/.test(rid)) return { m, seed: Math.floor(seed), host: p.id, rid }; }
     return null;
   }
   coopChip() {
-    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (this.mode !== 'hub' && this.mode !== 'title') return; if (!o) { if (this.net.p2p) { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); this.roomPanel(); } return; } this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host } }); }; }
+    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (this.mode !== 'hub' && this.mode !== 'title') return; if (!o) { if (this.net.p2p) { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); this.roomPanel(); } return; } this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host, rid: o.rid } }); }; }
     const N = this.net; const show = (N.ok || N.p2p) && (this.mode === 'hub' || this.mode === 'title'); el.classList.toggle('hidden', !show); if (!show) { this.roomPanel(true); return; }
     const o = this.coopOffer(), n = this.net.peers().length; el.classList.toggle('go', !!o);
-    el.classList.toggle('tap', N.p2p && !o); if (N.p2p && !N.conn && !o) { el.textContent = N.code ? 'ROOM ' + N.code + ' · waiting for your partner' : 'CO-OP · host or join a room'; el.dataset.m = this.mode; return; }
-    el.textContent = o ? 'JOIN YOUR PARTNER · ' + (o.m.free ? 'Free Raid' : o.m.name) : n ? 'CO-OP · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : 'CO-OP · nobody else here yet'; el.dataset.m = this.mode;
+    el.classList.toggle('tap', N.p2p && !o); if (N.p2p && !N.linked && !o) { el.textContent = N.code ? 'ROOM ' + N.code + ' · waiting for your crew' : 'CO-OP · host or join a room'; el.dataset.m = this.mode; return; }
+    el.textContent = o ? 'JOIN THE RAID · ' + (o.m.free ? 'Free Raid' : o.m.name) : N.p2p && N.hosting ? 'ROOM ' + N.code + ' · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : n ? 'CO-OP · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : 'CO-OP · nobody else here yet'; el.dataset.m = this.mode;
   }
   // peer-to-peer room panel (plain web host only): host a room and read out its code, or type a partner's code
   roomPanel(refresh) {
@@ -89,12 +89,12 @@ class App {
     const status = mk('p', 'room-st'); box.appendChild(status); const row = mk('div', 'room-row'); box.appendChild(row);
     const btn = (txt, pri, fn) => { const b = mk('button', 'x' + (pri ? ' pri' : ''), txt); b.onclick = () => { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); fn(b); }; row.appendChild(b); return b; };
     const say = (t) => { this._roomMsg = t; this.roomPanel(true); };
-    const why = (e) => (e && e.type === 'peer-unavailable' ? 'No room with that code. Check it with your partner.' : e && e.type === 'unavailable-id' ? 'That code was taken — try again.' : e && e.message === 'code' ? 'A room code is four letters.' : 'Could not connect. Check your signal and try again.');
+    const why = (e) => (e && e.type === 'peer-unavailable' ? 'No room with that code. Check it with whoever opened the room.' : e && e.message === 'full' ? 'That room is full (four players).' : e && e.type === 'unavailable-id' ? 'That code was taken — try again.' : e && e.message === 'code' ? 'A room code is four letters.' : 'Could not connect. Check your signal and try again.');
     if (this._roomBusy) { status.textContent = this._roomBusy; }
-    else if (N.conn) { status.textContent = 'Connected to your partner in room ' + N.code + '. Whoever starts a raid first hosts it — the other gets a JOIN button.'; btn('LEAVE ROOM', false, () => { N.p2pLeave(); say(''); }); }
-    else if (N.code) { status.textContent = 'Give this code to your partner. Keep the game open.'; box.insertBefore(mk('div', 'room-code', N.code), row); btn('CLOSE ROOM', false, () => { N.p2pLeave(); say(''); }); }
+    else if (N.hosting) { const n = N.peers().length; status.textContent = (n ? n + ' connected. ' : '') + 'Give this code to your crew — up to four players. Keep the game open. Whoever starts a raid first hosts it; the others get a JOIN button.'; box.insertBefore(mk('div', 'room-code', N.code), row); btn('CLOSE ROOM', false, () => { N.p2pLeave(); say(''); }); }
+    else if (N.linked) { const n = N.peers().length; status.textContent = 'Connected to room ' + N.code + ' with ' + n + ' other player' + (n > 1 ? 's' : '') + '. Whoever starts a raid first hosts it — the others get a JOIN button.'; btn('LEAVE ROOM', false, () => { N.p2pLeave(); say(''); }); }
     else {
-      status.textContent = this._roomMsg || 'Play with one friend. One of you hosts a room and shares its four-letter code; the other types it in.';
+      status.textContent = this._roomMsg || 'Play with up to three friends. One of you hosts a room and shares its four-letter code; the others type it in.';
       const busy = (t, pr) => { this._roomBusy = t; this._roomMsg = ''; this.roomPanel(true); pr.then(() => { this._roomBusy = null; this._roomMsg = ''; this.roomPanel(true); this.coopChip(); }, (e) => { this._roomBusy = null; say(why(e)); }); };
       btn('HOST A ROOM', true, () => busy('Opening a room…', N.p2pHost()));
       const inp = mk('input', 'room-in'); inp.type = 'text'; inp.maxLength = 4; inp.placeholder = 'CODE'; inp.autocapitalize = 'characters'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocorrect', 'off'); inp.setAttribute('enterkeyhint', 'go'); row.appendChild(inp);
@@ -105,7 +105,7 @@ class App {
   setMode(m) { this.mode = m; this.coopChip(); }
 
   async deploy(mission, opts = {}) {
-    const S = this.save.data, eq = S.equip; this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops();
+    const S = this.save.data, eq = S.equip; this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.net.busy();
     this.showBoot(true, mission.name.toUpperCase()); this.boot(0.02, 'Climbing the stairwell'); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450));
     if (this.title) { this.title.dispose(); this.title = null; }
@@ -119,7 +119,7 @@ class App {
     const raid = new Raid(this, mission, loadout, { seed: opts.seed, coop: opts.coop || (this.net.ok && !mission.tutorial ? { role: 'host' } : null) });
     try { await raid.load((p, m) => this.boot(p, m)); } catch (e) { console.error(e); this.boot(1, 'Something went wrong on the stairs: ' + e.message); return; }
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
-    if (raid.joinFailed) raid.toast('Could not reach your partner — you are on your own. They may need to share the page with you as “can interact”.'); else if (raid.coop && !raid.coop.isHost) raid.toast('You are topside with your partner');
+    if (raid.joinFailed) raid.toast('Could not reach the raid — you are on your own. They may need to share the page with you as “can interact”.'); else if (raid.coop && !raid.coop.isHost) raid.toast('You are topside with your crew');
     if (CHAPTERS[mission.chapter] && !mission.free && !S.done[mission.id]) this.audio.sting('sting_chapter', 0.8);
   }
   pause() { if (this.mode !== 'raid' || this.raid.over) return; this.mode = 'paused'; this.input.setEnabled(false); this.hud.closePanels(); this.input.setEnabled(false); this.audio.duck(0.6); this.menus.pause(() => { this.mode = 'raid'; this.input.setEnabled(true); this.audio.duck(0); this.last = performance.now(); }, () => { this.mode = 'raid'; this.audio.duck(0); this.raid.over = true; this.endRaid({ ok: false, cause: 'You turned back and left it all behind', raid: this.raid, abandoned: true }); }); }
@@ -167,7 +167,7 @@ class App {
     requestAnimationFrame((x) => this.loop(x));
     let dt = (t - this.last) / 1000; this.last = t; if (dt > 0.1) dt = 0.1; if (dt <= 0) return; this.frame++;
     if (this.mode === 'raid' && this.raid) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); }
-    else if (this.mode === 'paused' && this.raid) { if (this.raid.coop && this.raid.coop.partner && !this.raid.over) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); } else this.gfx.render(0.0001, this.raid.player.pos); }
+    else if (this.mode === 'paused' && this.raid) { if (this.raid.coop && this.raid.coop.list.length && !this.raid.over) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); } else this.gfx.render(0.0001, this.raid.player.pos); }
     else if (this.title && (this.mode === 'title' || this.frame % 2 === 0)) { const d = this.mode === 'title' ? dt : dt * 2; this.title.update(d); this.gfx.fu.fade.value = this.mode === 'title' ? 0 : 0.55; this.gfx.render(d, this.title.tripod.pos); this.gfx.fu.fade.value = 0; }
   }
 }

@@ -82,9 +82,11 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   // guest downed, bleeds out when nobody comes
   await B.evaluate(() => { const r = window.__app.raid; r.player.pos.x += 30; r.player.takeDamage(5000, { type: 'bullet' }); });
   ok(await B.evaluate(() => window.__app.raid.player.downed), 'guest goes down');
+  await W(A, () => window.__app.raid.coop.partner.downed, null, 20000);
   await A.evaluate(() => window.__app.raid.coop.revive()); await W(B, () => !window.__app.raid.player.downed && window.__app.raid.player.hp > 0, null, 20000).then(() => ok(true, 'guest revived'), () => ok(false, 'guest revived'));
   // host extracts: guest takes over the simulation
   await A.evaluate(() => { const r = window.__app.raid; for (const T of r.tripods) T.pos.x -= 500; for (const v of r.rivals) v.pos.x -= 500; }); await wait(6000);
+  await B.evaluate(() => { const pl = window.__app.raid.player; pl.maxHp = pl.hp = 1e6; }); // the enemies are back: keep the guest alive for the hand-over checks
   await A.evaluate(() => window.__app.raid.extract());
   await W(B, () => window.__app.raid.coop.isHost && !window.__app.raid.coop.partner, null, 30000).then(() => ok(true, 'guest takes over when the host extracts'), () => ok(false, 'guest takes over when the host extracts'));
   await B.evaluate(() => { const r = window.__app.raid; for (const T of r.tripods) T.pos.x -= 0; });

@@ -15,19 +15,32 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   await A.tap('#coop'); await A.tap('#room button:text-is("HOST A ROOM")'); await W(A, () => !!document.querySelector('.room-code')); const code = await A.evaluate(() => document.querySelector('.room-code').textContent); ok(/^[A-Z]{4}$/.test(code), 'host gets a four-letter code', code); await A.screenshot({ path: `${out}/p2p_code.png` });
   await B.fill('.room-in', code.toLowerCase()); await B.screenshot({ path: `${out}/p2p_join.png` }); await B.tap('#room button:text-is("JOIN")');
   await W(B, () => /Connected/.test(document.querySelector('.room-st').textContent)).then(() => ok(true, 'guest connects with the code (typed in lower case)'), async () => ok(false, 'guest connects', await B.evaluate(() => document.querySelector('.room-st').textContent)));
-  await W(A, () => /Connected/.test(document.querySelector('.room-st').textContent)).then(() => ok(true, 'host sees the connection'), () => ok(false, 'host sees the connection'));
-  await A.tap('#room button:text-is("BACK")'); await B.tap('#room button:text-is("BACK")'); ok(/1 other survivor/.test(await chip(A)) && /1 other survivor/.test(await chip(B)), 'both chips show the partner', [await chip(A), await chip(B)]);
-  // B (the one who joined the room) starts the raid; A joins it
+  await W(A, () => /1 connected/.test(document.querySelector('.room-st').textContent)).then(() => ok(true, 'host sees the connection'), () => ok(false, 'host sees the connection'));
+  // more players: C and D join the same code, a fifth is turned away
+  const join = async (p) => { await p.tap('#coop'); await p.fill('.room-in', code); await p.tap('#room button:text-is("JOIN")'); };
+  const C = await mk('c'), D = await mk('d'), E = await mk('e'); await join(C); await W(C, () => /Connected/.test(document.querySelector('.room-st').textContent)); await join(D); await W(D, () => /Connected/.test(document.querySelector('.room-st').textContent));
+  await W(A, () => /3 connected/.test(document.querySelector('.room-st').textContent)).then(() => ok(true, 'four players in the room'), () => ok(false, 'four players in the room'));
+  await W(C, () => window.__app.net.peers().length === 3, null, 20000).then(async () => ok(true, 'a guest sees all three others through the room host', await chip(C)), () => ok(false, 'a guest sees all three others'));
+  await join(E); await W(E, () => /full/.test(document.querySelector('.room-st').textContent), null, 30000).then(async () => ok(true, 'a fifth player is told the room is full', await E.evaluate(() => document.querySelector('.room-st').textContent)), async () => ok(false, 'fifth player refused', await E.evaluate(() => document.querySelector('.room-st').textContent)));
+  await E.close(); await D.close(); await W(A, () => /2 connected/.test(document.querySelector('.room-st').textContent), null, 30000).then(() => ok(true, 'a player leaving frees a place'), () => ok(false, 'a player leaving frees a place'));
+  await W(C, () => window.__app.net.peers().length === 2, null, 20000).then(() => ok(true, 'the others are told'), () => ok(false, 'the others are told'));
+  for (const p of [A, B, C]) await p.tap('#room button:text-is("BACK")');
+  // B (not the room host) starts the raid; A and C join it, so guest-to-guest traffic passes through A
   await B.evaluate(() => { const a = window.__app, S = a.save.data; S.started = true; a.deploy(window.__dbg.MISSIONS[2]); }); await W(B, () => window.__app.mode === 'raid', null, 300000);
-  await W(A, () => document.getElementById('coop').classList.contains('go')); ok(true, 'JOIN button appears', await chip(A)); await A.tap('#coop'); await W(A, () => window.__app.mode === 'raid', null, 300000);
-  const info = (p) => p.evaluate(() => { const r = window.__app.raid, c = r.coop; return { seed: r.seed, host: c.isHost, ready: c.ready, partner: !!c.partner, failed: !!r.joinFailed, n: [r.tripods.length, r.rivals.length, r.drones.length] }; });
-  const a = await info(A), g = await info(B); ok(a.ready && !a.host && !a.failed && g.host && g.partner && a.seed === g.seed && String(a.n) === String(g.n), 'joined the raid over the data channel', { a, g });
-  await A.waitForTimeout(2500); const d = await A.evaluate(() => { const r = window.__app.raid; return r.coop.partner.net ? Math.hypot(r.coop.partner.pos.x - r.coop.partner.net[0], r.coop.partner.pos.z - r.coop.partner.net[2]) : -1; }); ok(d >= 0 && d < 1, 'partner avatar is live', d);
-  const T = await Promise.all([A, B].map((p) => p.evaluate(() => window.__app.raid.tripods.map((t) => [t.pos.x, t.pos.z])))); ok(T[0].every((t, i) => Math.hypot(t[0] - T[1][i][0], t[1] - T[1][i][1]) < 8), 'tripods in step');
-  const i = await A.evaluate(() => { const r = window.__app.raid; const v = r.rivals.find((x) => !x.dead); const i = r.rivals.indexOf(v); r.coop.reportHit('human', v, 900, v.pos, true, r.player.weapon.def); return i; });
-  await W(B, (i) => window.__app.raid.rivals[i].dead, i, 20000).then(() => ok(true, 'guest hit lands on the host'), () => ok(false, 'guest hit lands on the host'));
-  // the raid host closes the tab: the other player carries on
-  await B.close(); await W(A, () => window.__app.raid.coop.isHost && !window.__app.raid.coop.partner, null, 40000).then(() => ok(true, 'partner disconnect is noticed and the raid carries on'), () => ok(false, 'partner disconnect is noticed'));
-  ok(!errs.filter((e) => !/^b:/.test(e)).length, 'no console errors', errs.slice(0, 8));
+  for (const p of [A, C]) { await W(p, () => document.getElementById('coop').classList.contains('go')); if (p === A) ok(true, 'JOIN button appears', await chip(A)); await p.tap('#coop'); await W(p, () => window.__app.mode === 'raid', null, 300000); }
+  const info = (p) => p.evaluate(() => { const r = window.__app.raid, c = r.coop; return { me: window.__app.net.me, seed: r.seed, host: c.isHost, hostPeer: c.hostPeer, ready: c.ready, n: c.list.length, live: c.list.filter((x) => x.net).length, failed: !!r.joinFailed, ents: [r.tripods.length, r.rivals.length, r.drones.length] }; });
+  await A.waitForTimeout(4000); const I = await Promise.all([A, B, C].map(info));
+  ok(I[1].host && !I[0].host && !I[2].host && I.every((x) => x.ready && !x.failed && x.n === 2 && x.live === 2 && x.seed === I[1].seed && String(x.ents) === String(I[1].ents)), 'three players in one raid over data channels', I.map((x) => [x.host, x.ready, x.n, x.live]));
+  // the last joiner is still compiling shaders for its first frames, so give its puppets a moment to catch up, then require them to stay close
+  const gap = async () => { const T = await Promise.all([A, B, C].map((p) => p.evaluate(() => window.__app.raid.tripods.map((t) => [t.pos.x, t.pos.z])))); return [0, 2].map((k) => Math.max(...T[k].map((t, i) => Math.hypot(t[0] - T[1][i][0], t[1] - T[1][i][1])))); };
+  let gp = await gap(), tries = 0; while (Math.max(...gp) > 4 && tries++ < 10) { await A.waitForTimeout(2000); gp = await gap(); } const g2 = []; for (let k = 0; k < 4; k++) { await A.waitForTimeout(2000); g2.push(Math.max(...await gap())); }
+  ok(Math.max(...gp) <= 4 && Math.max(...g2) < 6, 'tripods in step for both guests, and they stay in step', { settleTries: tries, after: gp.map((x) => +x.toFixed(1)), next8s: g2.map((x) => +x.toFixed(1)) });
+  const i = await C.evaluate(() => { const r = window.__app.raid; const v = r.rivals.find((x) => !x.dead); const i = r.rivals.indexOf(v); r.coop.reportHit('human', v, 900, v.pos, true, r.player.weapon.def); return i; });
+  await W(B, (i) => window.__app.raid.rivals[i].dead, i, 20000).then(() => ok(true, 'a relayed guest hit lands on the raid host'), () => ok(false, 'a relayed guest hit lands on the raid host'));
+  await W(A, (i) => window.__app.raid.rivals[i].dead, i, 20000).then(() => ok(true, 'and shows for the third player'), () => ok(false, 'and shows for the third player'));
+  // the raid host closes the tab: one of the other two takes over
+  await B.close(); await W(A, () => window.__app.raid.coop.list.length === 1, null, 60000); await W(C, () => window.__app.raid.coop.list.length === 1, null, 60000); await A.waitForTimeout(4000);
+  const J = await Promise.all([A, C].map(info)); const want = [J[0].me, J[1].me].sort()[0]; ok(J.filter((x) => x.host).length === 1 && J.find((x) => x.host).me === want && J.find((x) => !x.host).hostPeer === want, 'raid host disconnect: one of the others takes over, the third follows', J.map((x) => [x.host, x.n]));
+  ok(!errs.filter((e) => !/^[bde]:/.test(e)).length, 'no console errors', errs.slice(0, 8));
   console.log(fails ? `\n${fails} FAILED` : '\nALL PASS'); await b.close(); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error('TEST CRASH', e); process.exit(2); });
