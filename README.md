@@ -36,6 +36,21 @@ by code, pick a map and FIND A RAID. Accounts, squads, stashes and matchmaking l
 the address is `SERVER_URL` in `game/src/core/wsnet.js`. On `localhost` the game talks to a local
 `npx wrangler dev --port 8787` instead. Deploy the server with `cd game/server && npx wrangler deploy`.
 
+**Home defence in the open world.** The flag in a squad's HQ works as it does in free roam (same five defences,
+levels, map materials, scouting, Wednesday and Friday sabotage, drills, and the Sunday siege), with these differences:
+
+- The ledger is the squad's and lives on the game server (`home` op in `game/server/worker.js`; the rules are the
+  shared `src/game/home.js`). Materials can be given from the pack or out of the squad stash, and the lobby shows
+  the defence levels and the countdown.
+- The siege is fought inside a shared raid: the machines walk on that squad's compound while the other crews are on
+  the map. The device that runs the raid's AI (it may belong to another crew) runs the siege; several compounds can
+  be under siege at once. The alarm cannot be rung in the last three and a half minutes before the sweep.
+- Held: 300 season points plus 60 per week of the streak (to five), and supplies in the squad stash. Fallen:
+  defences keep two fifths and the squad stash loses a tenth. A Sunday nobody fights is settled by the server at
+  midnight Pacific from the defence score. The ledger is not wiped when the season turns.
+- Tests: `test/server.js` (run the local server with `npx wrangler dev --port 8787 --var TEST:1` so the test can
+  move the calendar) and `test/openhome.js` (two squadmates and a rival crew in one raid).
+
 ## Installable web app
 
 `game/public/manifest.json`, `sw.js` and the `icon-*.png` files make the game installable from a normal web

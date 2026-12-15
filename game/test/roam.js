@@ -9,7 +9,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   const A = await mk('a'), B = await mk('b'); const E = (p, f, a) => p.evaluate(f, a);
   const W = (p, f, a, t = 120000) => p.waitForFunction(f, a, { timeout: t, polling: 100 });
   try {
-  ok(await E(A, () => /FREE ROAM/.test(document.body.textContent) && !/OPEN WORLD/.test(document.body.textContent)), 'the title offers FREE ROAM');
+  ok(await E(A, () => /FREE ROAM/.test(document.body.textContent) && /OPEN WORLD/.test(document.body.textContent)), 'the title offers FREE ROAM and OPEN WORLD');
   await A.tap('[data-a="ow"]'); await W(A, () => document.querySelector('.lobby [data-a="go"]')); await A.screenshot({ path: out + '/roam_menu.png' });
   const m0 = await E(A, () => ({ head: document.querySelector('.lobby h4').textContent, locked: [...document.querySelectorAll('.lob-map.lock')].map((b) => b.dataset.map).join(), txt: document.querySelector('.lobby').textContent }));
   ok(/Rank 1 · Stray/.test(m0.head) && m0.locked === 'forest,mountain' && /Opens at rank 3/.test(m0.txt) && /Opens at rank 6/.test(m0.txt) && /FEATS/.test(m0.txt), 'the free-roam screen shows rank 1, two locked maps, ranks and feats', m0.head + ' | ' + m0.locked);

@@ -2,6 +2,7 @@
 // Names and squad names come from other players: they only ever reach the page through textContent.
 import { OPEN_MAPS, HQ_NAMES, SQUAD_COL, SQUAD_MAX, HQ_UP } from '../game/opendata.js';
 import { ITEMS } from '../game/data.js';
+import { Home, DEFS, DEF_KEYS } from '../game/home.js';
 
 const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
 export class Lobby {
@@ -34,7 +35,7 @@ export class Lobby {
         const list = mk('div', 'lob-mem'); sq.members.forEach((m, k) => list.appendChild(mk('span', k === 0 ? 'lead' : '', String(m.name).slice(0, 16)))); b.appendChild(list);
         const hq = sq.hq && st.day === sq.hq.day ? sq.hq.slot : null; const hl = mk('div', 'meta', hq === null ? 'Today\'s HQ is drawn when you first deploy. It is yours until midnight Pacific; tomorrow you are moved.' : 'Today\'s HQ: ' + HQ_NAMES[hq] + ' — yours until midnight Pacific.'); if (hq !== null) hl.style.borderLeft = '3px solid ' + SQUAD_COL[hq], hl.style.paddingLeft = '8px'; b.appendChild(hl);
         const kinds = Object.keys(sq.stash || {}).length; const ups = Object.keys(HQ_UP).map((k) => HQ_UP[k].n + ' ' + ((sq.up && sq.up[k]) | 0)).join(' · '); b.appendChild(mk('div', 'meta', 'Stash: ' + kinds + '/' + sq.cap + ' shelves · ' + (sq.banked || 0) + ' rations banked · ' + (sq.pts || 0) + ' points this season'));
-        b.appendChild(mk('div', 'meta', ups)); const top = Object.keys(sq.stash || {}).filter((k) => ITEMS[k]).sort((a, c) => ITEMS[c].v * sq.stash[c] - ITEMS[a].v * sq.stash[a]).slice(0, 6).map((k) => sq.stash[k] + ' ' + ITEMS[k].n).join(', '); if (top) b.appendChild(mk('div', 'meta', 'In the vault: ' + top + (kinds > 6 ? '…' : '')));
+        b.appendChild(mk('div', 'meta', ups)); { const hm = sq.home || {}; const H = new Home(null, { pid: st.me.id, c: hm.c, r: hm.r }), S = H.state(); b.appendChild(mk('div', 'meta', 'Home defence: ' + DEF_KEYS.map((k) => DEFS[k].n + ' ' + S.lv[k]).join(' · ') + '. ' + H.when() + ' Give materials at the flag in your HQ.')); } const top = Object.keys(sq.stash || {}).filter((k) => ITEMS[k]).sort((a, c) => ITEMS[c].v * sq.stash[c] - ITEMS[a].v * sq.stash[a]).slice(0, 6).map((k) => sq.stash[k] + ' ' + ITEMS[k].n).join(', '); if (top) b.appendChild(mk('div', 'meta', 'In the vault: ' + top + (kinds > 6 ? '…' : '')));
         const row = mk('div', 'room-row'); row.appendChild(click(mk('button', 'x', 'LEAVE SQUAD'), () => app.menus.confirm('Leave ' + sq.name + '? The stash stays with the squad.', () => { this.open().then(() => this.act('Leaving…', 'squad_leave')); }, () => this.open()))); b.appendChild(row); }
       else { b.appendChild(mk('div', 'meta', 'Go in alone, or run with up to three friends. A squad shares an HQ, a stash and a score.')); const row = mk('div', 'room-row'); row.appendChild(click(mk('button', 'x pri', 'CREATE A SQUAD'), () => this.act('Founding a squad…', 'squad_new', { name: '' }))); const i = input('CODE', '', 4, true); row.appendChild(i); row.appendChild(click(mk('button', 'x', 'JOIN'), () => this.act('Knocking…', 'squad_join', { code: i.value }))); b.appendChild(row); } }
     // ---- where

@@ -21,7 +21,7 @@ export const levelOf = (pts) => (pts >= LEVELS[2] ? 3 : pts >= LEVELS[1] ? 2 : p
 const SIEGE_TITLES = [[8, 'Unbroken'], [4, 'Bulwark'], [2, 'Holdfast'], [1, 'Wall-warden']];
 export const siegeTitle = (holds) => { for (const [n, t] of SIEGE_TITLES) if (holds >= n) return t; return ''; };
 
-const addDays = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const addDays = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const dow = (day) => (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7; // Monday 0 … Sunday 6
 export const weekOf = (day) => addDays(day, -dow(day));
 function ptHour(t) { try { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date(t)); const g = (k) => +p.find((x) => x.type === k).value || 0; return (g('hour') % 24) + g('minute') / 60; } catch (e) { return 12; } }
@@ -41,12 +41,14 @@ export function sabotage(week, streak) { const r = rngOf(hash(week) + 91); retur
 export const ptsFor = (k, id, n = 1) => ((DEFS[k] && DEFS[k].take[id]) || 0) * n;
 
 export class Home {
-  constructor(save) {
+  // free roam: `save` is the device's save and the ledger lives in it. Open world: `data` is the squad's ledger from the game server.
+  constructor(save, data) {
+    if (data) { const o = (x) => (x && typeof x === 'object' ? x : {}); this.save = save || { save() {} }; data.c = o(data.c); data.r = o(data.r); data.ack = o(data.ack); data.pid = String(data.pid || 'nobody00'); this._d = data; this.prune(); return; }
     this.save = save; const r = save.data.roam; const h = r.home && typeof r.home === 'object' ? r.home : {};
     r.home = { pid: PID_RE.test(h.pid) ? h.pid : Math.random().toString(36).slice(2, 10).padEnd(8, '0'), c: h.c && typeof h.c === 'object' ? h.c : {}, r: h.r && typeof h.r === 'object' ? h.r : {}, ack: h.ack && typeof h.ack === 'object' ? h.ack : {} };
     this.prune();
   }
-  get d() { return this.save.data.roam.home; }
+  get d() { return this._d || this.save.data.roam.home; }
   day() { return ptDay(now()); }
   week() { return weekOf(this.day()); }
   dayIndex() { return dow(this.day()); }

@@ -35,7 +35,7 @@ export class Open {
     N.on('xpk', (d, from) => { if (raid.coop && from === raid.coop.hostPeer) this.award('tripod', 1); });
     N.on('nm', (d, from) => { this.names[from] = String((d && d.n) || 'Runner').replace(/[^\w '-]/g, '').slice(0, 16) || 'Runner'; this.stars[from] = Math.max(0, Math.min(99, (d && d.h) | 0)); const rp = raid.coop && raid.coop.partners.get(from); if (rp) this.dress(rp); });
     N.on('ping', (d, from) => { if (this.isMate(from)) this.addPing(+d.x || 0, +d.z || 0, this.nameOf(from)); });
-    this.stars = {}; this.def = this.roam && this.prog ? new Defence(this) : null; // home defence: free roam only
+    this.stars = {}; this.def = !this.roam || this.prog ? new Defence(this) : null; // home defence: the crew's own ledger in free roam, the squad's on the server in the open world
     N.on('hail', (d, from) => { const rp = raid.coop && raid.coop.partners.get(from); if (rp && !rp.dead && Math.hypot(rp.pos.x - raid.player.pos.x, rp.pos.z - raid.player.pos.z) < 45) { raid.hud.bark(rp, ['Don\'t shoot!', 'Friendly — passing through.', 'Truce? There is a machine about.'][(d.i | 0) % 3]); raid.audio.play('radio_blip', { pos: rp.pos, max: 50, vol: 0.5 }); } });
   }
   // ------------------------------------------------------------ who is who
@@ -218,7 +218,7 @@ export class Open {
     if (this.scav) { this.leave('You slipped away down the tunnel'); return; }
     p.pos.set(this.hq.spawn.x, 0, this.hq.spawn.z); p.camYaw = this.hq.spawn.yaw; this.combatAt = -99; R.gfx.flash = 0.5; R.toast('You come up inside your own walls');
   }
-  setSquad(v) { if (!v || typeof v !== 'object') return; const rooms = JSON.stringify(this.squad.rooms || {}); this.squad = v; if (this.stashC) this.stashC.items = this.stashItems(); const R = this.raid; if (R.player) { R.loadout.secure = 2 + this.up('lockers') + (this.perk ? this.perk.secure : 0); const mh = 100 + 10 * this.up('infirmary') + (this.perk ? this.perk.hp : 0); if (mh !== R.player.maxHp) { R.player.maxHp = mh; R.player.hp = Math.min(R.player.hp, mh); } } if (this.hq && rooms !== JSON.stringify(v.rooms || {})) this.dressBunks(); R.hud.dirty = true; }
+  setSquad(v) { if (!v || typeof v !== 'object') return; const rooms = JSON.stringify(this.squad.rooms || {}); this.squad = v; if (this.stashC) this.stashC.items = this.stashItems(); if (this.def && this.def.srv) this.def.sync(v); const R = this.raid; if (R.player) { R.loadout.secure = 2 + this.up('lockers') + (this.perk ? this.perk.secure : 0); const mh = 100 + 10 * this.up('infirmary') + (this.perk ? this.perk.hp : 0); if (mh !== R.player.maxHp) { R.player.maxHp = mh; R.player.hp = Math.min(R.player.hp, mh); } } if (this.hq && rooms !== JSON.stringify(v.rooms || {})) this.dressBunks(); R.hud.dirty = true; }
   stashItems() { const st = this.squad.stash || {}; return Object.keys(st).filter((id) => ITEMS[id] && st[id] > 0).sort((a, b) => (ITEMS[a].cat < ITEMS[b].cat ? -1 : ITEMS[a].cat > ITEMS[b].cat ? 1 : ITEMS[b].v - ITEMS[a].v)).map((id) => ({ id, n: st[id] })); }
   async stashCall(x, undo) {
     if (this.busy) { this.raid.toast('The quartermaster is still counting'); return null; } this.busy = true; const r = await this.api.call('stash', x); this.busy = false; const R = this.raid; if (R.disposed) return null;

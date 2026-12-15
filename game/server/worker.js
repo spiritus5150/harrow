@@ -4,6 +4,7 @@
 // The AI (Scavengers, Tripods) is simulated on one connected player's device, chosen by the match; see README.
 import { DurableObject } from 'cloudflare:workers';
 import { ITEMS, RECIPES } from '../src/game/data.js';
+import { Home, DEF_CAP, ptsFor, addDays, clock as homeClock } from '../src/game/home.js';
 import { OPEN_MAPS, SQUAD_MAX, MATCH_SQUADS, MATCH_TIME, JOIN_CUTOFF, HQ_UP, ROOM, contractsFor, ptDay, seasonOf } from '../src/game/opendata.js';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Max-Age': '86400' };
@@ -33,6 +34,17 @@ export class Hub extends DurableObject {
   async player(id) { return (await this.S.get('p:' + id)) || null; }
   async squad(id) { if (!id) return null; const s = await this.S.get('s:' + id); if (!s) return null; const sea = seasonOf(ptDay()); if (s.season !== sea) { s.season = sea; s.stash = {}; s.up = {}; s.pts = 0; s.kills = 0; s.banked = 0; s.claimed = {}; await this.S.put('s:' + id, s); } return s; }
   async save(s) { await this.S.put('s:' + s.id, s); }
+  // ---- home defence: the squad's ledger (who gave what to which defence, week by week) and how each Sunday went
+  home(s, P) { const h = s.home && typeof s.home === 'object' ? s.home : (s.home = { c: {}, r: {}, ack: {}, holds: 0, last: null }); h.pid = P ? P.id : 'nobody00'; return new Home(null, h); }
+  // settle and pay, once, every week that is over (fought in person, or left to the walls). True if anything changed.
+  settleHome(s) {
+    const H = this.home(s), d = s.home, was = JSON.stringify([d.r, d.ack]); H.state(); const cur = H.week();
+    for (const w of Object.keys(d.r).sort()) { if (d.ack[w] || w > cur) continue; d.ack[w] = 1; const held = d.r[w] === 2, e = { week: w, held, streak: 0, pts: 0, lost: 0 };
+      if (held) { const S = H.state(addDays(w, 7)); e.streak = S ? S.streak : 1; e.pts = 300 + 60 * Math.min(5, e.streak); s.pts = (s.pts || 0) + e.pts; d.holds = (d.holds | 0) + 1; const gift = { a50: 6, medkit: 2, emp: 1 }; for (const id in gift) if (ITEMS[id]) s.stash[id] = (s.stash[id] || 0) + gift[id]; }
+      else for (const id in s.stash) { const k = Math.floor(s.stash[id] * 0.1); if (k > 0) { s.stash[id] -= k; e.lost += k; } }
+      e.holds = d.holds | 0; d.last = e; }
+    return was !== JSON.stringify([d.r, d.ack]);
+  }
   // today's HQ for a squad: fixed until midnight Pacific, never the same one two days running, spread evenly over the four
   async hqFor(s) {
     const day = ptDay(); if (s.hq && s.hq.day === day) return s.hq.slot;
@@ -40,7 +52,7 @@ export class Hub extends DurableObject {
     for (let k = 0; k < 4; k++) { const i = (k + hash(s.id + day)) % 4; if (i === prev) continue; if (best < 0 || use[i] < use[best]) best = i; }
     use[best]++; await this.S.put('hq:' + day, use); s.hq = { day, slot: best }; await this.save(s); return best;
   }
-  view(s, P) { if (!s) return null; return { id: s.id, code: s.code, name: s.name, members: s.members, stash: s.stash, up: s.up, pts: s.pts || 0, kills: s.kills || 0, banked: s.banked || 0, hq: s.hq || null, rooms: s.rooms || {}, cap: HQ_UP.vault.cap[(s.up && s.up.vault) || 0], season: s.season, leader: s.members[0] && s.members[0].id === P.id }; }
+  view(s, P) { if (!s) return null; return { id: s.id, code: s.code, name: s.name, members: s.members, stash: s.stash, up: s.up, pts: s.pts || 0, kills: s.kills || 0, banked: s.banked || 0, hq: s.hq || null, rooms: s.rooms || {}, home: s.home ? { c: s.home.c, r: s.home.r, holds: s.home.holds | 0, last: s.home.last || null } : null, cap: HQ_UP.vault.cap[(s.up && s.up.vault) || 0], season: s.season, leader: s.members[0] && s.members[0].id === P.id }; }
   async newSquad(P, name) { let code; for (let i = 0; i < 30; i++) { code = Array.from({ length: 4 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join(''); if (!(await this.S.get('code:' + code))) break; }
     const s = { id: rid(10), code, name: clean(name, 20) || P.name + '\'s crew', members: [{ id: P.id, name: P.name }], stash: {}, up: {}, pts: 0, kills: 0, banked: 0, claimed: {}, rooms: {}, season: seasonOf(ptDay()), made: Date.now() };
     await this.S.put('code:' + code, s.id); await this.save(s); P.squad = s.id; await this.S.put('p:' + P.id, P); return s; }
@@ -49,7 +61,7 @@ export class Hub extends DurableObject {
 
   async fetch(req) {
     let b; try { b = await req.json(); } catch (e) { return json({ err: 'bad json' }, 400); }
-    const op = String(b.op || '');
+    const op = String(b.op || ''); homeClock.off = this.env.TEST ? +b.clk || 0 : 0; // (tests move the calendar)
     // match -> hub (internal calls carry the shared secret the hub handed that match)
     if (op === 'm_stat') { const ms = await this.loadMatches(); const m = ms.find((x) => x.id === b.match && x.secret === b.secret); if (!m) return json({ err: 'match' }, 403);
       if (b.kill) { const s = await this.squad(b.kill.sid); if (s) { s.kills = (s.kills || 0) + 1; s.pts = (s.pts || 0) + (b.kill.bounty ? 180 : 60); await this.save(s); } const p = await this.player(b.kill.pid); if (p) { p.kills = (p.kills || 0) + 1; await this.S.put('p:' + p.id, p); } }
@@ -61,6 +73,7 @@ export class Hub extends DurableObject {
     if (!P || P.key !== b.key) return json({ err: 'key' }, 403);
     let s = await this.squad(P.squad); if (P.squad && !s) { P.squad = null; await this.S.put('p:' + P.id, P); }
     if (s) { const me = s.members.find((m) => m.id === P.id); if (!me) { s = null; P.squad = null; await this.S.put('p:' + P.id, P); } else if (me.name !== P.name) { me.name = P.name; await this.save(s); } }
+    if (s && this.settleHome(s)) await this.save(s);
     const out = (x = {}) => json({ ok: true, me: { id: P.id, name: P.name, kills: P.kills || 0, room: P.room || null, scavAt: P.scavAt || 0 }, squad: this.view(s, P), day: ptDay(), now: Date.now(), ...x });
     const need = () => { if (!s) throw new Error('no squad'); };
     try {
@@ -81,6 +94,14 @@ export class Hub extends DurableObject {
           for (const c in cost) { s.stash[c] -= cost[c]; if (!s.stash[c]) delete s.stash[c]; } s.up[k] = lv + 1; await this.save(s); return out(); }
         case 'craft': { need(); const r = RECIPES.find((x) => x.id === b.r); if (!r || r.tier > (s.up.workshop || 0)) return json({ err: 'The workshop cannot make that yet.' }); for (const c in r.cost) if ((s.stash[c] || 0) < r.cost[c]) return json({ err: 'The stash is short of materials.' });
           for (const c in r.cost) { s.stash[c] -= r.cost[c]; if (!s.stash[c]) delete s.stash[c]; } s.stash[r.out] = (s.stash[r.out] || 0) + r.n; await this.save(s); return out(); }
+        // home defence: give materials (from the pack, or out of the squad stash), report the scouting, report how the siege went
+        case 'home': { need(); const H = this.home(s, P), a = String(b.a), wk = H.week();
+          if (a === 'give') { const k = String(b.k), id = String(b.it), n = Math.max(1, Math.min(999, b.n | 0)), per = ITEMS[id] ? ptsFor(k, id, 1) : 0; if (!per) return json({ err: 'That is no use to the walls.' }); if (H.state().tot[k] >= DEF_CAP) return json({ err: 'That defence is as strong as it gets.' });
+            if (b.src === 'stash') { if ((s.stash[id] || 0) < n) return json({ err: 'The stash is short of that.' }); s.stash[id] -= n; if (!s.stash[id]) delete s.stash[id]; } H.give(k, per * n, P.name); }
+          else if (a === 'scout') H.scout(P.name);
+          else if (a === 'resolve') { if (H.siegeDay() && !s.home.r[wk]) H.resolve(wk, !!b.held, P.name); }
+          else return json({ err: 'op' });
+          this.settleHome(s); await this.save(s); return out(); }
         case 'claim': { need(); const ms = await this.loadMatches(); const m = ms.find((x) => x.id === b.match); const slot = m ? Object.keys(m.slots).find((k) => m.slots[k] === s.id) : undefined; if (!m || slot === undefined) return json({ err: 'match' }); const i = b.i | 0; const c = contractsFor(m.seed, +slot)[i]; const key = m.id + ':' + i; if (!c || s.claimed[key]) return json({ err: 'Already paid.' });
           s.claimed[key] = 1; const ks = Object.keys(s.claimed); if (ks.length > 40) for (const k of ks.slice(0, ks.length - 40)) delete s.claimed[k]; for (const id in c.reward) s.stash[id] = (s.stash[id] || 0) + c.reward[id]; s.pts = (s.pts || 0) + c.pts; await this.save(s); return out({ paid: c.reward, pts: c.pts }); }
         case 'scav': { const now = Date.now(); if (now - (P.scavAt || 0) < 15 * 60000) return json({ err: 'The Scavengers will not take you again so soon.', wait: 15 * 60000 - (now - P.scavAt) }); P.scavAt = now; await this.S.put('p:' + P.id, P); return out(); }
