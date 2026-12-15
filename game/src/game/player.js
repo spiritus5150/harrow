@@ -29,7 +29,7 @@ export class Player {
 
   takeDamage(d, info = {}) {
     if (this.dead || this.downed || this.raid.over || this.safe) return;
-    { const pad = this.raid.app.pad; if (pad) pad.rumble(Math.min(1, 0.35 + d / 60), 180); }
+    { const pad = this.raid.app.pad; if (pad && info.type !== 'rad' && info.type !== 'bleed') pad.rumble(Math.min(1, 0.35 + d / 60), 180); }
     if (info.type === 'bullet') { d *= 1 - this.armor; if (Math.random() < 0.3) this.bleed = Math.min(3, this.bleed + 1); }
     this.hp -= d; this.stats.dmgTaken += d; this.hurtT = Math.min(1, this.hurtT + d / 28);
     if (info.type !== 'heat' && info.type !== 'beam' && info.type !== 'bleed' && info.type !== 'rad') { this.raid.audio.play('hurt_thud', { vol: 0.9 }); this.h.flinch(); this.raid.gfx.addShake(0.35); }
@@ -43,7 +43,7 @@ export class Player {
   // open world: back on your feet inside the walls, with whatever the quartermaster hands out
   respawn(at, kit) {
     this.dead = false; this.downed = false; this.grabbed = null; this.caged = null; this.takenBy = null; this.hidden = null; this.h.revive(); this.h.downed = false; this.hp = this.maxHp; this.bleed = 0; this.stamina = 100; this.hurtT = 0; this.vy = 0; this.pos.set(at.x, 0, at.z); this.camYaw = at.yaw || 0; this.h.yaw = this.camYaw;
-    this.weapons = kit.weapons.map((id) => ({ id, def: WEAPONS[id], mag: WEAPONS[id].mag })); this.wi = 0; this.bag.length = 0; for (const s of kit.bag) this.bag.push({ id: s.id, n: s.n }); this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null); this.reloadT = 0; this.fireCd = 0.5; this.action = null; this.raid.hud.dirty = true;
+    this.weapons = kit.weapons.map((id) => ({ id, def: WEAPONS[id], mag: WEAPONS[id].mag })); this.wi = 0; this.bag.length = 0; for (const s of kit.bag) this.bag.push({ id: s.id, n: s.n }); this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null); this.cancelAction(); this.reloadT = 0; this.fireCd = 0.5; this.action = null; this.stimT = 0; this.winded = false; this.raid.hud.dirty = true;
   }
   dropped() { this.grabbed = null; this.gripSeen = undefined; this.vy = 0; }
   // carried off in a collector's basket: no second chance
@@ -141,7 +141,7 @@ export class Player {
     h.reverse = faceCam && moving && (dx * Math.sin(h.yaw) + dz * Math.cos(h.yaw)) < -0.3;
     h.update(dt);
     // footsteps + noise
-    if (this.speedNow > 0.3) { this.stepDist += this.speedNow * dt; const stride = this.crouch ? 1.0 : sprint ? 2.1 : 1.5; if (this.stepDist > stride) { this.stepDist = 0; const surf = this.indoor ? 'step_wood' : (W.onRoad(this.pos.x, this.pos.z, 3) || W.def.biome !== 'suburb' ? 'step_concrete' : 'step_dirt'); R.audio.play(surf, { vol: this.crouch ? 0.18 : sprint ? 0.75 : 0.45 }); this.flags.moved = (this.flags.moved || 0) + 1; } }
+    if (this.speedNow > 0.3) { this.stepDist += this.speedNow * dt; const stride = this.crouch ? 1.0 : sprint ? 2.1 : 1.5; if (this.stepDist > stride) { this.stepDist = 0; const surf = this.indoor ? 'step_wood' : ((W.regs ? !W.wildAt(this.pos.x, this.pos.z) && W.onRoad(this.pos.x, this.pos.z, 3) : W.onRoad(this.pos.x, this.pos.z, 3) || W.def.biome !== 'suburb') ? 'step_concrete' : 'step_dirt'); R.audio.play(surf, { vol: this.crouch ? 0.18 : sprint ? 0.75 : 0.45 }); this.flags.moved = (this.flags.moved || 0) + 1; } }
     this.noiseT -= dt; if (this.noiseT <= 0 && this.speedNow > 0.3) { this.noiseT = 0.5; R.noise(this.pos, this.crouch ? 3 : sprint ? 26 : 10, 0.25, this); }
     if (this.crouch) this.flags.crouched = true;
     // ----- actions
@@ -207,7 +207,7 @@ export class Player {
     const eye = (this.hidden ? 0.5 : this.crouch ? 1.12 : 1.58) + (dead ? -0.6 : 0); this.eyeH = (this.eyeH || eye) + (eye - (this.eyeH || eye)) * Math.min(1, dt * 9);
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw), cp = Math.cos(this.camPitch), spt = Math.sin(this.camPitch); const rx = -fz, rz = fx;
     const side = THREE.MathUtils.lerp(port ? 0.38 : 0.62, port ? 0.3 : 0.46, a), dist = dead ? 5 : THREE.MathUtils.lerp(port ? 3.3 : 2.75, zoom > 2 ? 0.55 : 1.25, a);
-    const px = this.pos.x + rx * side, py = this.pos.y + this.eyeH + 0.12, pz = this.pos.z + rz * side;
+    const py = this.pos.y + this.eyeH + 0.12;
     // pivot must not poke through a wall beside the player
     let sT = side; { const t = W.raycast(this.pos.x, py, this.pos.z, rx, 0, rz, side + 0.25); if (t < side + 0.25) sT = Math.max(0, t - 0.25); }
     if (this.camSide === undefined) this.camSide = sT; this.camSide += (sT - this.camSide) * Math.min(1, dt * (sT < this.camSide ? 16 : 5)); const s2 = Math.min(this.camSide, sT + 0.12);

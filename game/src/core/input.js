@@ -13,6 +13,7 @@ export class Input {
     this._bindTouch(); this._bindKeys();
   }
   setEnabled(v) {
+    if (v && !this.enabled) this.pressed = {}; // a key tapped in a menu must not fire when play resumes
     this.enabled = v;
     if (!v) { this.move.x = this.move.y = 0; this.held = {}; this.stick = null; this.lookId = null; this.stickEl.style.opacity = 0; this.btnPointers.clear(); if (document.pointerLockElement) document.exitPointerLock(); }
   }
@@ -86,6 +87,7 @@ export class Input {
       this.keys[e.code] = true;
       if (map[e.code]) this._press(map[e.code]);
     });
+    window.addEventListener('blur', () => { this.keys = {}; }); // the key-up goes elsewhere when the window loses focus
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; if (map[e.code]) this.held[map[e.code]] = false; });
     const canvas = document.getElementById('view');
     const ghost = () => this.lastTouch && performance.now() - this.lastTouch < 1200;

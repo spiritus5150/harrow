@@ -130,7 +130,7 @@ export class Extras {
   leave() { const R = this.raid, p = R.player; if (!p.hidden) return; p.hidden = null; if (this.barOn) { this.barOn = false; R.hud.progress(null); } R.audio.play('cloth_move', { vol: 0.7 }); }
 
   update(dt) {
-    const R = this.raid; this._attention(dt); this._clouds(dt); this._ringers(dt); this._hide(dt);
+    this._attention(dt); this._clouds(dt); this._ringers(dt); this._hide(dt);
     for (let i = this.civs.length - 1; i >= 0; i--) { const c = this.civs[i]; c.update(dt); if (c.gone) this.civs.splice(i, 1); }
   }
   dispose() { for (const c of this.civs) c.dispose(); this.civs = []; this.clouds = []; this.ringers = []; }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, LOOT_NAMES } from '../game/data.js';
 import { SPEAKERS } from '../game/story.js';
-import { bagCount, bagWeight, bagAdd, bagRemove } from '../game/inv.js';
+import { bagCount, bagAdd, bagRemove } from '../game/inv.js';
 const GSHORT = { emp: 'EMP', flare: 'FLARE', decoy: 'RATTLE', smoke: 'SMOKE' };
 
 const _v = new THREE.Vector3();
@@ -38,7 +38,7 @@ export class Hud {
 
   toast(m) { const t = this.$.toast; t.textContent = m; t.classList.add('on'); clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('on'), 2600); }
   banner(t, s, bad) { const b = this.$.banner; b.querySelector('.t').textContent = t; b.querySelector('.s').textContent = s || ''; b.classList.toggle('bad', !!bad); b.classList.add('on'); clearTimeout(this._bt); this._bt = setTimeout(() => b.classList.remove('on'), bad ? 2200 : 3600); }
-  warn(t, dur) { const w = this.$.warn; w.textContent = t; w.classList.add('on'); clearTimeout(this._wt); this._wt = setTimeout(() => w.classList.remove('on'), dur * 1000); }
+  warn(t, dur, low) { const now = performance.now(); if (low && (now < (this._wu || 0) || now < (this._wl || 0))) return; if (low) this._wl = now + 250; else this._wu = now + dur * 1000; const w = this.$.warn; w.textContent = t; w.classList.add('on'); clearTimeout(this._wt); this._wt = setTimeout(() => w.classList.remove('on'), dur * 1000); }
   radio(who, text) { const sp = SPEAKERS[who] || SPEAKERS.sys; const r = this.$.radio; r.querySelector('.who').textContent = sp.n + (sp.role ? ' · ' + sp.role : ''); r.querySelector('.who').style.color = sp.c; r.style.borderLeftColor = sp.c; r.querySelector('.txt').textContent = text; r.classList.add('on'); clearTimeout(this._rt); this._rt = setTimeout(() => r.classList.remove('on'), 2200 + text.length * 55 + 1500); }
   hideBtn(label) { const b = this.$.bHide, h = this.$.hideHint; b.classList.toggle('hidden', !label); h.classList.toggle('hidden', !label); if (label) { b.textContent = label === 'COME OUT' ? 'OUT' : label; h.textContent = '[V] ' + label; } }
   tutorial(text) { if (this._tut === text) return; this._tut = text; this.$.tut.textContent = text; this.$.tut.classList.remove('hidden'); }
@@ -73,7 +73,7 @@ export class Hud {
     }
     // markers
     this.tgT -= dt; if (this.tgT <= 0) { this.tgT = 0.5; this.targets = raid.questTargets(); }
-    const tg = this.targets || []; const half = cam.fov * Math.PI / 360;
+    const tg = this.targets || [];
     for (let i = 0; i < this.marks.length; i++) {
       const el = this.marks[i], t = tg[i]; if (!t || raid.uiOpen) { el.classList.add('hidden'); continue; }
       _v.set(t.x, t.y, t.z).project(cam); const d = Math.hypot(t.x - p.pos.x, t.z - p.pos.z);

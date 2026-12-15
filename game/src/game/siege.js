@@ -20,8 +20,8 @@ export class Defence {
     this.home = this.srv ? new Home(null, { pid: ow.meId() }) : new Home(ow.prog.save); this.holds = 0; this.last = null; if (this.srv) this.sync(ow.squad);
     this.sieges = new Map(); this.sgN = 0; this.shareT = 3; this.scoutT = 0; this.src = 'pack'; this.drilled = false; this.g = null; this.turretAt = null; this.busy = false; this.pulling = false;
     const host = (from) => !!R.coop && from === R.coop.hostPeer;
-    N.on('hm', (d, from) => { if (R.disposed) return; if (this.srv) { if (!this.idle && ow.isMate(from)) this.pull(); return; } if (this.home.merge(d)) this.changed(); });
-    N.on('sgq', (d, from) => { if (R.isGuest || R.over) return; this.begin(d, from); });
+    N.on('hm', (d, from) => { if (R.disposed || (ow.roam && !ow.isMate(from))) return; if (this.srv) { if (!this.idle && ow.isMate(from)) this.pull(); return; } if (this.home.merge(d)) this.changed(); });
+    N.on('sgq', (d, from) => { if (R.isGuest || R.over || (ow.roam && !ow.isMate(from))) return; this.begin(d, from); });
     N.on('sg', (d, from) => { if (host(from)) this.started(d); });
     N.on('sgs', (d, from) => { if (!host(from) || !d || typeof d !== 'object') return; const sl = d.sl | 0; let s = this.sieges.get(sl); if (!s && d.f && typeof d.f === 'object') { this.started({ ...d.f, sl, hp: d.hp, left: d.left, mines: d.mines }, true); s = this.sieges.get(sl); } if (!s) return; // (d.f: the whole siege, for whoever walked in late)
       s.hp = Math.max(0, Math.min(1000, +d.hp || 0)); s.left = Math.max(0, Math.min(600, +d.left || 0)); s.mines = Math.max(0, Math.min(3, d.mines | 0)); if (typeof d.tu === 'number') this.turretFx(s, d.tu | 0); R.hud.dirty = true; });

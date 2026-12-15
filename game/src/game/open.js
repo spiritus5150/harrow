@@ -6,7 +6,7 @@ import { ITEMS, WEAPONS, RECIPES, FACTIONS } from './data.js';
 import { Tripod, Drone } from './tripod.js';
 import { Rival } from './rivals.js';
 import { mulberry32 } from './world.js';
-import { bagAdd, bagCount, bagRemove, bagValue } from './inv.js';
+import { bagAdd, bagValue } from './inv.js';
 import { XP, UNLOCKS, UP_RANK, COSMETIC, RANK_TITLES, FEATS, rankKit, roamContracts } from './roam.js';
 import { OPEN_MAPS } from './opendata.js';
 import { Defence } from './siege.js';
@@ -42,7 +42,7 @@ export class Open {
   // ------------------------------------------------------------ who is who
   who(id) { if (this.roam) return { sid: this.sid, slot: this.slot, sname: 'crew', name: id === this.meId() ? this.myName : this.names[id] || 'Runner' }; return this.net.who(id); }
   meId() { return this.net.me || 'me'; }
-  isMate(id) { const w = this.who(id); return !!w && w.sid === this.sid; }
+  isMate(id) { if (this.roam) { const c = this.raid.coop; return id === this.meId() || (!!c && c.partners.has(id)); } const w = this.who(id); return !!w && w.sid === this.sid; } // (HQ Defense: only those actually in this raid with you)
   mate(rp) { return this.isMate(rp.peer); }
   nameOf(id) { const w = this.who(id); return w ? String(w.name || 'Runner').slice(0, 16) : 'Someone'; }
   tintOf(id) { const w = this.who(id); return w && w.scav ? FACTIONS.scav.tint : SQUAD_TINTS[(w ? w.slot : 0) % 4]; }
@@ -92,7 +92,7 @@ export class Open {
     for (let i = 0; i < nT; i++) this.plan.push({ id: 100 + i, at: i === 0 ? 25 + rng() * 40 : (i / nT) * MATCH_TIME * 0.62 + rng() * 120, type: i % 2 ? 'gleaner' : 'pyre', node: Math.floor(rng() * 1e6) });
     // raid bosses: two different ones in a Raid, at about a third and two thirds of the clock; in HQ Defense one every twenty minutes
     const b0 = Math.floor(rng() * BOSS_KEYS.length), bn = this.roam ? 12 : 2;
-    for (let j = 0; j < bn; j++) this.plan.push({ id: 200 + j, at: this.roam ? 600 + j * 1200 + rng() * 120 : MATCH_TIME * (0.3 + 0.32 * j) + rng() * 90, type: BOSSES[BOSS_KEYS[(b0 + j) % BOSS_KEYS.length]].type, boss: BOSS_KEYS[(b0 + j) % BOSS_KEYS.length], node: Math.floor(rng() * 1e6) });
+    for (let j = 0; j < bn; j++) this.plan.push({ id: 900 + j, at: this.roam ? 600 + j * 1200 + rng() * 120 : MATCH_TIME * (0.3 + 0.32 * j) + rng() * 90, type: BOSSES[BOSS_KEYS[(b0 + j) % BOSS_KEYS.length]].type, boss: BOSS_KEYS[(b0 + j) % BOSS_KEYS.length], node: Math.floor(rng() * 1e6) });
     this.events = [{ k: 'drop', at: 300 + rng() * 60 }, { k: 'cache', at: 540 + rng() * 90 }, { k: 'drop', at: 840 + rng() * 90 }].concat(Array.from({ length: this.roam ? 24 : 3 }, (_, j) => ({ k: j % 3 === 1 ? 'cache' : 'drop', at: 1260 + j * 420 + rng() * 120 }))).map((e, i) => ({ ...e, i, s: Math.floor(rng() * 1e6) }));
     return nT;
   }
@@ -105,7 +105,7 @@ export class Open {
       if ((this.pk[this.net.me] || 0) >= 2 && !this.wantedTold) { this.wantedTold = true; R.hud.warn('THERE IS A PRICE ON YOU', 4); } if (!(this.pk[this.net.me] >= 2)) this.wantedTold = false; }
     else if (k === 'roster') { if (R.coop) for (const rp of R.coop.list) this.dress(rp); }
     else if (k === 'over') this.matchOver();
-    else if (k === 'lost') { if (R.over) return; if (R.player.safe) this.leave('The wire to the server dropped'); else this.finish({ ok: false, cause: 'Lost the wire to the server. Whatever you carried stayed out there' }); }
+    else if (k === 'lost') { if (R.over || !R.player) return; if (R.player.safe) this.leave('The wire to the server dropped'); else this.finish({ ok: false, cause: 'Lost the wire to the server. Whatever you carried stayed out there' }); }
   }
   matchOver() { const R = this.raid; if (R.over || this.ended) return; if (!this.scav && R.world.hqAt(R.player.pos.x, R.player.pos.z) === this.hq && !R.player.dead) this.leave('The sweep passed over the walls'); else this.finish({ ok: false, cause: 'The sweep took everything still outside the walls' }); }
 
@@ -192,7 +192,7 @@ export class Open {
     P.save.save(); R.hud.dirty = true;
   }
   progress(kind, n = 1, fromMate) { let hit = false; for (const c of this.contracts) if (c.id === kind && !c.paid) { c.have = Math.min(c.n, c.have + n); hit = true; } if (!hit) return; if (!fromMate) this.net.send('ctr', { k: kind, n }); this.raid.hud.dirty = true; this.raid.audio.play('objective_update', { vol: 0.6 }); }
-  checkContracts() { this.contracts.forEach((c, i) => { if (c.paid || c.asked || c.have < c.n) return; c.asked = true; this.api.call('claim', { match: this.match.id, i }).then((r) => { c.paid = true; this.raid.hud.dirty = true; if (r && r.ok && !this.raid.disposed) { this.setSquad(r.squad); this.award('contract', c.pts); this.raid.hud.banner('CONTRACT PAID', Object.keys(r.paid || {}).map((k) => r.paid[k] + ' ' + (ITEMS[k] ? ITEMS[k].n : k)).join(', ') + (this.roam ? ' — in your stash' : ' — in the squad stash'), false); this.raid.audio.sting('sting_discover', 0.7); } }); }); }
+  checkContracts() { this.contracts.forEach((c, i) => { if (c.paid || c.asked || c.have < c.n) return; c.asked = true; this.api.call('claim', { match: this.match.id, i }).then((r) => { if (!r || (!r.ok && r.err !== 'Already paid.')) { setTimeout(() => { c.asked = false; }, 5000); return; } c.paid = true; this.raid.hud.dirty = true; if (r && r.ok && !this.raid.disposed) { this.setSquad(r.squad); this.award('contract', c.pts); this.raid.hud.banner('CONTRACT PAID', Object.keys(r.paid || {}).map((k) => r.paid[k] + ' ' + (ITEMS[k] ? ITEMS[k].n : k)).join(', ') + (this.roam ? ' — in your stash' : ' — in the squad stash'), false); this.raid.audio.sting('sting_discover', 0.7); } }); }); }
   objective() {
     const p = this.raid.player; const head = this.scav ? 'Scavenger run — fill your pack and <b>slip away at a hatch</b>' : p.safe ? '<b>' + HQ_NAMES[this.slot] + '</b> — safe inside the walls' : (this.pk[this.net.me] || 0) >= 2 ? '<b>WANTED</b> — every crew can see you' : (this.roam ? 'HQ Defense — loot, survive, <b>bank it at ' : 'Loot, survive, <b>bank it at ') + HQ_NAMES[this.slot] + '</b>';
     return head + this.contracts.map((c) => '<br>' + (c.paid ? '✓ ' : '') + c.text.replace(/[&<>]/g, '') + (c.paid ? '' : ' <b>' + Math.floor(c.have) + '/' + c.n + '</b>')).join('') + (this.def ? this.def.objective() : '');
@@ -294,5 +294,5 @@ export class Open {
   }
   finish(res) { const R = this.raid; if (this.ended) return; this.ended = true; R.over = true; R.x.leave(); if (R.coop) R.coop.leave(res.ok ? 'extract' : 'dead'); this.net.onSys = null; if (!this.roam) this.net.close(); R.input.setEnabled(false); R.hud.closePanels(); R.audio.stopAllLoops(); R.audio.setMusic(null, 1.5); R.audio.sting(res.ok ? 'sting_extracted' : 'sting_death');
     setTimeout(() => R.app.endOpen({ ...res, raid: R, ow: this }), 1600); }
-  dispose() { const N = this.net; if (this.def) this.def.dispose(); for (const t of ['pvp', 'owev', 'ctr', 'kc', 'ping', 'hail', 'nm']) N.off(t); N.onSys = null; if (!this.roam) N.close(); }
+  dispose() { const N = this.net; if (this.def) this.def.dispose(); for (const t of ['pvp', 'owev', 'ctr', 'kc', 'ping', 'hail', 'nm', 'xpb', 'xpk']) N.off(t); N.onSys = null; if (!this.roam) N.close(); }
 }

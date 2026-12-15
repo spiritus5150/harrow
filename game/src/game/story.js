@@ -21,8 +21,8 @@ export const SPEAKERS = {
 
 // ---------------------------------------------------------------- levels
 export const LEVELS = {
-  // The Harrow Reach: Raid and HQ Defense are both played here. Ashgrove town in the middle, Hollow Pines to the west,
-  // Kestrel Ridge to the east; each district keeps its own buildings, loot and the defence material it is the place to find.
+  // The Harrow Reach: Raid and HQ Defense are both played here. Ashgrove town in the middle, Hollow Pines to the east,
+  // Kestrel Ridge to the west; each district keeps its own buildings, loot and the defence material it is the place to find.
   ow_reach: {
     name: 'The Harrow Reach', sub: 'One great map · town, pines and ridge', biome: 'suburb', size: 840, seed: 77031, env: 'dusk',
     roads: { step: [96, 90], width: 9 }, music: 'raid_dusk', amb: 'amb_wind_loop',

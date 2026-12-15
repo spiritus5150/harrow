@@ -10,7 +10,7 @@ export class AudioEngine {
     this.unlocked = false;
   }
   unlock() {
-    if (this.unlocked) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.unlocked) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; } // ('interrupted' on iOS after a call)
     try {
       const AC = window.AudioContext || window.webkitAudioContext; this.ctx = new AC({ latencyHint: 'interactive' });
       this.master = this.ctx.createGain(); this.comp = this.ctx.createDynamicsCompressor();
@@ -101,12 +101,12 @@ export class AudioEngine {
   setMusic(name, fade = 2.5) {
     if (!this.ctx) { this.pendingMusic = name; return; }
     if (name === this.musicName) return;
-    this.musicName = name; const t = this.ctx.currentTime;
+    this.musicName = name; const t = this.ctx.currentTime, tok = this.musicTok = (this.musicTok || 0) + 1;
     if (this.music) { const old = this.music; old.g.gain.setTargetAtTime(0, t, fade / 3); setTimeout(() => { try { old.src.stop(); old.g.disconnect(); } catch (e) { /* gone */ } }, fade * 1000 + 500); this.music = null; }
     if (!name) return;
     const e = this.entry(name); if (!e) return;
     this.load(e.file).then((b) => {
-      if (!b || this.musicName !== name) return;
+      if (!b || this.musicName !== name || this.musicTok !== tok) return;
       const s = this.ctx.createBufferSource(); s.buffer = b; s.loop = e.loop !== false;
       if (s.loop && e.loopEnd > e.loopStart) { s.loopStart = e.loopStart; s.loopEnd = e.loopEnd; }
       const g = this.ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(1, this.ctx.currentTime, fade / 3);

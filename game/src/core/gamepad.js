@@ -68,7 +68,7 @@ export class Pad {
   scope() {
     const app = this.app, room = document.getElementById('room'); if (room && !room.classList.contains('hidden')) return room;
     if (app.mode === 'raid') return app.hud && app.hud.panel ? app.hud.panel.el : null;
-    if (app.mode === 'loading' || app.mode === 'boot') return null;
+    if (app.mode === 'loading' || app.mode === 'boot') return null; { const b = document.getElementById('boot'); if (b && !b.classList.contains('hidden')) return null; } // nothing under the loading screen takes a press
     return app.menus && app.menus.cur ? app.menus.cur : app.lobby && app.lobby.el && app.mode === 'lobby' ? app.lobby.el : null;
   }
   items(scope) { const out = []; const add = (el) => { if (el.disabled || el.closest('.hidden') || !el.getClientRects().length) return; const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return; out.push(el); }; scope.querySelectorAll('button, input, select, [data-pad]').forEach(add); const chip = document.getElementById('coop'); if (chip && scope !== document.getElementById('room') && (this.app.mode === 'title' || this.app.mode === 'hub')) add(chip); return out; }

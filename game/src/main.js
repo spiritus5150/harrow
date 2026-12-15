@@ -9,7 +9,7 @@ import { Raid } from './game/raid.js';
 import { Tripod } from './game/tripod.js';
 import { Hud } from './ui/hud.js';
 import { Menus } from './ui/menus.js';
-import { ITEMS, WEAPONS } from './game/data.js';
+import { ITEMS } from './game/data.js';
 import { INTRO_CARDS, MISSIONS, CHAPTERS, PEN, endingCards } from './game/story.js';
 import { perks, residents, rep as magpieRep, repWord, REP_MIN, REP_MAX, findMission, dayNumber } from './game/people.js';
 import { bagAdd, stashAdd, stashTake } from './game/inv.js';
@@ -51,10 +51,10 @@ class App {
   constructor() {
     this.save = new Save(); this.gfx = new Gfx($('view')); this.audio = new AudioEngine(); this.input = new Input(); this.mode = 'boot'; this.net = new Net(); this.raid = null; this.title = null; this.frame = 0;
     const unlock = () => this.audio.unlock(); for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click']) window.addEventListener(ev, unlock, { passive: true, capture: true }); window.addEventListener('keydown', unlock); // (iOS only lets sound start from the end of a touch)
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'raid') this.pause(); if (this.audio.ctx) this.audio.ctx.suspend(); } else if (this.audio.ctx) this.audio.ctx.resume(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'raid') this.pause(); if (this.audio.ctx) this.audio.ctx.suspend().catch(() => {}); } else if (this.audio.ctx) this.audio.ctx.resume().catch(() => {}); });
   }
   boot(p, m) { $('bootfill').style.width = Math.round(p * 100) + '%'; if (m !== undefined) $('bootmsg').textContent = m; }
-  showBoot(on, title) { const b = $('boot'); if (title) b.querySelector('.boot-title').textContent = title; if (on) { b.classList.remove('hidden', 'gate'); b.style.opacity = 1; } else { b.style.opacity = 0; setTimeout(() => b.classList.add('hidden'), 800); } }
+  showBoot(on, title) { const b = $('boot'); if (title) b.querySelector('.boot-title').textContent = title; clearTimeout(this._bootT); if (on) { b.classList.remove('hidden', 'gate'); b.style.opacity = 1; } else { b.style.opacity = 0; this._bootT = setTimeout(() => b.classList.add('hidden'), 800); } }
 
   async start() {
     this.boot(0.05, 'Waking the Burrow');
@@ -68,7 +68,8 @@ class App {
     // The theme should be playing when the title is first seen. A browser only lets sound start after a touch, so where
     // this one refuses, the loading screen stays up and asks for one; where it allows it, the title opens by itself.
     const A = this.audio, b = $('boot'); A.unlock(); const e = A.ctx && A.entry('theme_main'); if (e) { try { await Promise.race([A.load(e.file), new Promise((r) => setTimeout(r, 4000))]); } catch (x) { /* plays when it arrives */ } }
-    if (!A.ctx || A.ctx.state === 'running' || this.mode !== 'title') { setTimeout(() => this.showBoot(false), 400); return; }
+    if (this.mode === 'loading') return; // already deploying: that loading screen is its own
+    if (!A.ctx || A.ctx.state === 'running' || this.mode !== 'title') { setTimeout(() => { if (this.mode !== 'loading') this.showBoot(false); }, 400); return; }
     this.boot(1, 'Touch to begin'); b.classList.add('gate'); const EV = ['touchend', 'click', 'pointerup', 'keydown']; let fin = false;
     const done = () => { if (fin) return; fin = true; for (const ev of EV) window.removeEventListener(ev, go, true); const g = b.classList.contains('gate'); b.classList.remove('gate'); if (g) this.showBoot(false); };
     const go = () => { A.unlock(); if (A.ctx.state === 'running') done(); else A.ctx.resume().then(done, () => {}); };
@@ -125,15 +126,15 @@ class App {
     this.showBoot(true, mission.name.toUpperCase()); this.boot(0.02, 'Climbing the stairwell'); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450));
     if (this.title) { this.title.dispose(); this.title = null; }
-    const pen = !!mission.pen, pk = perks(S); const slots = eq.pack && !pen ? ITEMS[eq.pack].slots : 6; const bag = [];
+    const stash0 = JSON.stringify(S.stash), raids0 = S.stats.raids; const pen = !!mission.pen, pk = perks(S); const slots = eq.pack && !pen ? ITEMS[eq.pack].slots : 6; const bag = [];
     if (!pen) for (const p of S.plan) { const n = Math.min(p.n, S.stash[p.id] || 0); if (n > 0) { const left = bagAdd(bag, p.id, n, slots); if (n - left > 0) stashTake(S.stash, p.id, n - left); } }
     const weapons = pen ? [] : [eq.w1, eq.w2].filter(Boolean).map((id) => ITEMS[id].weapon);
     let loaner = false; if (!weapons.length && !mission.tutorial && !pen) { weapons.push('pistol'); bagAdd(bag, 'a9', 24, slots + 1); loaner = true; }
     if (S.upgrades.infirmary >= 2 && !pen) bagAdd(bag, 'bandage', 1, slots); if (pk.freeDecoy && !pen && !mission.tutorial) bagAdd(bag, 'decoy', pk.freeDecoy, slots);
     const loadout = { weapons, armor: pen ? null : eq.armor, slots, bag, secure: pen ? 0 : 2 + S.upgrades.lockers, maxHp: 100 + S.upgrades.infirmary * 10 + pk.hpAdd - (S.hungry ? 15 : 0), bleedMul: S.upgrades.infirmary >= 3 ? 0.6 : 1, hungry: S.hungry, loaner };
     S.stats.raids++; this.save.save();
-    const raid = new Raid(this, mission, loadout, { seed: opts.seed, captive: opts.captive, coop: pen ? null : opts.coop || (this.net.ok && !mission.tutorial ? { role: 'host' } : null) });
-    try { await raid.load((p, m) => this.boot(p, m)); } catch (e) { console.error(e); this.boot(1, 'Something went wrong on the stairs: ' + e.message); return; }
+    let raid; try { raid = new Raid(this, mission, loadout, { seed: opts.seed, captive: opts.captive, coop: pen ? null : opts.coop || (this.net.ok && !mission.tutorial ? { role: 'host' } : null) }); await raid.load((p, m) => this.boot(p, m)); }
+    catch (e) { console.error(e); try { if (raid) raid.dispose(); } catch (x) { /* half built */ } S.stash = JSON.parse(stash0); S.stats.raids = raids0; this.save.save(); this.boot(1, 'Something went wrong on the stairs: ' + e.message); setTimeout(() => { this.showBoot(false); this.toHub(); }, 2500); return; } // the kit goes back on the shelf
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
     if (raid.joinFailed) raid.toast('Could not reach the raid — you are on your own. They may need to share the page with you as “can interact”.'); else if (raid.coop && !raid.coop.isHost) raid.toast('You are topside with your crew');
     if (CHAPTERS[mission.chapter] && !mission.free && !mission.pen && !mission.daily && !S.done[mission.id]) this.audio.sting('sting_chapter', 0.8);
@@ -143,9 +144,11 @@ class App {
   async deployOpen(mapKey, scav) {
     const L = this.lobby, api = this.api; if (L.busy) return; this.goFullscreen(); L.busy = scav ? 'Finding a way in with the Scavengers…' : 'Finding a raid…'; L.msg = ''; L.render();
     const fail = (m) => { L.busy = ''; L.msg = m; L.render(); this.audio.play('ui_error'); };
-    if (scav) { const r = await api.call('scav'); if (r.err) return fail(r.err); }
-    const f = await api.call('find', { map: mapKey, scav: scav ? 1 : 0 }); if (f.err || !f.match) return fail(f.err || 'No raid would take you.');
-    const net = new WsNet(); let hi; try { hi = await net.connect(api.url, f.match, api.ident().id); } catch (e) { net.close(); return fail('Found a raid but could not get on its wire. Try again.'); }
+    const gone = () => this.mode !== 'lobby' || !L.el; // they backed out while it searched
+    if (scav) { const r = await api.call('scav'); if (gone()) { L.busy = ''; return; } if (r.err) return fail(r.err); }
+    const f = await api.call('find', { map: mapKey, scav: scav ? 1 : 0 }); if (gone()) { L.busy = ''; return; } if (f.err || !f.match) return fail(f.err || 'No raid would take you.');
+    const net = new WsNet(); let hi; try { hi = await net.connect(api.url, f.match, api.ident().id); } catch (e) { net.close(); if (gone()) { L.busy = ''; return; } return fail('Found a raid but could not get on its wire. Try again.'); }
+    if (gone()) { net.close(); L.busy = ''; return; }
     L.busy = ''; L.close(); const M = OPEN_MAPS[f.match.map] || OPEN_MAPS[MAP0]; const up = (f.squad && f.squad.up) || {};
     const mission = { id: 'ow', name: M.n, level: M.level, chapter: 3, time: MATCH_TIME, steps: [], free: true, open: true, noTomas: true };
     this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.showBoot(true, M.n.toUpperCase()); this.boot(0.02, scav ? 'Pulling a dead man\'s coat on' : 'Reporting to ' + HQ_NAMES[f.match.slot]); this.audio.setMusic(null, 1.5);
@@ -153,7 +156,7 @@ class App {
     const kit = scav ? scavKit() : FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)]; const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, 12);
     const loadout = { weapons: kit.w.slice(), armor: null, slots: 12, bag, secure: scav ? 0 : 2 + (up.lockers | 0), maxHp: 100 + 10 * (up.infirmary | 0), bleedMul: 1 };
     const raid = new Raid(this, mission, loadout, { seed: f.match.seed, open: { api, net, match: f.match, hi, squad: f.squad, scav } });
-    try { await raid.load((p, m) => this.boot(p, m)); } catch (e) { console.error(e); net.close(); this.boot(1, 'Something went wrong at the gate: ' + e.message); setTimeout(() => { this.showBoot(false); this.toLobby(); }, 2500); return; }
+    try { await raid.load((p, m) => this.boot(p, m)); if (!net.ok) throw new Error('the wire to the server dropped'); } catch (e) { console.error(e); try { raid.dispose(); } catch (x) { /* half built */ } net.close(); this.boot(1, 'Something went wrong at the gate: ' + e.message); setTimeout(() => { this.showBoot(false); this.toLobby(); }, 2500); return; }
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
     raid.hud.banner(scav ? 'SCAVENGER RUN' : HQ_NAMES[f.match.slot].toUpperCase(), scav ? 'One life. Find a tunnel hatch before the sweep.' : 'Your squad\'s walls until midnight Pacific', false);
   }

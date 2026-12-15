@@ -4,7 +4,7 @@
 // The AI (Scavengers, Tripods) is simulated on one connected player's device, chosen by the match; see README.
 import { DurableObject } from 'cloudflare:workers';
 import { ITEMS, RECIPES } from '../src/game/data.js';
-import { Home, DEF_CAP, ptsFor, addDays, clock as homeClock } from '../src/game/home.js';
+import { Home, DEFS, DEF_CAP, ptsFor, addDays, clock as homeClock } from '../src/game/home.js';
 import { OPEN_MAPS, MAP0, SQUAD_MAX, MATCH_SQUADS, MATCH_TIME, JOIN_CUTOFF, HQ_UP, ROOM, contractsFor, ptDay, seasonOf } from '../src/game/opendata.js';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Max-Age': '86400' };
@@ -14,7 +14,7 @@ const clean = (s, n) => String(s || '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim
 const rid = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map((b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); };
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const value = (id, n) => (ITEMS[id] ? (ITEMS[id].v || 0) * n : 0);
-const pairs = (a) => { const out = []; if (Array.isArray(a)) for (const x of a.slice(0, 60)) { if (!Array.isArray(x)) continue; const id = String(x[0]), n = Math.floor(+x[1]); if (ITEMS[id] && ITEMS[id].cat !== 'quest' && n > 0 && n <= 999) out.push([id, n]); } return out; };
+const pairs = (a) => { const out = []; if (Array.isArray(a)) for (const x of a.slice(0, 60)) { if (!Array.isArray(x)) continue; const id = String(x[0]), n = Math.floor(+x[1]); if (Object.hasOwn(ITEMS, id) && ITEMS[id].cat !== 'quest' && n > 0 && n <= 999) out.push([id, n]); } return out; };
 
 export default {
   async fetch(req, env) {
@@ -32,7 +32,7 @@ export default {
 export class Hub extends DurableObject {
   constructor(ctx, env) { super(ctx, env); this.S = ctx.storage; this.matches = null; }
   async player(id) { return (await this.S.get('p:' + id)) || null; }
-  async squad(id) { if (!id) return null; const s = await this.S.get('s:' + id); if (!s) return null; const sea = seasonOf(ptDay()); if (s.season !== sea) { s.season = sea; s.stash = {}; s.up = {}; s.pts = 0; s.kills = 0; s.banked = 0; s.claimed = {}; await this.S.put('s:' + id, s); } return s; }
+  async squad(id) { if (!id) return null; const s = await this.S.get('s:' + id); if (!s) return null; const sea = seasonOf(ptDay()); if (s.season !== sea) { s.season = sea; s.stash = {}; s.up = {}; s.pts = 0; s.kills = 0; s.banked = 0; s.peak = 0; s.claimed = {}; await this.S.put('s:' + id, s); } return s; }
   async save(s) { await this.S.put('s:' + s.id, s); }
   // ---- home defence: the squad's ledger (who gave what to which defence, week by week) and how each Sunday went
   home(s, P) { const h = s.home && typeof s.home === 'object' ? s.home : (s.home = { c: {}, r: {}, ack: {}, holds: 0, last: null }); h.pid = P ? P.id : 'nobody00'; return new Home(null, h); }
@@ -56,7 +56,7 @@ export class Hub extends DurableObject {
   async newSquad(P, name) { let code; for (let i = 0; i < 30; i++) { code = Array.from({ length: 4 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join(''); if (!(await this.S.get('code:' + code))) break; }
     const s = { id: rid(10), code, name: clean(name, 20) || P.name + '\'s crew', members: [{ id: P.id, name: P.name }], stash: {}, up: {}, pts: 0, kills: 0, banked: 0, claimed: {}, rooms: {}, season: seasonOf(ptDay()), made: Date.now() };
     await this.S.put('code:' + code, s.id); await this.save(s); P.squad = s.id; await this.S.put('p:' + P.id, P); return s; }
-  async leave(P) { const s = await this.squad(P.squad); P.squad = null; await this.S.put('p:' + P.id, P); if (!s) return; s.members = s.members.filter((m) => m.id !== P.id); if (!s.members.length) { await this.S.delete('s:' + s.id); await this.S.delete('code:' + s.code); } else await this.save(s); }
+  async leave(P) { const s = await this.squad(P.squad); P.squad = null; await this.S.put('p:' + P.id, P); if (!s) return; s.members = s.members.filter((m) => m.id !== P.id); if (s.rooms) delete s.rooms[P.id]; if (!s.members.length) { await this.S.delete('s:' + s.id); await this.S.delete('code:' + s.code); } else await this.save(s); }
   async loadMatches() { if (!this.matches) this.matches = (await this.S.get('matches')) || []; const now = Date.now(); const n = this.matches.length; this.matches = this.matches.filter((m) => m.ends > now); if (this.matches.length !== n) await this.S.put('matches', this.matches); return this.matches; }
 
   async fetch(req) {
@@ -88,15 +88,16 @@ export class Hub extends DurableObject {
         // the shared stash: put things in, take things out. Net value banked is the squad's score.
         case 'stash': { need(); const put = pairs(b.put), take = pairs(b.take); const st = s.stash; const cap = HQ_UP.vault.cap[s.up.vault || 0]; let dv = 0; const got = [], kept = [];
           for (const [id, n] of take) { const k = Math.min(n, st[id] || 0); if (k > 0) { st[id] -= k; if (!st[id]) delete st[id]; dv -= value(id, k); got.push([id, k]); } }
-          for (const [id, n] of put) { if (!(id in st) && Object.keys(st).length >= cap) continue; st[id] = Math.min(9999, (st[id] || 0) + n); dv += value(id, n); kept.push([id, n]); }
-          s.banked = Math.max(0, (s.banked || 0) + dv); if (dv > 0) s.pts = (s.pts || 0) + Math.round(dv / 4); await this.save(s); return out({ got, kept, dv }); }
-        case 'up': { need(); const k = String(b.k); const U = HQ_UP[k]; if (!U) return json({ err: 'upgrade' }); const lv = s.up[k] || 0; const cost = U.cost[lv]; if (!cost) return json({ err: 'Already complete.' }); for (const c in cost) if ((s.stash[c] || 0) < cost[c]) return json({ err: 'The stash is short of materials.' });
+          for (const [id, n] of put) { if (!Object.hasOwn(st, id) && Object.keys(st).length >= cap) continue; const was = st[id] || 0; st[id] = Math.min(9999, was + n); dv += value(id, st[id] - was); kept.push([id, n]); }
+          // points are paid on a new high-water mark only, so moving one thing in and out earns nothing
+          s.peak = Math.max(s.peak || 0, s.banked || 0); s.banked = Math.max(0, (s.banked || 0) + dv); if (s.banked > s.peak) { s.pts = (s.pts || 0) + Math.round((s.banked - s.peak) / 4); s.peak = s.banked; } await this.save(s); return out({ got, kept, dv }); }
+        case 'up': { need(); const k = String(b.k); const U = Object.hasOwn(HQ_UP, k) ? HQ_UP[k] : null; if (!U) return json({ err: 'upgrade' }); const lv = s.up[k] || 0; const cost = U.cost[lv]; if (!cost) return json({ err: 'Already complete.' }); for (const c in cost) if ((s.stash[c] || 0) < cost[c]) return json({ err: 'The stash is short of materials.' });
           for (const c in cost) { s.stash[c] -= cost[c]; if (!s.stash[c]) delete s.stash[c]; } s.up[k] = lv + 1; await this.save(s); return out(); }
         case 'craft': { need(); const r = RECIPES.find((x) => x.id === b.r); if (!r || r.tier > (s.up.workshop || 0)) return json({ err: 'The workshop cannot make that yet.' }); for (const c in r.cost) if ((s.stash[c] || 0) < r.cost[c]) return json({ err: 'The stash is short of materials.' });
           for (const c in r.cost) { s.stash[c] -= r.cost[c]; if (!s.stash[c]) delete s.stash[c]; } s.stash[r.out] = (s.stash[r.out] || 0) + r.n; await this.save(s); return out(); }
         // home defence: give materials (from the pack, or out of the squad stash), report the scouting, report how the siege went
         case 'home': { need(); const H = this.home(s, P), a = String(b.a), wk = H.week();
-          if (a === 'give') { const k = String(b.k), id = String(b.it), n = Math.max(1, Math.min(999, b.n | 0)), per = ITEMS[id] ? ptsFor(k, id, 1) : 0; if (!per) return json({ err: 'That is no use to the walls.' }); if (H.state().tot[k] >= DEF_CAP) return json({ err: 'That defence is as strong as it gets.' });
+          if (a === 'give') { const k = String(b.k), id = String(b.it), n = Math.max(1, Math.min(999, b.n | 0)), per = Object.hasOwn(ITEMS, id) && Object.hasOwn(DEFS, k) && Object.hasOwn(DEFS[k].take, id) ? ptsFor(k, id, 1) : 0; if (!per) return json({ err: 'That is no use to the walls.' }); if (H.state().tot[k] >= DEF_CAP) return json({ err: 'That defence is as strong as it gets.' });
             if (b.src === 'stash') { if ((s.stash[id] || 0) < n) return json({ err: 'The stash is short of that.' }); s.stash[id] -= n; if (!s.stash[id]) delete s.stash[id]; } H.give(k, per * n, P.name); }
           else if (a === 'scout') H.scout(P.name);
           else if (a === 'resolve') { if (H.siegeDay() && !s.home.r[wk]) H.resolve(wk, !!b.held, P.name); }
@@ -133,6 +134,7 @@ export class Match extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname === '/admit') { const b = await req.json(); let I = await this.meta(); if (!I) { I = this.info = { id: b.match, secret: b.secret, map: b.map, seed: b.seed, ends: b.ends }; await this.ctx.storage.put('info', I); await this.ctx.storage.setAlarm(b.ends + 45000); } if (I.secret !== b.secret) return json({ err: 'secret' }, 403);
+      for (const [k, a] of this.adm) if (Date.now() - a.at > 120000) this.adm.delete(k); // a ticket nobody came for does not hold a place
       if (this.socks.size + this.adm.size >= 16 && !this.adm.has(b.pid) && !this.socks.has(b.pid)) return json({ err: 'full' }, 409);
       this.adm.set(b.pid, { id: b.pid, name: b.name, sid: b.sid, sname: b.sname, slot: b.slot, ticket: b.ticket, scav: b.scav ? 1 : 0, at: Date.now() }); return json({ ok: true }); }
     const I = await this.meta(); const pid = url.searchParams.get('id'), ticket = url.searchParams.get('t'); const a = this.adm.get(pid);
@@ -154,8 +156,8 @@ export class Match extends DurableObject {
     if (m.k === 'p' && m.patch && typeof m.patch === 'object') { const pres = this.pres.get(c.id) || {}; const out = {}; for (const k of ['g', 'p', 'w']) if (k in m.patch) { out[k] = m.patch[k]; if (m.patch[k] === null) delete pres[k]; else pres[k] = m.patch[k]; } this.pres.set(c.id, pres); this.all({ k: 'p', from: c.id, patch: out }, c.id); }
     else if (m.k === 'e' && m.data && typeof m.data === 'object') { const d = m.data, to = typeof d.to === 'string' ? d.to : null;
       if (d.t === 'pvp') { // one player's bullet on another: only across squads, and only at a believable rate
-        const v = to && this.socks.get(to); if (!v || v.sid === c.sid) return; const now = Date.now(); if (now - c.pvpT > 1000) { c.pvpT = now; c.pvpN = 0; } if (++c.pvpN > 40) return; const x = d.d || {}; x.d = Math.max(0, Math.min(160, +x.d || 0)); this.tx(v.ws, { k: 'e', from: c.id, data: { t: 'pvp', d: x } }); return; }
-      if (d.t === 'died') { const by = d.d && typeof d.d.by === 'string' ? this.socks.get(d.d.by) : null; const now = Date.now(); if (now - (c.diedT || 0) < 4000) return; c.diedT = now; // one death at a time
+        const v = to && this.socks.get(to); if (!v || v.sid === c.sid) return; const now = Date.now(); if (now - c.pvpT > 1000) { c.pvpT = now; c.pvpN = 0; } if (++c.pvpN > 40) return; const x = d.d || {}; x.d = Math.max(0, Math.min(160, +x.d || 0)); v.hitBy = c.id; v.hitAt = now; this.tx(v.ws, { k: 'e', from: c.id, data: { t: 'pvp', d: x } }); return; }
+      if (d.t === 'died') { const now = Date.now(); const by = d.d && typeof d.d.by === 'string' && d.d.by === c.hitBy && now - (c.hitAt || 0) < 30000 ? this.socks.get(d.d.by) : null; c.hitBy = null; // a kill counts only for someone whose shots this relay carried if (now - (c.diedT || 0) < 4000) return; c.diedT = now; // one death at a time
         if (by && by.sid !== c.sid) { const bounty = (this.pk[c.id] || 0) >= 2 ? 1 : 0; this.kills[by.sid] = (this.kills[by.sid] || 0) + 1; this.pk[by.id] = (this.pk[by.id] || 0) + 1; this.hub({ op: 'm_stat', kill: { sid: by.sid, pid: by.id, bounty } }); this.pk[c.id] = 0; this.all({ k: 'kills', kills: this.kills, pk: this.pk, by: by.id, of: c.id, bounty }); } else { this.pk[c.id] = 0; this.all({ k: 'kills', kills: this.kills, pk: this.pk, by: null, of: c.id }); } return; }
       if (to) { const v = this.socks.get(to); if (v) this.tx(v.ws, { k: 'e', from: c.id, data: d }); } else this.all({ k: 'e', from: c.id, data: d }, c.id); }
     else if (m.k === 'h') this.tx(c.ws, { k: 'h', left: this.info ? Math.max(0, Math.round((this.info.ends - Date.now()) / 1000)) : 0 });

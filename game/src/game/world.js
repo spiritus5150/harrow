@@ -143,7 +143,8 @@ export class World {
       return null;
     };
     // landmarks first, spread over inner blocks
-    const inner = blocks.filter((b) => !b.edge).sort(() => rng() - 0.5); const allB = inner.concat(blocks.filter((b) => b.edge).sort(() => rng() - 0.5));
+    const mix = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }; // (a random comparator sorts differently on each browser: this must not)
+    const inner = mix(blocks.filter((b) => !b.edge)); const allB = inner.concat(mix(blocks.filter((b) => b.edge)));
     for (const [lms, pool] of (this.regs ? Object.keys(this.regs).map((b) => [this.regs[b].landmarks || [], allB.filter((k) => k.b === b)]) : [[def.landmarks || [], allB]])) {
       let li = 0; if (!pool.length) continue;
       for (const lm of lms) {
@@ -240,7 +241,7 @@ export class World {
   }
 
   dressStreets() {
-    const rng = this.rng, def = this.def, H = this.half, W = this.roadW; const sub = def.biome === 'suburb', ind = def.biome === 'industrial' || def.biome === 'harbour';
+    const rng = this.rng, def = this.def, W = this.roadW; const sub = def.biome === 'suburb', ind = def.biome === 'industrial' || def.biome === 'harbour';
     const cars = ['car_sedan', 'car_hatch', 'car_suv', 'car_pickup', 'van'];
     const along = (road, fn) => { const len = road.v ? road.hz * 2 : road.hx * 2; const start = road.v ? road.z - road.hz : road.x - road.hx; for (let d = 6; d < len - 6;) { d += fn(start + d, d) || 6; } };
     for (const road of this.roadRects) {
@@ -289,13 +290,13 @@ export class World {
     const rng = this.rng, def = this.def; const ind = def.biome === 'industrial', harb = def.biome === 'harbour';
     const scatter = (blk, model, n, r, o = {}) => { for (let k = 0, t = 0; k < n && t < n * 6; t++) { const x = blk.x0 + r + rng() * (blk.x1 - blk.x0 - 2 * r), z = blk.z0 + r + rng() * (blk.z1 - blk.z0 - 2 * r); if (!(x > blk.x0 && z > blk.z0) || !this.rectFree(x, z, r, r, 0.5)) continue; this.place(typeof model === 'function' ? model() : model, x, z, o.yaw !== undefined ? o.yaw : (o.grid ? Math.floor(rng() * 4) * Math.PI / 2 : rng() * 6.28), { scale: o.scale ? o.scale() : 1, tint: o.tint ? o.tint() : undefined }); this.claim(x, z, r, r, 'p'); k++; o.after && o.after(x, z); } };
     const pick = (a) => () => a[Math.floor(rng() * a.length)];
-    let campDone = {};
+    let campDone = {}; const campAt = new Map(); if (this.regs && def.campList) { const inn = this.blocks.filter((b) => !b.edge), n = def.campList.length; for (let q = 0; q < n; q++) campAt.set(inn[Math.floor((q + 0.5) * inn.length / n)], 1); } // on the great map the camps are spread end to end
     const wantCamp = (mission && mission.steps.some((s) => s.camp)) ? mission.steps.find((s) => s.camp).camp : null;
     for (const blk of this.blocks) {
       const area = (blk.x1 - blk.x0) * (blk.z1 - blk.z0); const k = area / 1000; const bio = blk.b || def.biome, sub = bio === 'suburb', wild = bio === 'forest' || bio === 'mountain', bloom = this.regs ? this.regs[bio].bloom : def.bloom;
       // survivor camp
       const campFaction = (def.campList || def.rivals || [])[Object.keys(campDone).length];
-      if (!blk.edge && campFaction && !campDone[campFaction] && rng() < 0.5 || (wantCamp && !campDone[wantCamp] && !blk.edge && rng() < 0.6)) {
+      if (!blk.edge && campFaction && !campDone[campFaction] && (campAt.size ? campAt.has(blk) : rng() < 0.5) || (wantCamp && !campDone[wantCamp] && !blk.edge && rng() < 0.6)) {
         const f = wantCamp && !campDone[wantCamp] ? wantCamp : campFaction;
         for (let t = 0; t < 12; t++) { const x = blk.x0 + 7 + rng() * (blk.x1 - blk.x0 - 14), z = blk.z0 + 7 + rng() * (blk.z1 - blk.z0 - 14); if (!this.rectFree(x, z, 6.5, 6.5, 0.5)) continue;
           this.claim(x, z, 6.5, 6.5, 'camp'); this.place('campfire', x, z, 0); this.fires.push({ x, y: 0.35, z, on: true, camp: true });
@@ -359,11 +360,11 @@ export class World {
       const ps = this.playerSpawn; cands = cands.filter((c) => Math.hypot(c.x - ps.x, c.z - ps.z) > 45 || st.camp);
       // spread: greedily pick far apart
       const chosen = [];
-      cands.sort(() => rr() - 0.5);
+      for (let i = cands.length - 1; i > 0; i--) { const j = Math.floor(rr() * (i + 1)), t = cands[i]; cands[i] = cands[j]; cands[j] = t; }
       for (const c of cands) { if (chosen.length >= st.n) break; if (st.camp || chosen.every((o) => Math.hypot(o.x - c.x, o.z - c.z) > 35)) chosen.push(c); }
       for (const c of cands) { if (chosen.length >= st.n) break; if (!chosen.includes(c)) chosen.push(c); }
       // not enough containers of that kind: create street ones
-      while (chosen.length < st.n) { const s = this.openSpots[Math.floor(rr() * this.openSpots.length)]; if (Math.hypot(s.x - ps.x, s.z - ps.z) < 50) continue; const models = LOOT_MODELS[st.kind] || ['loot_crate']; const c = { id: this.loot.length, kind: st.kind, x: s.x + 1, y: 0, z: s.z + 1, yaw: rr() * 6, model: models[0], items: rollLoot(rr, st.kind, 1), opened: false }; this.loot.push(c); this.place(c.model, c.x, c.z, c.yaw, { noLoot: true }); chosen.push(c); }
+      for (let tries = 0; chosen.length < st.n && tries < 4000; tries++) { const s = this.openSpots[Math.floor(rr() * this.openSpots.length)]; if (!s || (Math.hypot(s.x - ps.x, s.z - ps.z) < 50 && tries < 3000)) continue; const models = LOOT_MODELS[st.kind] || ['loot_crate']; const c = { id: this.loot.length, kind: st.kind, x: s.x + 1, y: 0, z: s.z + 1, yaw: rr() * 6, model: models[0], items: rollLoot(rr, st.kind, 1), opened: false }; this.loot.push(c); this.place(c.model, c.x, c.z, c.yaw, { noLoot: true }); chosen.push(c); }
       for (const c of chosen) { c.items.unshift({ id: st.item, n: 1 }); c.quest = st.item; }
     }
   }
@@ -633,7 +634,7 @@ export class World {
       const cur = pop(); if (cur === ei) { found = true; break; }
       const cx = cur % N, cz = (cur / N) | 0, cg = gS[cur];
       for (let d = 0; d < 8; d++) { const nx = cx + DX[d], nz = cz + DZ[d]; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue; const ni = nx + nz * N; if (g[ni]) continue; if (d > 3 && (g[cx + DX[d] + cz * N] || g[cx + (cz + DZ[d]) * N])) continue;
-        const ng = cg + (d > 3 ? 1.414 : 1); if (closed[ni] === st && gS[ni] <= ng) continue; closed[ni] = st; gS[ni] = ng; came[ni] = cur; const hx = Math.abs(nx - ex), hz = Math.abs(nz - ez); push(ni, ng + (hx + hz) + (1.414 - 2) * Math.min(hx, hz)); }
+        const ng = cg + (d > 3 ? 1.414 : 1); if (closed[ni] === st && gS[ni] <= ng) continue; closed[ni] = st; gS[ni] = ng; came[ni] = cur; const hx = Math.abs(nx - ex), hz = Math.abs(nz - ez); push(ni, ng + 1.2 * ((hx + hz) + (1.414 - 2) * Math.min(hx, hz))); }
     }
     if (!found) return null;
     const raw = []; for (let i = ei; i !== -1; i = came[i]) raw.push({ x: (i % N) + 0.5 - off, z: ((i / N) | 0) + 0.5 - off }); raw.reverse();
@@ -641,7 +642,8 @@ export class World {
     const out = []; let a = 0; while (a < raw.length - 1) { let b = raw.length - 1; while (b > a + 1 && !this.navLine(raw[a].x, raw[a].z, raw[b].x, raw[b].z)) b = a + Math.max(1, ((b - a) / 2) | 0); out.push(raw[b]); a = b; }
     return out;
   }
-  randomSpot(rr, pred) { for (let t = 0; t < 60; t++) { const s = this.openSpots[Math.floor(rr() * this.openSpots.length)]; if (s && !s.inside && !s.crater && this.navFree(s.x, s.z) && (!pred || pred(s))) return s; } return this.openSpots[0]; }
+  randomSpot(rr, pred) { for (let t = 0; t < 60; t++) { const s = this.openSpots[Math.floor(rr() * this.openSpots.length)]; if (s && !s.inside && !s.crater && this.navFree(s.x, s.z) && (!pred || pred(s))) return s; }
+    const O = this.openSpots, n = O.length, i0 = Math.floor(rr() * n); let any = null; for (let q = 0; q < n; q++) { const s = O[(i0 + q) % n]; if (!s || s.inside || s.crater || !this.navFree(s.x, s.z)) continue; if (!pred || pred(s)) return s; any = any || s; } return any || O[0]; } // never the same house for everyone
   nearestNode(x, z) { let b = null, bd = 1e9; for (const n of this.nodes) { const d = (n.x - x) ** 2 + (n.z - z) ** 2; if (d < bd) { bd = d; b = n; } } return b; }
 
   update(dt) { if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } if (this.falling.length) this._fall(dt); }
@@ -652,7 +654,7 @@ export class World {
   // The building becomes a low field of rubble: nothing of it blocks movement, sight or shots any more, and nobody is indoors there.
   raze(B, instant) {
     if (!B || B.razed) return false; B.razed = true; for (const c of B.cols) c.dead = true; const k = this.indoor.findIndex((e) => e.b === B); if (k >= 0) this.indoor.splice(k, 1);
-    if (this.nav) { const off = this.navOff, N = this.N, ex = Math.abs(B.hx * B.c) + Math.abs(B.hz * B.s) + 1, ez = Math.abs(B.hx * B.s) + Math.abs(B.hz * B.c) + 1; // open the ground again for whoever plans a path
+    if (this.nav) { const off = this.navOff, N = this.N, ex = Math.abs(B.hx * B.c) + Math.abs(B.hz * B.s) + 3.5, ez = Math.abs(B.hx * B.s) + Math.abs(B.hz * B.c) + 3.5; // open the ground again for whoever plans a path
       for (let i = Math.floor(B.x - ex + off); i <= Math.floor(B.x + ex + off); i++) for (let j = Math.floor(B.z - ez + off); j <= Math.floor(B.z + ez + off); j++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off, pz = j + 0.5 - off; if (Math.abs(px) > this.half || Math.abs(pz) > this.half) continue; this.nav[i + j * N] = 0; }
       for (const c of this.cols) { if (c.dead || c.y1 < 0.5 || c.y0 > 1.5 || c.flag === 2 || Math.abs(c.x - B.x) > ex + c.hx + c.hz + 1 || Math.abs(c.z - B.z) > ez + c.hx + c.hz + 1) continue; const R = 0.38, cx = Math.abs(c.hx * c.c) + Math.abs(c.hz * c.s) + R, cz = Math.abs(c.hx * c.s) + Math.abs(c.hz * c.c) + R;
         for (let i = Math.floor(c.x - cx + off); i <= Math.floor(c.x + cx + off); i++) for (let j = Math.floor(c.z - cz + off); j <= Math.floor(c.z + cz + off); j++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off - c.x, pz = j + 0.5 - off - c.z; const lx = px * c.c - pz * c.s, lz = px * c.s + pz * c.c; if (Math.abs(lx) < c.hx + R && Math.abs(lz) < c.hz + R) this.nav[i + j * N] = 1; } } }
@@ -662,13 +664,13 @@ export class World {
     for (const sg of B.segs) { const P = sg.mesh.geometry.attributes.position, C = sg.mesh.geometry.attributes.color, a = P.array, o = sg.vo * 3, from = a.slice(o, o + sg.n * 3), to = new Float32Array(sg.n * 3);
       for (let i = 0; i < sg.n; i++) { const x = from[i * 3], y = from[i * 3 + 1], z = from[i * 3 + 2], hgt = Math.max(0, y - B.y), hf = Math.min(1, hgt / Math.max(1, B.h)), sp = 0.1 + hf * 0.28; to[i * 3] = x + (x - B.x) * sp * rnd() + (rnd() - 0.5) * 0.7; to[i * 3 + 1] = B.y + (hgt > 0.15 ? 0.05 + hgt * 0.05 + rnd() * rnd() * 0.75 : hgt); to[i * 3 + 2] = z + (z - B.z) * sp * rnd() + (rnd() - 0.5) * 0.7; }
       if (C) { const ca = C.array, co = sg.vo * 3; for (let i = 0; i < sg.n * 3; i++) ca[co + i] = ca[co + i] * 0.5; C.needsUpdate = true; }
-      F.parts.push({ P, o, from, to, n: sg.n * 3 }); }
+      F.parts.push({ P, o, from, to, n: sg.n * 3, geo: sg.mesh.geometry }); }
     this.falling.push(F); if (instant) this._fall(0); return true;
   }
   _fall(dt) {
     for (let k = this.falling.length - 1; k >= 0; k--) { const F = this.falling[k]; F.t += dt; const u = F.dur > 0 ? Math.min(1, F.t / F.dur) : 1, e = u * u * (2 - u) * (u < 1 ? 1 : 1), w = Math.min(1, e);
       for (const pt of F.parts) { const a = pt.P.array; for (let i = 0; i < pt.n; i++) a[pt.o + i] = pt.from[i] + (pt.to[i] - pt.from[i]) * w; pt.P.needsUpdate = true; }
-      if (u >= 1) { for (const pt of F.parts) { pt.from = pt.to = null; } this.falling.splice(k, 1); } }
+      if (u >= 1) { for (const pt of F.parts) { pt.from = pt.to = null; pt.geo.computeBoundingSphere(); } this.falling.splice(k, 1); } }
   }
   dispose() {
     this.gfx.scene.remove(this.group);

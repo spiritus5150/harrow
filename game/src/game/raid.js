@@ -4,14 +4,14 @@ import { World } from './world.js';
 import { Player } from './player.js';
 import { Tripod, Drone } from './tripod.js';
 import { Rival } from './rivals.js';
-import { ITEMS, WEAPONS, LOOT_NAMES, FACTIONS } from './data.js';
+import { ITEMS, WEAPONS, LOOT_NAMES } from './data.js';
 import { BOSSES } from './opendata.js';
 import { LEVELS, TUTORIAL, PAGES } from './story.js';
-import { bagAdd, bagCount, bagRemove, bagValue } from './inv.js';
+import { bagAdd, bagCount, bagValue } from './inv.js';
 import { mulberry32 } from './world.js';
 import { Coop } from './coop.js';
 import { Extras } from './extras.js';
-import { perks, rep as magpieRep, DACE_LINES } from './people.js';
+import { perks, rep as magpieRep } from './people.js';
 import { figureGeo } from './tripodmodel.js';
 import { Open } from './open.js';
 import { Mats } from '../core/assets.js';
@@ -216,7 +216,7 @@ export class Raid {
     if (muzzle && tracer) this.fx.muzzleFlash(muzzle, dir, wdef.pellets ? 0.8 : wdef.dmg > 80 ? 0.9 : 0.5);
     const fall = best > wdef.range ? Math.max(0.35, 1 - (best - wdef.range) / wdef.range) : 1;
     if (kind === 'human' && target.remote && shooter === this.player) { const head = this._hy > 0.86; this.ow.pvpHit(target, wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1), head, hp); this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), 'flesh'); this.audio.play('impact_flesh', { pos: hp, max: 80 }); this.hud.hitmarker(false, head); this.combatT = 10; return; }
-    if (this.isGuest && shooter.isPlayer && target) { const head = kind === 'human' && this._hy > 0.86; const dmg = kind === 'human' ? wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1) : wdef.dmg * fall; this.coop.reportHit(kind, target, dmg, hp, head, wdef); this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), kind === 'human' ? 'flesh' : 'alien'); this.audio.play(kind === 'human' ? 'impact_flesh' : 'impact_alien', { pos: hp, max: 80 }); this.hud.hitmarker(false, head); this.combatT = 10; return; }
+    if (this.isGuest && shooter.isPlayer && target) { const head = kind === 'human' && this._hy > 0.86; const dmg = kind === 'human' ? wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1) : wdef.dmg * fall * (kind === 'tripod' ? (shooter.machMul || 1) : 1); this.coop.reportHit(kind, target, dmg, hp, head, wdef); this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), kind === 'human' ? 'flesh' : 'alien'); this.audio.play(kind === 'human' ? 'impact_flesh' : 'impact_alien', { pos: hp, max: 80 }); this.hud.hitmarker(false, head); this.combatT = 10; return; }
     if (kind === 'human') { const head = this._hy > 0.86; let dmg = wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1); if (!shooter.isPlayer && target.isPlayer) dmg *= 0.8; this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), 'flesh'); this.audio.play('impact_flesh', { pos: hp, max: 40 }); const was = target.dead; target.takeDamage(dmg, { type: 'bullet', from: shooter, head }); if (shooter.isPlayer) { this.hud.hitmarker(target.dead && !was, head); this.combatT = 10; } else if (target.isPlayer) { this.hud.damageFrom(shooter.pos); this.combatT = 10; } }
     else if (kind === 'tripod') { target.hit(hp, wdef.dmg * fall * (shooter.machMul || 1), wdef); this.hud.hitmarker(false); }
     else if (kind === 'drone') { target.hit(hp, wdef.dmg * fall); this.hud.hitmarker(target.dead); }
@@ -407,8 +407,8 @@ export class Raid {
     const nf = (this.fx.near || []).find((e) => e.fire); if (nf) this.audio.loop('fire', 'fire_loop', 0.8, nf.f, 26); else this.audio.stopLoop('fire', 0.6);
     this.ambT -= dt; if (this.ambT <= 0) { this.ambT = 14 + Math.random() * 26; const a = Math.random() * 6.28; _a.set(p.pos.x + Math.cos(a) * 80, 2, p.pos.z + Math.sin(a) * 80); this.audio.play(Math.random() < 0.55 ? 'distant_gunfire' : 'metal_stress', { pos: _a, max: 260, vol: 0.7 }); }
     // radiation: the ground under a walking machine, and close around it, cooks whoever stands there (a stunned machine is dark)
-    { let rad = 0; if (!p.dead && !p.held && !p.grabbed) for (const t of this.tripods) { if (t.state === 'dead' || t.state === 'stunned') continue; const R = RAD_R * (t.k || 1) * (t.radK || 1), d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d < R) rad = Math.max(rad, 1 - d / R); }
-      this.rad = rad; if (rad > 0) { p.takeDamage((RAD_MIN + (RAD_MAX - RAD_MIN) * rad) * dt * (p.radMul ?? 1), { type: 'rad' }); if (!p.safe) this.hud.warn('RADIATION', 0.4); this.radT = (this.radT || 0) - dt; if (this.radT <= 0) { this.radT = 0.22 - rad * 0.16; this.audio.play('geiger_tick', { vol: 0.5 + rad * 0.4, jitter: 0.03 }); } } }
+    { let rad = 0; if (!p.dead && !p.caged && !p.grabbed && !p.safe && !this.tut) for (const t of this.tripods) { if (t.state === 'dead' || t.state === 'stunned') continue; const R = RAD_R * (t.k || 1) * (t.radK || 1), d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d < R) rad = Math.max(rad, 1 - d / R); }
+      this.rad = rad; if (rad > 0) { p.takeDamage((RAD_MIN + (RAD_MAX - RAD_MIN) * rad) * dt * (p.radMul ?? 1), { type: 'rad' }); this.hud.warn('RADIATION', 0.4, true); this.radT = (this.radT || 0) - dt; if (this.radT <= 0) { this.radT = 0.22 - rad * 0.16; this.audio.play('geiger_tick', { vol: 0.5 + rad * 0.4, jitter: 0.03 }); } } }
     // detection ticker
     if (p.detect > 0.12 && p.detect < 1) { this.tickT = (this.tickT || 0) - dt; if (this.tickT <= 0) { this.tickT = 0.5 - p.detect * 0.42; this.audio.play('geiger_tick', { vol: 0.35 + p.detect * 0.4, jitter: 0.02 }); } }
   }

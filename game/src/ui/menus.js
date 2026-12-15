@@ -105,7 +105,6 @@ export class Menus {
   _kit(body) {
     const S = this.S, eq = S.equip; const slots = eq.pack ? ITEMS[eq.pack].slots : 6;
     const slot = (k, label) => `<button class="slot ${eq[k] ? 'full' : ''}" data-s="${k}"><small>${label}</small>${eq[k] ? esc(ITEMS[eq[k]].n) : 'empty'}</button>`;
-    const planN = (id) => { const p = S.plan.find((x) => x.id === id); return p ? p.n : 0; };
     const ids = Object.keys(S.stash).sort((a, b) => (ITEMS[a].cat + ITEMS[a].n).localeCompare(ITEMS[b].cat + ITEMS[b].n));
     body.innerHTML = `<div class="col"><h3><span>STASH</span><span>${ids.length} KINDS</span></h3><div class="list" id="st">${ids.length ? ids.map((id) => itemRow({ id, n: S.stash[id] }, ['weapon', 'armor', 'pack'].includes(ITEMS[id].cat) ? 'EQUIP' : ['quest', 'mat', 'val', 'alien'].includes(ITEMS[id].cat) ? '' : 'PACK')).join('') : '<div class="empty">The shelves are bare.</div>'}</div></div>
       <div class="col"><h3><span>GOING UP WITH YOU</span><span>${S.plan.length}/${slots} SLOTS</span></h3><div class="slots">${slot('w1', 'PRIMARY')}${slot('w2', 'SECONDARY')}${slot('armor', 'ARMOUR')}${slot('pack', 'PACK')}</div>
