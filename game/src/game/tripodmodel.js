@@ -38,7 +38,7 @@ function bake(parts) { // {matName: [geometries]} -> Group of merged meshes
 }
 const mirror = (fn) => { fn(1); fn(-1); };
 
-function hips(P, R, y) { const out = []; for (const a of [0, 2.094, -2.094]) { const x = Math.sin(a) * R, z = Math.cos(a) * R; out.push(new THREE.Vector3(x, y, z)); P.alien_joint.push(xf(sphere(1.15, 14, 10), x, y, z)); P.alien_hull.push(xf(sphere(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), x, y + 0.25, z, 0, a, 0, 1.55, 1.15, 1.55)); P.emit.push(xf(new THREE.TorusGeometry(1.2, 0.06, 5, 20), x, y - 0.05, z, Math.PI / 2, 0, 0)); } return out; }
+function hips(P, R, y) { const out = []; for (const a of [Math.PI, 1.047, -1.047]) { /* one leg behind, two in front, either side of the weapon */ const x = Math.sin(a) * R, z = Math.cos(a) * R; out.push(new THREE.Vector3(x, y, z)); P.alien_joint.push(xf(sphere(1.15, 14, 10), x, y, z)); P.alien_hull.push(xf(sphere(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), x, y + 0.25, z, 0, a, 0, 1.55, 1.15, 1.55)); P.emit.push(xf(new THREE.TorusGeometry(1.2, 0.06, 5, 20), x, y - 0.05, z, Math.PI / 2, 0, 0)); } return out; }
 
 function eyeGroup(emitMat, big, side) {
   const e = new THREE.Group(); const dark = [], em = [];

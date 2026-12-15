@@ -4,6 +4,10 @@
 
 Third-person extraction survival game against alien tripod machines, built with three.js for mobile Safari (iPhone landscape) and desktop.
 
+Tripods walk on two legs in front and one behind. The ground under a walking machine, and for about eleven metres
+around its centre, is irradiated: 3 health a second at the edge, 12 dead centre. A stunned machine gives off none,
+and nothing reaches you inside your own walls (`test/rad.js`).
+
 - `cd game && npm install && npm run build` — bundle to `public/game.js`
 - `node pack.mjs` — produce the deployable `dist/` folder (assets packed)
 - `npm run dev` / any static server on `public/` for local play

@@ -32,7 +32,7 @@ export class Player {
     { const pad = this.raid.app.pad; if (pad) pad.rumble(Math.min(1, 0.35 + d / 60), 180); }
     if (info.type === 'bullet') { d *= 1 - this.armor; if (Math.random() < 0.3) this.bleed = Math.min(3, this.bleed + 1); }
     this.hp -= d; this.stats.dmgTaken += d; this.hurtT = Math.min(1, this.hurtT + d / 28);
-    if (info.type !== 'heat' && info.type !== 'beam' && info.type !== 'bleed') { this.raid.audio.play('hurt_thud', { vol: 0.9 }); this.h.flinch(); this.raid.gfx.addShake(0.35); }
+    if (info.type !== 'heat' && info.type !== 'beam' && info.type !== 'bleed' && info.type !== 'rad') { this.raid.audio.play('hurt_thud', { vol: 0.9 }); this.h.flinch(); this.raid.gfx.addShake(0.35); }
     if (this.action && (info.type === 'bullet' || info.type === 'stomp' || info.type === 'blast') && d >= 8) this.cancelAction();
     if (this.hp <= 0) {
       const co = this.raid.coop;

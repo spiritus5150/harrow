@@ -18,6 +18,7 @@ import { Mats } from '../core/assets.js';
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3(), _hit = {};
 const SFX_PRELOAD = ['step_concrete', 'step_dirt', 'step_wood', 'pistol_shot', 'smg_shot', 'carbine_shot', 'shotgun_shot', 'rifle_shot', 'amr_shot', 'dry_fire', 'reload_mag_out', 'reload_mag_in', 'reload_bolt', 'shotgun_pump', 'shell_casing', 'impact_concrete', 'impact_metal', 'impact_flesh', 'impact_alien', 'bullet_whiz', 'hurt_thud', 'tripod_step', 'tripod_hymn', 'tripod_alert', 'tripod_charge', 'tripod_beam_loop', 'tripod_beam_end', 'tripod_servo_loop', 'tripod_stun', 'tripod_death', 'drone_loop', 'drone_alert', 'drone_die', 'loot_open_crate', 'loot_open_metal', 'loot_zipper', 'item_pickup', 'item_rare', 'item_equip', 'bandage', 'medkit', 'detected_sting', 'objective_update', 'geiger_tick', 'heartbeat_loop', 'explosion', 'emp_blast', 'flare_ignite', 'hatch_open', 'radio_blip', 'ui_click', 'ui_type', 'thunder', 'distant_gunfire', 'metal_stress', 'fire_loop'];
 
+const RAD_R = 11, RAD_MIN = 3, RAD_MAX = 12; // radiation under a Tripod: metres from its centre, health a second at the edge and dead centre
 export class Raid {
   constructor(app, mission, loadout, opts = {}) {
     this.opts = opts; this.coop = null; this.seed = opts.seed !== undefined ? opts.seed : Math.floor(Math.random() * 1e6); this.rng = mulberry32(this.seed + 77);
@@ -165,7 +166,7 @@ export class Raid {
   onRivalDeath(r, info) { this.kills[r.faction] = (this.kills[r.faction] || 0) + 1; if (this.ow && info && info.from && info.from.isPlayer) this.ow.credit('scav', info.from); if (info && info.from === this.player) { this.player.stats.kills++; this.hud.hitmarker(true); } if (info && info.from && info.from.isPlayer && r.faction === 'magpie' && r.squad.wronged) { this.repEv.kills++; if (r.leader) { this.repEv.dace = true; this.toast('Dace goes down. The Magpies will not forget it.'); } } this._checkSteps(); }
   onPlayerDeath(info) {
     if (this.over) return; if (this.ow && this.ow.onDeath(info)) return; this.over = true; if (this.coop) this.coop.leave('dead'); this.x.leave(); this.input.setEnabled(false); this.hud.closePanels(); this.audio.stopAllLoops(); this.audio.setMusic(null, 1); this.audio.sting('sting_death');
-    const cause = info.type === 'taken' ? 'Taken alive by a Gleaner' : info.type === 'fall' ? 'Fell from its grip' : info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'bleed' ? 'Bled out' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
+    const cause = info.type === 'taken' ? 'Taken alive by a Gleaner' : info.type === 'fall' ? 'Fell from its grip' : info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'rad' ? 'Cooked by a machine\'s radiation' : info.type === 'bleed' ? 'Bled out' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
     const taken = info.type === 'taken' && !this.mission.pen && !this.tutorial; // a closed basket is not the end: you wake in the Pens
     setTimeout(() => this.app.endRaid({ ok: false, cause, raid: this, taken }), 3200);
   }
@@ -378,6 +379,9 @@ export class Raid {
     const p = this.player; this.audio.loop('amb', this.def.amb, p.indoor ? 0.25 : 0.55); if (this.gfx.env.rain > 0) this.audio.loop('rain', 'amb_rain_loop', (p.indoor ? 0.25 : 0.6) * this.gfx.env.rain); if (p.indoor) this.audio.loop('room', 'amb_interior_loop', 0.5); else this.audio.stopLoop('room', 1);
     const nf = (this.fx.near || []).find((e) => e.fire); if (nf) this.audio.loop('fire', 'fire_loop', 0.8, nf.f, 26); else this.audio.stopLoop('fire', 0.6);
     this.ambT -= dt; if (this.ambT <= 0) { this.ambT = 14 + Math.random() * 26; const a = Math.random() * 6.28; _a.set(p.pos.x + Math.cos(a) * 80, 2, p.pos.z + Math.sin(a) * 80); this.audio.play(Math.random() < 0.55 ? 'distant_gunfire' : 'metal_stress', { pos: _a, max: 260, vol: 0.7 }); }
+    // radiation: the ground under a walking machine, and close around it, cooks whoever stands there (a stunned machine is dark)
+    { let rad = 0; if (!p.dead && !p.held && !p.grabbed) for (const t of this.tripods) { if (t.state === 'dead' || t.state === 'stunned') continue; const R = RAD_R * (t.k || 1), d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d < R) rad = Math.max(rad, 1 - d / R); }
+      this.rad = rad; if (rad > 0) { p.takeDamage((RAD_MIN + (RAD_MAX - RAD_MIN) * rad) * dt, { type: 'rad' }); if (!p.safe) this.hud.warn('RADIATION', 0.4); this.radT = (this.radT || 0) - dt; if (this.radT <= 0) { this.radT = 0.22 - rad * 0.16; this.audio.play('geiger_tick', { vol: 0.5 + rad * 0.4, jitter: 0.03 }); } } }
     // detection ticker
     if (p.detect > 0.12 && p.detect < 1) { this.tickT = (this.tickT || 0) - dt; if (this.tickT <= 0) { this.tickT = 0.5 - p.detect * 0.42; this.audio.play('geiger_tick', { vol: 0.35 + p.detect * 0.4, jitter: 0.02 }); } }
   }
