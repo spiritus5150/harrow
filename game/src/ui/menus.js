@@ -3,6 +3,8 @@ import { MISSIONS, CHAPTERS, LEVELS, PAGES, SPEAKERS, TITLE, TAGLINE } from '../
 import { stashAdd, stashTake, canAfford, pay } from '../game/inv.js';
 import { itemRow } from './hud.js';
 import { RESIDENTS, residents, nextResident, perks, SIDE, rep, repWord, dailyMission, dailyDone } from '../game/people.js';
+import { LocalApi, Progress, UNLOCKS, FEATS, MAX_RANK } from '../game/roam.js';
+import { OPEN_MAPS, ptDay } from '../game/opendata.js';
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const costStr = (cost, stash) => Object.keys(cost).map((k) => `<span class="${(stash[k] || 0) < cost[k] ? 'no' : ''}">${cost[k]} ${esc(ITEMS[k].n)}</span>`).join(' · ');
@@ -20,9 +22,29 @@ export class Menus {
       ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="ow">FREE ROAM</button><button class="x" data-a="set">SETTINGS</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
     this.click(el, '[data-a]', (b) => { const a = b.dataset.a; this.app.goFullscreen();
       if (a === 'cont') this.app.toHub(); else if (a === 'new') { if (S.started) this.confirm('Start over? The Burrow, your stash and all progress will be lost.', () => { this.app.save.reset(); this.app.newGame(); }, () => this.title()); else this.app.newGame(); }
-      else if (a === 'ow') this.app.deployRoam(); else if (a === 'set') this.settings(() => this.title()); else this.credits(); });
+      else if (a === 'ow') this.roam(); else if (a === 'set') this.settings(() => this.title()); else this.credits(); });
   }
   confirm(text, yes, no) { const el = this.mount('panel glass', `<div class="dlg"><p class="line">${esc(text)}</p><div class="foot"><button class="x" data-a="n">CANCEL</button><button class="x pri" data-a="y">CONFIRM</button></div></div>`); this.click(el, '[data-a]', (b) => (b.dataset.a === 'y' ? yes() : no())); }
+  // ------------------------------------------------------------ free roam: rank, maps, unlocks, feats
+  roam(sel) {
+    const app = this.app, S = this.S; new LocalApi(app.save, () => 'me'); const P = new Progress(app.save), B = P.bar(), d = P.d, streak = P.streakNow();
+    if (!OPEN_MAPS[sel] || !P.mapOpen(sel)) sel = OPEN_MAPS[S.roamMap] && P.mapOpen(S.roamMap) ? S.roamMap : 'suburb';
+    const maps = Object.keys(OPEN_MAPS).map((k) => { const M = OPEN_MAPS[k], open = P.mapOpen(k); return `<button class="lob-map${k === sel ? ' on' : ''}${open ? '' : ' lock'}" data-map="${k}"><b>${esc(M.n)}</b><span>${esc(M.sub)}</span><span>${open ? (M.xp > 1 ? '+' + Math.round((M.xp - 1) * 100) + '% XP · ' : '') + (d.maps[k] ? 'you have banked here' : 'nothing banked here yet') : 'Opens at rank ' + M.rank}</span></button>`; }).join('');
+    const unl = UNLOCKS.map((u) => `<div class="rm-row${B.rank >= u[0] ? ' done' : ''}"><span class="k">${u[0]}</span><span class="n">${esc(u[1])}</span></div>`).join('');
+    const feats = FEATS.map((f) => { const have = Math.min(f.need, Math.floor(d.stats[f.stat] || 0)), done = !!d.feats[f.id]; return `<div class="rm-row${done ? ' done' : ''}"><span class="k">${done ? '✓' : ''}</span><span class="n"><b>${esc(f.n)}</b> — ${esc(f.d)}${done ? '' : f.need > 1 ? ' (' + have + '/' + f.need + ')' : ''}</span><span class="v">+${f.xp} XP</span></div>`; }).join('');
+    const el = this.mount('panel glass lobby rm', `<div class="p-head"><h2>FREE ROAM</h2><span class="sub"></span><button class="x pri" data-a="go">DEPLOY · ${esc(OPEN_MAPS[sel].n)}</button><button class="x" data-a="back">BACK</button></div>
+      <div class="cols" style="margin-top:12px"><div class="col">
+        <div class="brief"><h4>Rank ${B.rank} · ${esc(B.title)}</h4><div class="rm-bar"><i style="width:${B.max ? 100 : Math.round(B.into / B.span * 100)}%"></i></div>
+          <div class="meta">${B.max ? 'Top rank · ' + B.xp + ' XP' : B.into + ' / ' + B.span + ' XP to rank ' + (B.rank + 1)}${B.next ? ' · rank ' + B.next[0] + ' brings: ' + esc(B.next[1]) : ''}</div>
+          <div class="meta">${streak > 1 ? streak + ' days running: +' + Math.round((P.streakMul(streak) - 1) * 100) + '% XP today. ' : ''}${d.lastDay === ptDay() ? 'Today\'s haul is banked.' : 'Bank a haul today to ' + (streak ? 'keep your streak.' : 'start a streak (up to +25% XP).')}</div></div>
+        <div class="brief"><h4>Where</h4><div class="lob-maps">${maps}</div><div class="meta">No clock, no sweep. Up to four: open a co-op room from the title screen first and your crew gets a JOIN button. Stash, upgrades and rank are your own.</div></div>
+        <div class="brief"><h4>Callsign</h4><div class="room-row"><input class="room-in" id="rm-name" type="text" maxlength="16" placeholder="Runner" autocomplete="off" spellcheck="false"></div></div>
+      </div><div class="col"><h3><span>RANKS</span><span>${B.rank}/${MAX_RANK}</span></h3><div class="list rm-list">${unl}</div>
+        <h3 style="margin-top:12px"><span>FEATS</span><span>${FEATS.filter((f) => d.feats[f.id]).length}/${FEATS.length}</span></h3><div class="list rm-list">${feats}</div></div></div>`);
+    const inp = el.querySelector('#rm-name'); inp.value = S.open.name || ''; inp.onkeydown = (e) => e.stopPropagation(); inp.onkeyup = (e) => e.stopPropagation(); inp.oninput = () => { S.open.name = inp.value.replace(/[^\w '-]/g, '').slice(0, 16); app.save.save(); };
+    this.click(el, '[data-map]', (b) => { const k = b.dataset.map; if (!P.mapOpen(k)) { app.audio.play('ui_error'); return; } S.roamMap = k; app.save.save(); this.roam(k); });
+    this.click(el, '[data-a="back"]', () => this.title(), 'ui_back'); this.click(el, '[data-a="go"]', () => app.deployRoam({ map: sel }), 'ui_confirm');
+  }
   credits() { const el = this.mount('panel glass', `<div class="p-head"><h2>CREDITS</h2><span class="sub"></span><button class="x">BACK</button></div><div class="list" style="margin-top:12px"><div class="brief" id="cr">Loading…</div></div>`); this.click(el, '.x', () => this.title(), 'ui_back'); fetch('credits.txt').then((r) => r.text()).then((t) => { const c = el.querySelector('#cr'); if (c) c.textContent = t; }).catch(() => {}); }
 
   // story cards: array of strings, tap to advance

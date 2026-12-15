@@ -11,6 +11,8 @@ export const ENVS = {
   night: { hdr: 'satara_night_no_lamps', top: 0x05080d, hor: 0x1c2a36, fog: 0x18232d, dens: 0.0125, sun: [0.35, 0.62, 0.3], sunCol: 0x9db8d8, sunI: 2.1, hemi: 0.95, envI: 2.2, exp: 1.5, cloud: 0.55, stars: 1, tint: [0.92, 0.99, 1.08], sat: 0.8, ash: 0.7, rain: 0 },
   dawn: { hdr: 'kloofendal_overcast_puresky', top: 0x39454d, hor: 0xb7b9b0, fog: 0x9aa09c, dens: 0.0145, sun: [0.6, 0.2, 0.35], sunCol: 0xe8e2d0, sunI: 1.7, hemi: 0.75, envI: 0.5, exp: 0.95, cloud: 0.95, stars: 0, tint: [0.97, 1.02, 1.03], sat: 0.78, ash: 0.5, rain: 0.35 },
   storm: { hdr: 'overcast_soil_puresky', top: 0x14181c, hor: 0x4f5a57, fog: 0x3b4543, dens: 0.0135, sun: [-0.3, 0.5, 0.5], sunCol: 0xb9d4d0, sunI: 1.3, hemi: 0.6, envI: 0.42, exp: 1.05, cloud: 1, stars: 0, tint: [0.95, 1.03, 1.02], sat: 0.74, ash: 0.8, rain: 1 },
+  forest: { hdr: 'kloofendal_overcast_puresky', top: 0x2f3b3a, hor: 0x8f9c8c, fog: 0x74826f, dens: 0.0165, sun: [0.5, 0.42, -0.3], sunCol: 0xdfe6c8, sunI: 1.5, hemi: 0.8, envI: 0.5, exp: 0.98, cloud: 0.9, stars: 0, tint: [0.97, 1.03, 0.96], sat: 0.84, ash: 0.25, rain: 0.2 },
+  alpine: { hdr: 'kloofendal_overcast_puresky', top: 0x5b6873, hor: 0xcdd6dc, fog: 0xb7c2ca, dens: 0.0125, sun: [-0.4, 0.5, 0.45], sunCol: 0xf2f6ff, sunI: 1.9, hemi: 0.95, envI: 0.6, exp: 0.92, cloud: 0.85, stars: 0, tint: [0.95, 1.0, 1.07], sat: 0.7, ash: 1.3, rain: 0 },
   shelter: { hdr: 'satara_night_no_lamps', top: 0x050505, hor: 0x120d08, fog: 0x0a0806, dens: 0.03, sun: [0.2, 0.9, 0.2], sunCol: 0xffc890, sunI: 0.6, hemi: 0.3, envI: 0.8, exp: 1.1, cloud: 0, stars: 0, tint: [1.06, 1, 0.9], sat: 0.9, ash: 0, rain: 0 },
 };
 

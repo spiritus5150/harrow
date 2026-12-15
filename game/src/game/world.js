@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Assets, Mats, setWetness } from '../core/assets.js';
 import { LOOT, LOOT_MODELS, ITEMS } from './data.js';
+import { registerProc } from './procmodels.js';
 
 export function mulberry32(a) {
   return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -24,6 +25,7 @@ export function rollLoot(rng, kind, mul = 1) {
 
 export class World {
   constructor(gfx, def, seedAdd = 0) {
+    this.wild = def.biome === 'forest' || def.biome === 'mountain'; if (this.wild) registerProc();
     this.gfx = gfx; this.def = def; this.S = def.size; this.half = def.size / 2;
     this.rng = mulberry32(def.seed); this.rr = mulberry32((def.seed * 7919 + seedAdd * 104729 + 1) | 0);
     this.group = new THREE.Group(); gfx.scene.add(this.group);
@@ -233,7 +235,7 @@ export class World {
       const yawAlong = road.v ? 0 : Math.PI / 2;
       const clear = (x, z, r) => !this.nearNode(x, z, W * 0.75) && this.rectFree(x, z, r, r, 0.4) && Math.hypot(x - this.playerSpawn.x, z - this.playerSpawn.z) > 7;
       // lamps + poles
-      along(road, (t, d) => {
+      if (!this.wild) along(road, (t, d) => {
         const side = Math.round(d / 30) % 2 ? 1 : -1; const [x, z] = P(t, side * (W / 2 + 1.1));
         if (!this.nearNode(x, z, W * 0.7) && this.rectFree(x, z, 0.4, 0.4, 0.2)) {
           const bent = rng() < 0.3; this.place(bent ? 'street_lamp_bent' : 'street_lamp', x, z, yawAlong + (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (road.v ? 0 : 0), {});
@@ -261,11 +263,11 @@ export class World {
         } else if (r < 0.84) { const [x, z] = P(t, (rng() - 0.5) * (W - 2)); if (clear(x, z, 2.5)) { this.place(['rubble_a', 'rubble_b', 'rubble_c', 'rubble_wall'][Math.floor(rng() * 4)], x, z, rng() * 6.28, { scale: 0.8 + rng() * 0.5 }); this.claim(x, z, 2, 2, 'rub'); } }
         else if (r < 0.9) { const [x, z] = P(t, (rng() - 0.5) * (W - 5)); if (clear(x, z, 2)) { this.place('footprint', x, z, yawAlong + (rng() - 0.5), { noCol: true }); const [x2, z2] = P(t + 9, (rng() - 0.5) * (W - 5)); this.place('footprint', x2, z2, yawAlong + (rng() - 0.5), { noCol: true }); } }
         else if (r < 0.95) { const [x, z] = P(t, 0); if (clear(x, z, 3)) { for (let k = -1; k <= 1; k++) { const [bx, bz] = P(t, k * 3.1); this.place(rng() < 0.6 ? 'jersey_barrier' : 'sandbag_wall', bx, bz, yawAlong + Math.PI / 2 + (rng() - 0.5) * 0.2); } this.claim(x, z, 4.5, 4.5, 'barrier'); if (rng() < 0.4) { const [ax, az] = P(t + 6, 1.5); if (clear(ax, az, 4)) { this.place('apc_wreck', ax, az, yawAlong + rng(), {}); this.claim(ax, az, 4, 4, 'apc'); this.pendingLoot.push({ kind: 'weapon', x: ax + 3, z: az + 2.6, y: 0, yaw: rng() * 6 }); } } } }
-        return 9 + rng() * 13;
+        return (9 + rng() * 13) * (this.wild ? 3.2 : 1);
       });
     }
     // street furniture near shops / stops
-    for (const n of this.nodes) { if (rng() < 0.3) { const x = n.x + W / 2 + 2.4, z = n.z - W / 2 - 9; if (this.rectFree(x, z, 1.5, 2.5, 0.3)) { this.place(rng() < 0.5 ? 'bus_stop' : 'phone_booth', x, z, -Math.PI / 2); this.claim(x, z, 1.5, 2.5, 'stop'); } }
+    for (const n of this.nodes) { if (!this.wild && rng() < 0.3) { const x = n.x + W / 2 + 2.4, z = n.z - W / 2 - 9; if (this.rectFree(x, z, 1.5, 2.5, 0.3)) { this.place(rng() < 0.5 ? 'bus_stop' : 'phone_booth', x, z, -Math.PI / 2); this.claim(x, z, 1.5, 2.5, 'stop'); } }
       if (rng() < 0.45) { const x = n.x - W / 2 - 1.2, z = n.z + W / 2 + 1.2; if (this.rectFree(x, z, 0.4, 0.4, 0.2)) { this.place('traffic_light', x, z, rng() < 0.5 ? 0 : Math.PI / 2); this.claim(x, z, 0.4, 0.4, 'tl'); } } }
   }
   nearNode(x, z, r) { for (const n of this.nodes) if (Math.abs(n.x - x) < r && Math.abs(n.z - z) < r) return true; return false; }
@@ -290,14 +292,25 @@ export class World {
           this.pendingLoot.push({ kind: 'weapon', x: x - 4.2, z: z + 0.2, y: 0, yaw: Math.PI / 2, camp: f });
           break; }
       }
-      if (sub) { scatter(blk, pick(['dead_tree_a', 'dead_tree_b', 'dead_tree_a', 'tree_stump', 'bush_dead', 'bush_dead']), Math.round(k * 5), 1.3, { scale: () => 0.8 + rng() * 0.5 }); scatter(blk, pick(['trash_bins', 'bench', 'shopping_cart', 'tire_stack', 'pallet', 'barricade']), Math.round(k * 1.6), 1.2); scatter(blk, 'fence_wood', Math.round(k * 2.5), 2.1, { grid: true }); }
+      if (def.biome === 'forest') {
+        scatter(blk, pick(['pine_a', 'pine_a', 'pine_b', 'pine_b', 'pine_c', 'dead_tree_a']), Math.round(k * 8.5), 1.5, { scale: () => 0.8 + rng() * 0.6 });
+        scatter(blk, pick(['boulder_a', 'boulder_a', 'boulder_b', 'boulder_c']), Math.round(k * 1.1), 2.2, { scale: () => 0.7 + rng() * 0.7 });
+        scatter(blk, pick(['fallen_log', 'tree_stump', 'tree_stump', 'log_pile', 'bush_dead']), Math.round(k * 2.2), 2.4);
+        for (let n = Math.round(k * 7), t = 0; t < n; t++) { const x = blk.x0 + rng() * (blk.x1 - blk.x0), z = blk.z0 + rng() * (blk.z1 - blk.z0); if (this.rectFree(x, z, 0.8, 0.8, 0.2)) this.place('shrub', x, z, rng() * 6.28, { scale: 0.7 + rng() * 0.9, noCol: true }); }
+        scatter(blk, pick(['pallet_stack', 'oil_drum', 'tire_stack', 'cable_spool']), Math.round(k * 0.35), 1.4);
+      } else if (def.biome === 'mountain') {
+        scatter(blk, pick(['boulder_snow_a', 'boulder_snow_b', 'boulder_snow_b', 'boulder_snow_c']), Math.round(k * 3.2), 2.4, { scale: () => 0.7 + rng() * 0.9 });
+        scatter(blk, pick(['rock_spire_snow', 'rock_spire_snow', 'rock_spire']), Math.round(k * 0.55), 3.4, { scale: () => 0.8 + rng() * 0.7 });
+        scatter(blk, pick(['pine_snow_a', 'pine_snow_b', 'pine_snow_a', 'dead_tree_b']), Math.round(k * 2.6), 1.5, { scale: () => 0.75 + rng() * 0.5 });
+        scatter(blk, pick(['oil_drums_group', 'pipe_stack', 'generator', 'pallet_stack', 'hesco', 'tree_stump', 'fallen_log']), Math.round(k * 0.9), 1.8);
+      } else if (sub) { scatter(blk, pick(['dead_tree_a', 'dead_tree_b', 'dead_tree_a', 'tree_stump', 'bush_dead', 'bush_dead']), Math.round(k * 5), 1.3, { scale: () => 0.8 + rng() * 0.5 }); scatter(blk, pick(['trash_bins', 'bench', 'shopping_cart', 'tire_stack', 'pallet', 'barricade']), Math.round(k * 1.6), 1.2); scatter(blk, 'fence_wood', Math.round(k * 2.5), 2.1, { grid: true }); }
       else if (ind || harb) {
         if (def.containers || rng() < 0.4) scatter(blk, pick(['shipping_container', 'shipping_container', 'shipping_container_open']), Math.round(k * (def.containers ? 4.5 : 2)), 3.4, { grid: true, tint: () => CONTAINER_TINTS[Math.floor(rng() * CONTAINER_TINTS.length)], after: (x, z) => { if (rng() < 0.35) this.place('shipping_container', x, z, (Math.floor(rng() * 2)) * Math.PI / 2, { y: 2.6, noCol: true, tint: CONTAINER_TINTS[Math.floor(rng() * CONTAINER_TINTS.length)] }); } });
         scatter(blk, pick(['oil_drums_group', 'pallet_stack', 'cable_spool', 'pipe_stack', 'gas_cylinders', 'generator', 'dumpster', 'tire_stack', 'oil_drum', 'scaffold', 'hesco', 'concrete_wall', 'tank_trap']), Math.round(k * 4.5), 1.6, { grid: true });
         scatter(blk, 'fence_chainlink', Math.round(k * 2), 2.1, { grid: true });
         scatter(blk, pick(['truck', 'van', 'car_pickup', 'military_truck']), Math.round(k * 0.5), 4.6, { tint: () => CAR_TINTS[Math.floor(rng() * CAR_TINTS.length)] });
       } else { scatter(blk, pick(['dumpster', 'trash_bins', 'barricade', 'jersey_barrier', 'sandbag_wall', 'sandbag_corner', 'concrete_wall', 'bench', 'billboard', 'scaffold', 'portable_toilet', 'hesco']), Math.round(k * 4), 1.7, { grid: true }); scatter(blk, pick(['car_sedan', 'car_wreck', 'car_suv', 'van']), Math.round(k * 1.2), 2.8, { tint: () => CAR_TINTS[Math.floor(rng() * CAR_TINTS.length)] }); scatter(blk, pick(['dead_tree_a', 'dead_tree_b']), Math.round(k * 0.8), 1.3); }
-      scatter(blk, pick(['rubble_a', 'rubble_b', 'rubble_c', 'rubble_wall']), Math.round(k * 2.2), 2.2, { scale: () => 0.7 + rng() * 0.7 });
+      if (!this.wild) scatter(blk, pick(['rubble_a', 'rubble_b', 'rubble_c', 'rubble_wall']), Math.round(k * 2.2), 2.2, { scale: () => 0.7 + rng() * 0.7 });
       if (def.bloom > 0 && rng() < def.bloom) { const n = 2 + Math.floor(rng() * 5 * def.bloom); const cx = blk.x0 + rng() * (blk.x1 - blk.x0), cz = blk.z0 + rng() * (blk.z1 - blk.z0); for (let q = 0; q < n; q++) { const x = cx + (rng() - 0.5) * 14, z = cz + (rng() - 0.5) * 14; if (this.rectFree(x, z, 1, 1, 0.2) && Math.abs(x) < this.half - 4 && Math.abs(z) < this.half - 4 && z > this.waterZ + 3) { this.claim(x, z, 1, 1, 'bloom'); this.addBloom(x, z, 0.8 + rng() * 1.4, q === 0 || rng() < 0.25); } } }
       // open standing spots for AI
       for (let t = 0; t < 3; t++) { const x = blk.x0 + 2 + rng() * (blk.x1 - blk.x0 - 4), z = blk.z0 + 2 + rng() * (blk.z1 - blk.z0 - 4); if (this.rectFree(x, z, 1, 1, 0.6)) this.openSpots.push({ x, z }); }
@@ -393,7 +406,7 @@ export class World {
   bermH(x, z) {
     const H = this.half, d = Math.max(Math.abs(x), Math.abs(z)) - H; if (d < 2.6) return 0;
     const n = Math.sin(x * 0.061 + 1.3) * Math.cos(z * 0.047 - 0.7) * 0.5 + Math.sin((x + z) * 0.13) * 0.3 + Math.sin(x * 0.31 - z * 0.27) * 0.2;
-    let h = THREE.MathUtils.smoothstep(d, 2.6, 17) * ((this.def.biome === 'urban' ? 7.5 : 5.5) + n * 2.6) + THREE.MathUtils.smoothstep(d, 30, 85) * 5;
+    let h = THREE.MathUtils.smoothstep(d, 2.6, 17) * ((this.def.biome === 'urban' ? 7.5 : this.def.biome === 'mountain' ? 15 : 5.5) + n * (this.def.biome === 'mountain' ? 7 : 2.6)) + THREE.MathUtils.smoothstep(d, 30, 85) * (this.def.biome === 'mountain' ? 46 + n * 22 : this.def.biome === 'forest' ? 11 : 5);
     if (this.def.water) h *= THREE.MathUtils.smoothstep(z, this.waterZ - 52, this.waterZ - 14); // runs out into the sea as a breakwater
     return Math.max(0, h);
   }
@@ -401,7 +414,7 @@ export class World {
   // and a backdrop that suits the district. Own random stream, so street and loot layouts are unchanged.
   buildPerimeter() {
     const def = this.def, H = this.half, b = def.biome, rng = mulberry32((def.seed * 31 + 977) | 0), W = this.roadW;
-    const sub = b === 'suburb', urban = b === 'urban', harb = b === 'harbour';
+    const sub = b === 'suburb' || b === 'forest', urban = b === 'urban', harb = b === 'harbour', forest = b === 'forest', mount = b === 'mountain';
     const sides = [{ fx: 0, fz: 1, roads: this.xs }, { fx: 1, fz: 0, roads: this.zs }, { fx: -1, fz: 0, roads: this.zs }]; if (!def.water) sides.push({ fx: 0, fz: -1, roads: this.xs });
     const zMin = def.water ? this.waterZ - 16 : -H; // east and west sides stop at the quay
     for (const S of sides) {
@@ -433,7 +446,11 @@ export class World {
       }
       // --- backdrop on and behind the embankment (never reachable: no colliders)
       const put = (model, t, d, yaw, o = {}) => { const [x, z] = at(t, d); if (def.water && z < this.waterZ - 20) return; this.place(model, x, z, yaw, { y: Math.max(0, this.bermH(x, z) - (o.sink || 0.25)), noCol: true, scale: o.scale || 1 }); };
-      if (sub) {
+      if (forest) {
+        for (let t = lo - 60; t < hi + 60; t += 2.2 + rng() * 2.4) { const d = 5 + rng() * 80; put(['pine_a', 'pine_b', 'pine_b', 'pine_c'][Math.floor(rng() * 4)], t, d, rng() * 6.28, { scale: 0.9 + rng() * 0.9 }); if (rng() < 0.3) put(rng() < 0.5 ? 'boulder_b' : 'shrub', t + rng() * 3, 4 + rng() * 30, rng() * 6.28, { scale: 1 + rng() }); }
+      } else if (mount) {
+        for (let t = lo - 60; t < hi + 60; t += 7 + rng() * 9) { put(rng() < 0.4 ? 'crag' : 'rock_spire_snow', t, 8 + rng() * 60, rng() * 6.28, { scale: 1 + rng() * 1.6, sink: 1.5 }); if (rng() < 0.7) put(rng() < 0.5 ? 'pine_snow_a' : 'pine_snow_b', t + 3 + rng() * 4, 4 + rng() * 26, rng() * 6.28, { scale: 0.8 + rng() * 0.6 }); put('boulder_snow_b', t + rng() * 6, 3 + rng() * 14, rng() * 6.28, { scale: 1 + rng() * 1.4, sink: 0.6 }); }
+      } else if (sub) {
         for (let t = lo - 40; t < hi + 40; t += 3.4 + rng() * 3.2) { const d = 6 + rng() * rng() * 62; put(rng() < 0.5 ? 'dead_tree_a' : 'dead_tree_b', t, d, rng() * 6.28, { scale: 0.85 + rng() * 0.7 }); if (rng() < 0.45) put(rng() < 0.75 ? 'bush_dead' : 'tree_stump', t + rng() * 3, 4 + rng() * 22, rng() * 6.28, { scale: 1 + rng() * 0.8 }); }
         for (let t = lo + 20; t < hi - 10; t += 34 + rng() * 30) put('power_pole', t, 9, ya);
       } else if (urban) {
@@ -457,9 +474,11 @@ export class World {
       else { geos.walk.push(quad(r.x, r.z - r.hz - 1.4, r.hx, 1.4, 0.02), quad(r.x, r.z + r.hz + 1.4, r.hx, 1.4, 0.02)); for (let x = r.x - r.hx + 3; x < r.x + r.hx; x += 9) if (!this.nearNode(x, r.z, this.roadW * 0.8) && this.rng() < 0.8) geos.mark.push(quad(x, r.z, 1.5, 0.07, 0.045)); }
     }
     const add = (list, mat, off) => { if (!list.length) return; const g = mergeGeometries(list); const n = g.attributes.position.count; g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3)); const m = mat.clone(); m.onBeforeCompile = mat.onBeforeCompile; m.customProgramCacheKey = mat.customProgramCacheKey; m.userData = mat.userData; m.polygonOffset = true; m.polygonOffsetFactor = off; m.polygonOffsetUnits = off; const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; this.group.add(mesh); this.disposables.push(g, m); list.forEach((x) => x.dispose()); };
-    add(geos.road, Mats.asphalt, -2); add(geos.walk, Mats.concrete_dirty, -1);
+    const tinted = (src, hex) => { const m = src.clone(); m.onBeforeCompile = src.onBeforeCompile; m.customProgramCacheKey = src.customProgramCacheKey; m.userData = src.userData; m.color.setHex(hex); this.disposables.push(m); return m; };
+    const forest = def.biome === 'forest', mount = def.biome === 'mountain';
+    if (this.wild) { add(geos.road, tinted(Mats.dirt, forest ? 0x5e5244 : 0x6f7276), -2); geos.mark.length = 0; } else { add(geos.road, Mats.asphalt, -2); add(geos.walk, Mats.concrete_dirty, -1); }
     const markMat = new THREE.MeshStandardMaterial({ color: 0x9a988c, roughness: 0.8, vertexColors: true }); add(geos.mark, markMat, -4);
-    const base = Mats[def.biome === 'suburb' ? 'dirt' : 'ground_wet'];
+    const base = forest ? tinted(Mats.dirt, 0x5d6b48) : mount ? (() => { const m = tinted(Mats.dirt, 0xdfe5ea); m.map = null; m.roughness = 0.85; return m; })() : Mats[def.biome === 'suburb' ? 'dirt' : 'ground_wet'];
     const gg = new THREE.PlaneGeometry(1400, 1400, 1, 1); gg.rotateX(-Math.PI / 2); const p = gg.attributes.position, uv = gg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i));
     gg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3));
     const ground = new THREE.Mesh(gg, base); ground.receiveShadow = true; this.group.add(ground); this.disposables.push(gg);
@@ -468,7 +487,7 @@ export class World {
       const vert = (i, j) => { const k = i * 4096 + j; let v = id.get(k); if (v === undefined) { const x = -R + i * step, z = -R + j * step, h = this.bermH(x, z); v = pos.length / 3; pos.push(x, h, z); uvs.push(x, z); const c = 0.62 + 0.3 * Math.sin(x * 0.4 + z * 0.23) * Math.sin(z * 0.31) + Math.min(0.25, h * 0.02); cols.push(c, c, c); id.set(k, v); } return v; };
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = -R + (i + 0.5) * step, z = -R + (j + 0.5) * step; if (Math.max(Math.abs(x), Math.abs(z)) < H - step) continue; if (def.water && z < this.waterZ - 60) continue; const a = vert(i, j), b2 = vert(i + 1, j), c = vert(i + 1, j + 1), d = vert(i, j + 1); idx.push(a, d, b2, b2, d, c); }
       const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); bg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); bg.setIndex(idx); bg.computeVertexNormals();
-      const src = Mats[def.biome === 'urban' ? 'concrete_dirty' : 'dirt']; const bm = src.clone(); bm.onBeforeCompile = src.onBeforeCompile; bm.customProgramCacheKey = src.customProgramCacheKey; bm.userData = src.userData; bm.polygonOffset = true; bm.polygonOffsetFactor = -1; bm.polygonOffsetUnits = -1;
+      const src = Mats[def.biome === 'urban' ? 'concrete_dirty' : 'dirt']; const bm = src.clone(); bm.onBeforeCompile = src.onBeforeCompile; bm.customProgramCacheKey = src.customProgramCacheKey; bm.userData = src.userData; if (forest) bm.color.setHex(0x566344); if (mount) { bm.color.setHex(0xd3dae0); bm.map = null; } bm.polygonOffset = true; bm.polygonOffsetFactor = -1; bm.polygonOffsetUnits = -1;
       const berm = new THREE.Mesh(bg, bm); berm.receiveShadow = true; berm.castShadow = true; this.group.add(berm); this.disposables.push(bg, bm);
     }
     if (def.water) {

@@ -7,6 +7,8 @@ import { Tripod, Drone } from './tripod.js';
 import { Rival } from './rivals.js';
 import { mulberry32 } from './world.js';
 import { bagAdd, bagCount, bagRemove, bagValue } from './inv.js';
+import { XP, UNLOCKS, UP_RANK, COSMETIC, RANK_TITLES, FEATS, rankKit, roamContracts } from './roam.js';
+import { OPEN_MAPS } from './opendata.js';
 import { HQ_NAMES, SQUAD_TINTS, SQUAD_COL, HQ_UP, ROOM, FREE_KITS, MATCH_TIME, contractsFor } from './opendata.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -20,14 +22,16 @@ export class Open {
   constructor(raid, o) {
     this.raid = raid; this.api = o.api; this.net = o.net; this.match = o.match; this.slot = o.match.slot | 0; this.sid = String(o.hi.sid || ''); this.scav = !!o.scav; this.roam = !!o.roam; this.coopIn = o.coop || null; this.names = {}; this.myName = String(o.name || 'Runner').slice(0, 16); this.squad = o.squad || { members: [], stash: {}, up: {}, rooms: {} };
     this.endAt = performance.now() + (o.hi.left || 0) * 1000; this.pk = o.hi.pk && typeof o.hi.pk === 'object' ? o.hi.pk : {};
-    this.contracts = this.scav ? [] : contractsFor(this.match.seed, this.slot).map((c) => ({ ...c, have: 0, paid: false }));
+    this.prog = o.prog || null; this.perk = this.prog ? this.prog.perks : null; this.owed = 0; this.xpGot = 0; this.rank0 = this.prog ? this.prog.rank : 0; this.mapMul = (this.roam && OPEN_MAPS[this.match.map] && OPEN_MAPS[this.match.map].xp) || 1;
+    this.contracts = this.scav ? [] : (this.roam ? roamContracts(this.match.seed, this.slot, this.perk ? this.perk.contracts : 2) : contractsFor(this.match.seed, this.slot)).map((c) => ({ ...c, have: 0, paid: false }));
     this.respawnT = 0; this.kept = []; this.lastHit = null; this.combatAt = -99; this.pings = []; this.fired = {}; this.busy = false; this.banked = 0; this.deaths = 0; this.pkills = 0; this.warnT = 0; this.evT = 2; this.healT = 0; this.ended = false;
     // story perks stay in the story: this mode has its own progression (HQ upgrades)
     const pk = { ...raid.perk }; for (const k in pk) if (typeof pk[k] === 'number') pk[k] = /Mul$/.test(k) ? 1 : 0; pk.attnMul = 0.3; raid.perk = pk;
     const N = this.net;
     N.onSys = (k, m) => this.sys(k, m);
     N.on('pvp', (d, from) => this.onPvp(d, from)); N.on('owev', (d, from) => this.onEvent(d, from)); N.on('ctr', (d, from) => { if (this.isMate(from)) this.progress(String(d.k), Math.max(0, Math.min(2000, +d.n || 0)), true); });
-    N.on('kc', (d, from) => { if (raid.coop && from === raid.coop.hostPeer) this.progress(String(d.k), Math.max(1, Math.min(6, d.n | 0))); });
+    N.on('kc', (d, from) => { if (raid.coop && from === raid.coop.hostPeer) { const k = String(d.k), n = Math.max(1, Math.min(6, d.n | 0)); this.progress(k, n); if (k !== 'tripod') this.award(k, n); } });
+    N.on('xpk', (d, from) => { if (raid.coop && from === raid.coop.hostPeer) this.award('tripod', 1); });
     N.on('nm', (d, from) => { this.names[from] = String((d && d.n) || 'Runner').replace(/[^\w '-]/g, '').slice(0, 16) || 'Runner'; const rp = raid.coop && raid.coop.partners.get(from); if (rp) this.dress(rp); });
     N.on('ping', (d, from) => { if (this.isMate(from)) this.addPing(+d.x || 0, +d.z || 0, this.nameOf(from)); });
     N.on('hail', (d, from) => { const rp = raid.coop && raid.coop.partners.get(from); if (rp && !rp.dead && Math.hypot(rp.pos.x - raid.player.pos.x, rp.pos.z - raid.player.pos.z) < 45) { raid.hud.bark(rp, ['Don\'t shoot!', 'Friendly — passing through.', 'Truce? There is a machine about.'][(d.i | 0) % 3]); raid.audio.play('radio_blip', { pos: rp.pos, max: 50, vol: 0.5 }); } });
@@ -65,7 +69,7 @@ export class Open {
       const prop = KIT_PROP[(room.kit | 0) % KIT_PROP.length]; if (prop && !this.propsDone) R._addProp(prop, b.x, b.z + (i % 2 ? 1.5 : -1.5), i); });
     this.propsDone = true;
   }
-  afterPlayer() { const p = this.raid.player; p.scavRun = this.scav; p.safe = !this.scav; }
+  afterPlayer() { const p = this.raid.player; p.scavRun = this.scav; p.safe = !this.scav; this.owed = bagValue(p.bag) + p.weapons.reduce((a, w) => a + ((ITEMS[w.def.item] && ITEMS[w.def.item].v) || 0), 0); if (this.prog) { this.prog.stat('outings', 1); this.prog.save.save(); } }
   // Host (or alone): the map's population. Everything here comes off the match seed, so two devices that both
   // believed they were first build the same list and can hand over cleanly.
   spawn() {
@@ -73,13 +77,13 @@ export class Open {
     const nT = this.makePlan(rng), nS = 32 - nT;
     const camps = Object.keys(W.camps).filter((k) => /^scav/.test(k)).map((k) => W.camps[k]); let sid = 0;
     while (R.rivals.length < nS) { const n = Math.min(nS - R.rivals.length, 3 + (rng() < 0.5 ? 1 : 0)); const camp = camps[sid]; const s = camp && clear(camp, 60) ? camp : W.randomSpot(rng, (q) => clear(q)) || { x: 0, z: 0 }; const squad = { id: sid++, faction: 'scav', members: [] };
-      for (let k = 0; k < n; k++) { const p = W.nearestFree(s.x + (rng() - 0.5) * 7, s.z + (rng() - 0.5) * 7) || [s.x, s.z]; const wpn = ['pistol', 'pistol', 'smg', 'shotgun', 'carbine', 'hunting_rifle'][Math.floor(rng() * 6)]; const v = new Rival(R, 'scav', p[0], p[1], squad, R.rivals.length, WEAPONS[wpn] ? wpn : 'pistol'); v.t = rng() * 20; squad.members.push(v); R.rivals.push(v); }
+      for (let k = 0; k < n; k++) { const p = W.nearestFree(s.x + (rng() - 0.5) * 7, s.z + (rng() - 0.5) * 7) || [s.x, s.z]; const wpn = [['pistol', 'pistol', 'smg', 'shotgun', 'carbine', 'hunting_rifle'], ['pistol', 'smg', 'shotgun', 'carbine', 'carbine', 'hunting_rifle'], ['smg', 'shotgun', 'carbine', 'carbine', 'hunting_rifle', 'hunting_rifle']][R.def.danger | 0][Math.floor(rng() * 6)]; const v = new Rival(R, 'scav', p[0], p[1], squad, R.rivals.length, WEAPONS[wpn] ? wpn : 'pistol'); v.t = rng() * 20; squad.members.push(v); R.rivals.push(v); }
       R.squads.push(squad); }
     for (let i = 0; i < (R.def.drones || 0); i++) { const s = W.randomSpot(rng, (q) => clear(q, 70)) || { x: 0, z: 0 }; R.drones.push(new Drone(R, s.x, s.z, i)); }
   }
   // 2 to 4 machines walk in over the first two thirds of the raid; three events. Same on every device (it is all off the seed).
   makePlan(rng = mulberry32(this.match.seed * 31 + 5)) {
-    const nT = 2 + Math.floor(rng() * 3); this.plan = [];
+    const nT = Math.min(4, 2 + Math.floor(rng() * 3) + (this.raid.def.danger ? 1 : 0)); this.plan = [];
     for (let i = 0; i < nT; i++) this.plan.push({ id: 100 + i, at: i === 0 ? 25 + rng() * 40 : (i / nT) * MATCH_TIME * 0.62 + rng() * 120, type: i % 2 ? 'gleaner' : 'pyre', node: Math.floor(rng() * 1e6) });
     this.events = [{ k: 'drop', at: 300 + rng() * 60 }, { k: 'cache', at: 540 + rng() * 90 }, { k: 'drop', at: 840 + rng() * 90 }].concat(this.roam ? Array.from({ length: 24 }, (_, j) => ({ k: j % 3 === 1 ? 'cache' : 'drop', at: 1260 + j * 420 + rng() * 120 })) : []).map((e, i) => ({ ...e, i, s: Math.floor(rng() * 1e6) }));
     return nT;
@@ -118,7 +122,7 @@ export class Open {
     if (this.scav || R.timeLeft <= 0) { this.finish({ ok: false, cause }); return true; }
     this.respawnT = 8; R.input.setEnabled(false); R.hud.banner('YOU DIED', cause + ' · your pack is where you fell', true); this.cause = cause; return true;
   }
-  freeKit() { const k = FREE_KITS[Math.min(FREE_KITS.length - 1, this.up('quarters'))]; const bag = k.bag.map(([id, n]) => ({ id, n })); for (const s of this.kept) bagAdd(bag, s.id, s.n, this.raid.player.slots); this.kept = []; return { weapons: k.w.slice(), bag }; }
+  freeKit() { const k0 = FREE_KITS[Math.min(FREE_KITS.length - 1, this.up('quarters'))], k = this.perk ? rankKit(k0, this.perk) : k0; const bag = k.bag.map(([id, n]) => ({ id, n })); this.owed += bagValue(bag) + k.w.reduce((a, w) => a + ((ITEMS[WEAPONS[w].item] && ITEMS[WEAPONS[w].item].v) || 0), 0); for (const s of this.kept) bagAdd(bag, s.id, s.n, this.raid.player.slots); this.kept = []; return { weapons: k.w.slice(), bag }; }
 
   // ------------------------------------------------------------ walls
   // nobody but the squad it belongs to gets inside a compound: not other players, not Scavengers
@@ -160,9 +164,21 @@ export class Open {
   }
 
   // ------------------------------------------------------------ contracts
-  credit(kind, who, n = 1) { if (!who) return; if (who === this.raid.player) this.progress(kind, n); else if (who.remote) this.net.send('kc', { k: kind, n }, who.peer); }
+  credit(kind, who, n = 1) { if (!who) return; if (who === this.raid.player) { this.progress(kind, n); if (kind !== 'tripod') this.award(kind, n); } else if (who.remote) this.net.send('kc', { k: kind, n }, who.peer); if (kind === 'tripod') { this.award('tripod', 1); this.net.send('xpk', {}); } } // a Tripod is the whole crew's kill
+  // free roam: XP, feats and rank for what was just done
+  award(kind, n = 1) {
+    const P = this.prog, R = this.raid; if (!P || R.disposed) return; const was = P.rank, pk = P.perks, feats = [];
+    if (kind === 'bank') { feats.push(...P.dayBank(this.match.map), ...P.stat('bankV', Math.round(n))); if (!this.deaths && this.banked >= 1000) feats.push(...P.stat('clean', 1, true)); } else feats.push(...P.stat(kind, kind === 'contract' ? 1 : n));
+    let base = kind === 'bank' ? n / 3 : kind === 'contract' ? n / 2 : (XP[kind] || 0) * n; if (kind === 'tripod') base *= pk.tripodMul;
+    const xp = Math.round(base * this.mapMul * pk.xpMul * P.streakMul()); if (xp > 0) { P.gain(xp); R.toast('+' + xp + ' XP'); } this.xpGot += xp + feats.reduce((a, f) => a + f.xp, 0);
+    let wait = 0; const later = (fn) => { setTimeout(() => { if (!R.disposed && !this.ended) fn(); }, wait); wait += 3600; };
+    for (const f of feats) later(() => { R.hud.banner('FEAT · ' + f.n.toUpperCase(), '+' + f.xp + ' XP · supplies sent to your stash', false); R.audio.sting('sting_discover', 0.6); });
+    const now = P.rank; if (now > was) { this.perk = P.perks; R.player.slots = Math.max(R.player.slots, this.perk.slots); const got = UNLOCKS.filter((u) => u[0] > was && u[0] <= now).map((u) => u[1]); later(() => { R.hud.banner('RANK ' + now + ' · ' + RANK_TITLES[now - 1].toUpperCase(), got.join(' · ') || 'Keep going', false); R.audio.sting('sting_chapter', 0.7); }); }
+    if (feats.length || now > was) this.setSquad(this.api.view());
+    P.save.save(); R.hud.dirty = true;
+  }
   progress(kind, n = 1, fromMate) { let hit = false; for (const c of this.contracts) if (c.id === kind && !c.paid) { c.have = Math.min(c.n, c.have + n); hit = true; } if (!hit) return; if (!fromMate) this.net.send('ctr', { k: kind, n }); this.raid.hud.dirty = true; this.raid.audio.play('objective_update', { vol: 0.6 }); }
-  checkContracts() { this.contracts.forEach((c, i) => { if (c.paid || c.asked || c.have < c.n) return; c.asked = true; this.api.call('claim', { match: this.match.id, i }).then((r) => { c.paid = true; this.raid.hud.dirty = true; if (r && r.ok && !this.raid.disposed) { this.setSquad(r.squad); this.raid.hud.banner('CONTRACT PAID', Object.keys(r.paid || {}).map((k) => r.paid[k] + ' ' + (ITEMS[k] ? ITEMS[k].n : k)).join(', ') + (this.roam ? ' — in your stash' : ' — in the squad stash'), false); this.raid.audio.sting('sting_discover', 0.7); } }); }); }
+  checkContracts() { this.contracts.forEach((c, i) => { if (c.paid || c.asked || c.have < c.n) return; c.asked = true; this.api.call('claim', { match: this.match.id, i }).then((r) => { c.paid = true; this.raid.hud.dirty = true; if (r && r.ok && !this.raid.disposed) { this.setSquad(r.squad); this.award('contract', c.pts); this.raid.hud.banner('CONTRACT PAID', Object.keys(r.paid || {}).map((k) => r.paid[k] + ' ' + (ITEMS[k] ? ITEMS[k].n : k)).join(', ') + (this.roam ? ' — in your stash' : ' — in the squad stash'), false); this.raid.audio.sting('sting_discover', 0.7); } }); }); }
   objective() {
     const p = this.raid.player; const head = this.scav ? 'Scavenger run — fill your pack and <b>slip away at a hatch</b>' : p.safe ? '<b>' + HQ_NAMES[this.slot] + '</b> — safe inside the walls' : (this.pk[this.net.me] || 0) >= 2 ? '<b>WANTED</b> — every crew can see you' : (this.roam ? 'Free roam — loot, survive, <b>bank it at ' : 'Loot, survive, <b>bank it at ') + HQ_NAMES[this.slot] + '</b>';
     return head + this.contracts.map((c) => '<br>' + (c.paid ? '✓ ' : '') + c.text.replace(/[&<>]/g, '') + (c.paid ? '' : ' <b>' + Math.floor(c.have) + '/' + c.n + '</b>')).join('');
@@ -173,7 +189,7 @@ export class Open {
     const R = this.raid, p = R.player, W = R.world, co = R.coop;
     if (co) for (const rp of co.list) { if (rp.dead || !rp.net) continue; if (this.mate(rp)) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.1, label: rp.downed ? rp.name + ' DOWN' : rp.name, c: rp.downed ? 'bad' : 'ex' }); else if ((this.pk[rp.peer] || 0) >= 2 && !rp.safe) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.3, label: 'WANTED · ' + rp.name, c: 'bad' }); }
     for (const g of this.pings) out.push({ x: g.x, z: g.z, y: 1, label: g.n, c: 'obj' });
-    if (this.up('watch') >= 1) for (const c of W.loot) if (c.mark && !c.opened) out.push({ x: c.x, z: c.z, y: 1, label: c.markLabel || 'Cache', c: 'obj' });
+    if (this.up('watch') >= 1 || (this.perk && this.perk.marks)) for (const c of W.loot) if (c.mark && !c.opened) out.push({ x: c.x, z: c.z, y: 1, label: c.markLabel || 'Cache', c: 'obj' });
     if (!this.scav && W.hqAt(p.pos.x, p.pos.z) !== this.hq) out.push({ x: this.hq.gate.x, z: this.hq.gate.z, y: 2, label: HQ_NAMES[this.slot], c: 'ex' });
     let best = null, bd = 1e9; for (const e of W.extracts) { const d = Math.hypot(e.x - p.pos.x, e.z - p.pos.z); if (d < bd) { bd = d; best = e; } } if (best && (this.scav || bd < 160)) out.push({ x: best.x, z: best.z, y: 1.5, label: this.scav ? 'Way out' : 'Tunnel home', c: 'ex' });
     return out;
@@ -197,12 +213,14 @@ export class Open {
     if (this.scav) { this.leave('You slipped away down the tunnel'); return; }
     p.pos.set(this.hq.spawn.x, 0, this.hq.spawn.z); p.camYaw = this.hq.spawn.yaw; this.combatAt = -99; R.gfx.flash = 0.5; R.toast('You come up inside your own walls');
   }
-  setSquad(v) { if (!v || typeof v !== 'object') return; const rooms = JSON.stringify(this.squad.rooms || {}); this.squad = v; if (this.stashC) this.stashC.items = this.stashItems(); const R = this.raid; if (R.player) { R.loadout.secure = 2 + this.up('lockers'); const mh = 100 + 10 * this.up('infirmary'); if (mh !== R.player.maxHp) { R.player.maxHp = mh; R.player.hp = Math.min(R.player.hp, mh); } } if (this.hq && rooms !== JSON.stringify(v.rooms || {})) this.dressBunks(); R.hud.dirty = true; }
+  setSquad(v) { if (!v || typeof v !== 'object') return; const rooms = JSON.stringify(this.squad.rooms || {}); this.squad = v; if (this.stashC) this.stashC.items = this.stashItems(); const R = this.raid; if (R.player) { R.loadout.secure = 2 + this.up('lockers') + (this.perk ? this.perk.secure : 0); const mh = 100 + 10 * this.up('infirmary') + (this.perk ? this.perk.hp : 0); if (mh !== R.player.maxHp) { R.player.maxHp = mh; R.player.hp = Math.min(R.player.hp, mh); } } if (this.hq && rooms !== JSON.stringify(v.rooms || {})) this.dressBunks(); R.hud.dirty = true; }
   stashItems() { const st = this.squad.stash || {}; return Object.keys(st).filter((id) => ITEMS[id] && st[id] > 0).sort((a, b) => (ITEMS[a].cat < ITEMS[b].cat ? -1 : ITEMS[a].cat > ITEMS[b].cat ? 1 : ITEMS[b].v - ITEMS[a].v)).map((id) => ({ id, n: st[id] })); }
   async stashCall(x, undo) {
     if (this.busy) { this.raid.toast('The quartermaster is still counting'); return null; } this.busy = true; const r = await this.api.call('stash', x); this.busy = false; const R = this.raid; if (R.disposed) return null;
     if (!r || !r.ok) { undo && undo(); R.toast((r && r.err) || 'The stash did not answer'); R.audio.play('ui_error'); R.hud.dirty = true; return null; }
-    this.setSquad(r.squad); if (r.dv > 0) { this.banked += r.dv; this.progress('haul', r.dv); } if ((r.kept || []).some((k) => k[0] === 'strongbox')) this.progress('cache', 1);
+    this.setSquad(r.squad); // only what was found out there counts: taking kit out of the stash and putting it back earns nothing
+    let gain = 0; if (r.dv < 0) this.owed += -r.dv; else if (r.dv > 0) { gain = Math.max(0, r.dv - this.owed); this.owed = Math.max(0, this.owed - r.dv); }
+    if (gain > 0) { this.banked += gain; this.progress('haul', gain); this.award('bank', gain); } if ((r.kept || []).some((k) => k[0] === 'strongbox')) { this.progress('cache', 1); this.award('cache', 1); }
     R.hud.dirty = true; return r;
   }
   openStash() { this.api.call('state').then((r) => { if (r && r.ok) this.setSquad(r.squad); }); this.stashC = { stash: true, kind: 'crate', label: (this.roam ? 'Your stash · ' : 'Squad stash · ') + HQ_NAMES[this.slot], items: this.stashItems() }; this.raid.hud.openLoot(this.stashC); }
@@ -226,14 +244,14 @@ export class Open {
     const P = this.panel('WORKBENCH', this.roam ? 'Paid for out of your stash · yours to keep' : 'Paid for out of the squad stash · shared by the squad · wiped with the season'); const A = this.raid.audio;
     const act = async (op, x) => { this.busy = true; const r = await this.api.call(op, x); this.busy = false; if (this.raid.disposed) return; if (r && r.ok) { this.setSquad(r.squad); A.play('item_equip'); } else { this.raid.toast((r && r.err) || 'The server did not answer'); A.play('ui_error'); } if (P.open()) render(); };
     const render = () => { P.body.textContent = ''; const st = this.squad.stash || {};
-      for (const k in HQ_UP) { const U = HQ_UP[k], lv = this.up(k), cost = U.cost[lv]; const can = !!cost && Object.keys(cost).every((c) => (st[c] || 0) >= cost[c]); this.row(P.body, U.n + ' · level ' + lv + '/' + U.max, (U.d[lv] || '') + (cost ? ' Next: ' + (U.d[lv + 1] || '') + ' — ' + this.costText(cost) : ' Complete.'), cost ? 'BUILD' : '', can, () => act('up', { k })); }
+      for (const k in HQ_UP) { const U = HQ_UP[k], lv = this.up(k), cost = U.cost[lv]; const need = this.prog && cost ? UP_RANK[lv] || 1 : 1, rk = this.prog ? this.prog.rank : 99; const can = !!cost && rk >= need && Object.keys(cost).every((c) => (st[c] || 0) >= cost[c]); this.row(P.body, U.n + ' · level ' + lv + '/' + U.max, (U.d[lv] || '') + (cost ? ' Next: ' + (U.d[lv + 1] || '') + ' — ' + (rk < need ? 'needs rank ' + need + ' · ' : '') + this.costText(cost) : ' Complete.'), cost ? (rk < need ? 'RANK ' + need : 'BUILD') : '', can, () => act('up', { k })); }
       for (const r of RECIPES) { if (!ITEMS[r.out]) continue; const ok = r.tier <= this.up('workshop'); const can = ok && Object.keys(r.cost).every((c) => (st[c] || 0) >= r.cost[c]); this.row(P.body, 'Make ' + r.n + ' × ' + ITEMS[r.out].n, ok ? this.costText(r.cost) + ' — goes to the stash' : 'Needs workshop level ' + r.tier, ok ? 'MAKE' : '', can, () => act('craft', { r: r.id })); } };
     render();
   }
   openBoard() {
     const P = this.panel('THE RADIO', 'Raid ' + this.match.id.slice(0, 4).toUpperCase() + ' · ' + HQ_NAMES[this.slot]);
     for (const c of this.contracts) this.row(P.body, (c.paid ? 'PAID · ' : 'Contract · ') + c.text, (c.paid ? 'Reward is in the stash.' : Math.floor(c.have) + ' of ' + c.n + ' · pays ' + Object.keys(c.reward).map((k) => c.reward[k] + ' ' + ITEMS[k].n).join(', ')) + ' · ' + c.pts + ' points', '', true, () => {});
-    if (this.roam) { const co = this.raid.coop; this.row(P.body, 'Your crew', [this.myName + ' (you)'].concat(co ? co.list.map((rp) => rp.name + (rp.dead ? ' — dead' : rp.downed ? ' — down' : '')) : []).join(', '), '', true, () => {}); this.row(P.body, 'This outing', 'Banked ' + this.banked + ' rations of goods · ' + this.deaths + ' deaths', '', true, () => {}); return; }
+    if (this.roam) { const co = this.raid.coop; if (this.prog) { const B = this.prog.bar(); this.row(P.body, 'Rank ' + B.rank + ' · ' + B.title, (B.max ? 'Top rank.' : B.into + ' / ' + B.span + ' XP to rank ' + (B.rank + 1)) + (B.next ? ' · Rank ' + B.next[0] + ' brings: ' + B.next[1] : '') + ' · ' + this.xpGot + ' XP this outing', '', true, () => {}); const dn = FEATS.filter((f) => this.prog.d.feats[f.id]).length; const nx = FEATS.find((f) => !this.prog.d.feats[f.id]); this.row(P.body, 'Feats · ' + dn + ' of ' + FEATS.length, nx ? 'Next: ' + nx.n + ' — ' + nx.d + ' (' + Math.min(nx.need, Math.floor(this.prog.d.stats[nx.stat] || 0)) + '/' + nx.need + ')' : 'All done.', '', true, () => {}); } this.row(P.body, 'Your crew', [this.myName + ' (you)'].concat(co ? co.list.map((rp) => rp.name + (rp.dead ? ' — dead' : rp.downed ? ' — down' : '')) : []).join(', '), '', true, () => {}); this.row(P.body, 'This outing', 'Banked ' + this.banked + ' rations of goods · ' + this.deaths + ' deaths', '', true, () => {}); return; }
     const squads = {}; for (const r of this.net.roster) { const s = squads[r.sid] || (squads[r.sid] = { n: String(r.sname || 'crew').slice(0, 20), slot: r.slot | 0, who: [] }); s.who.push(String(r.name || 'Runner').slice(0, 16) + (r.scav ? ' (scavenging)' : '') + ((this.pk[r.id] || 0) >= 2 ? ' — WANTED' : '')); }
     for (const sid in squads) { const s = squads[sid]; const b = this.row(P.body, s.n + ' · ' + HQ_NAMES[s.slot] + (sid === this.sid ? ' · yours' : ''), s.who.join(', ') + ' · ' + (this.net.kills[sid] || 0) + ' kills this raid', '', true, () => {}); b.style.borderLeft = '3px solid ' + SQUAD_COL[s.slot % 4]; }
     this.row(P.body, 'This raid', 'Banked ' + this.banked + ' rations of goods · ' + this.pkills + ' runners killed · ' + this.deaths + ' deaths · season points ' + (this.squad.pts || 0), '', true, () => {});
@@ -241,7 +259,7 @@ export class Open {
   openBunk() {
     const P = this.panel('YOUR BUNK', this.roam ? 'Yours to keep' : 'Yours across seasons · anyone in your compound sees it'); const room = { banner: 0, light: 0, kit: 0, motto: '', ...((this.squad.rooms || {})[this.meId()] || {}) }; let t = null;
     const save = () => { clearTimeout(t); t = setTimeout(async () => { const r = await this.api.call('room', { room }); if (r && r.ok && !this.raid.disposed) this.setSquad(r.squad); }, 500); };
-    const pick = (title, list, key, colour) => { const w = mk('div', 'brief'); w.appendChild(mk('h4', '', title)); const row = mk('div', 'room-row'); list.forEach((v, i) => { const b = mk('button', 'x' + (room[key] === i ? ' pri' : ''), colour ? '' : v); if (colour) { b.style.background = v; b.style.minWidth = '44px'; b.style.outline = room[key] === i ? '2px solid #fff' : 'none'; } b.onclick = () => { room[key] = i; this.raid.audio.play('ui_click', { vol: 0.6 }); save(); render(); }; row.appendChild(b); }); w.appendChild(row); P.body.appendChild(w); };
+    const pick = (title, list, key, colour) => { const w = mk('div', 'brief'); w.appendChild(mk('h4', '', title)); const row = mk('div', 'room-row'); list.forEach((v, i) => { const need = this.prog ? (COSMETIC[key][i] || 1) : 1, locked = this.prog && this.prog.rank < need; const b = mk('button', 'x' + (room[key] === i ? ' pri' : '') + (locked ? ' lock' : ''), colour ? (locked ? String(need) : '') : v + (locked ? ' · rank ' + need : '')); if (locked) { if (colour) { b.style.background = v; b.style.minWidth = '44px'; } b.onclick = () => { this.raid.audio.play('ui_error'); this.raid.toast('That one comes at rank ' + need); }; row.appendChild(b); return; } if (colour) { b.style.background = v; b.style.minWidth = '44px'; b.style.outline = room[key] === i ? '2px solid #fff' : 'none'; } b.onclick = () => { room[key] = i; this.raid.audio.play('ui_click', { vol: 0.6 }); save(); render(); }; row.appendChild(b); }); w.appendChild(row); P.body.appendChild(w); };
     const render = () => { P.body.textContent = ''; pick('Banner', ROOM.banner, 'banner', true); pick('Lantern', ROOM.light, 'light', true); pick('Kit laid out by the tent', ROOM.kit, 'kit', false);
       const w = mk('div', 'brief'); w.appendChild(mk('h4', '', 'Words over the door')); const inp = mk('input', 'room-in'); inp.type = 'text'; inp.maxLength = 40; inp.value = room.motto || ''; inp.style.width = '100%'; inp.onkeydown = (e) => e.stopPropagation(); inp.onkeyup = (e) => e.stopPropagation(); inp.oninput = () => { room.motto = inp.value; save(); }; w.appendChild(inp); P.body.appendChild(w); };
     render();

@@ -65,6 +65,8 @@ the choir and orchestra samples used in this score.
 
 **Gunshot recordings — CC BY 3.0.** Attribution required: "Gunshot sounds © 2009 Vincent Sevedge, CC BY 3.0".
 
+Free-roam conifers, boulders, crags, log piles and shrubs are generated in code (`game/src/game/procmodels.js`); no outside assets.
+
 Suggested in-game credits line:
 "Music and sound rendered from VSCO-2 CE (Versilian Studios, CC0), Sonatina Symphonic Orchestra (Mattias Westlund,
 CC Sampling Plus 1.0), gunshot recordings by Vincent Sevedge (CC BY 3.0) and CC0 sound packs by rubberduck,

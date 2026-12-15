@@ -1,8 +1,8 @@
 // Open-world mode: plain data shared by the client and the game server (no rendering imports here).
 export const OPEN_MAPS = {
-  suburb: { n: 'Ashgrove', sub: 'Suburb · half a kilometre of dead streets', level: 'ow_suburb', live: true },
-  forest: { n: 'Hollow Pines', sub: 'Forest · logging roads and a drowned camp', level: 'ow_forest', live: false },
-  mountain: { n: 'Kestrel Ridge', sub: 'Mountain · switchbacks, a quarry, thin air', level: 'ow_mountain', live: false },
+  suburb: { n: 'Ashgrove', sub: 'Suburb · half a kilometre of dead streets', level: 'ow_suburb', live: true, rank: 1, xp: 1 },
+  forest: { n: 'Hollow Pines', sub: 'Forest · logging roads under the trees', level: 'ow_forest', live: true, rank: 3, xp: 1.25 },
+  mountain: { n: 'Kestrel Ridge', sub: 'Mountain · a quarry town above the snow line', level: 'ow_mountain', live: true, rank: 6, xp: 1.5 },
 };
 export const HQ_NAMES = ['North Gate', 'East Yard', 'South Works', 'West Depot'];
 export const SQUAD_MAX = 4, MATCH_SQUADS = 4, MATCH_TIME = 25 * 60, JOIN_CUTOFF = 7 * 60;

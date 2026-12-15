@@ -28,6 +28,20 @@ export const LEVELS = {
     landmarks: ['church', 'gas_station', 'shop_row', 'water_tower', 'radio_tower', 'tripod_wreck', 'gas_station', 'church'], density: 0.8,
     tripods: 0, drones: 3, rivals: [], campList: ['scav_a', 'scav_b', 'scav_c', 'scav_d'], lootMul: 1.15, bloom: 0.08, extracts: 4, hqs: true,
   },
+  ow_forest: {
+    name: 'Hollow Pines', sub: 'Forest · logging roads under the trees', biome: 'forest', size: 480, seed: 51907, env: 'forest',
+    roads: { step: [104, 96], width: 7 }, music: 'raid_night', amb: 'amb_wind_loop',
+    buildings: { shed: 5, house_ruin: 2.5, house_b: 1.2, warehouse: 0.5, water_tower: 0.3 },
+    landmarks: ['warehouse', 'radio_tower', 'tripod_wreck', 'water_tower', 'gas_station', 'church'], density: 0.32,
+    tripods: 0, drones: 4, rivals: [], campList: ['scav_a', 'scav_b', 'scav_c', 'scav_d'], lootMul: 1.35, bloom: 0.2, extracts: 4, hqs: true, danger: 1,
+  },
+  ow_mountain: {
+    name: 'Kestrel Ridge', sub: 'Mountain · a quarry town above the snow line', biome: 'mountain', size: 480, seed: 88213, env: 'alpine',
+    roads: { step: [112, 100], width: 8 }, music: 'raid_night', amb: 'amb_wind_loop',
+    buildings: { shed: 3, warehouse: 2, silo_tank: 1.2, house_ruin: 2, factory: 0.5, house_a: 1 },
+    landmarks: ['factory', 'radio_tower', 'radio_tower', 'tripod_wreck', 'crane', 'water_tower', 'warehouse'], density: 0.36,
+    tripods: 0, drones: 5, rivals: [], campList: ['scav_a', 'scav_b', 'scav_c', 'scav_d'], lootMul: 1.65, bloom: 0.45, extracts: 4, hqs: true, danger: 2,
+  },
   alder: {
     name: 'Alder Close', sub: 'Marlow, north side', biome: 'suburb', size: 150, seed: 11, env: 'night',
     roads: { step: [70, 70], width: 9 }, music: 'raid_dusk', amb: 'amb_wind_loop',
