@@ -31,7 +31,7 @@ export class World {
     this.group = new THREE.Group(); gfx.scene.add(this.group);
     this.cols = []; this.hash = new Map(); this.stamp = 0;
     this.places = []; this.loot = []; this.sites = {}; this.extracts = []; this.fires = []; this.lamps = [];
-    this.nodes = []; this.indoor = []; this.rects = []; this.camps = {}; this.blooms = []; this.openSpots = [];
+    this.nodes = []; this.indoor = []; this.buildings = []; this.falling = []; this.rects = []; this.camps = {}; this.blooms = []; this.openSpots = [];
     this.disposables = [];
   }
   man(name) { return Assets.manifest.env[name] || Assets.manifest.actors[name] || null; }
@@ -45,11 +45,12 @@ export class World {
     const m = this.man(model);
     if (m && !o.noCol) {
       const c = Math.cos(yaw), s = Math.sin(yaw), sc = p.scale;
+      const B = m.building && m.enterable ? { i: this.buildings.length, p, x, z, y: p.y, c, s, hx: m.size[0] / 2, hz: m.size[2] / 2, h: m.size[1], r: Math.hypot(m.size[0], m.size[2]) / 2, model, cols: [], segs: [], razed: false } : null; if (B) { this.buildings.push(B); p.bld = B; }
       for (const b of (m.colliders || [])) {
         const lx = b.c[0] * sc, lz = b.c[2] * sc;
-        this.addCol(x + lx * c + lz * s, z - lx * s + lz * c, b.h[0] * sc, b.h[2] * sc, yaw + (b.yaw || 0), p.y + (b.c[1] - b.h[1]) * sc, p.y + (b.c[1] + b.h[1]) * sc, m.building ? 1 : 0);
+        const col = this.addCol(x + lx * c + lz * s, z - lx * s + lz * c, b.h[0] * sc, b.h[2] * sc, yaw + (b.yaw || 0), p.y + (b.c[1] - b.h[1]) * sc, p.y + (b.c[1] + b.h[1]) * sc, m.building ? 1 : 0); if (B) B.cols.push(col);
       }
-      if (m.building && m.enterable) { const sz = m.size; this.indoor.push({ x, z, hx: sz[0] / 2 - 0.3, hz: sz[2] / 2 - 0.3, c, s, model }); }
+      if (m.building && m.enterable) { const sz = m.size; this.indoor.push({ x, z, hx: sz[0] / 2 - 0.3, hz: sz[2] / 2 - 0.3, c, s, model, b: B }); }
       for (const mk of (m.markers || [])) {
         const wx = x + mk.p[0] * c + mk.p[2] * s, wz = z - mk.p[0] * s + mk.p[2] * c;
         if (mk.type === 'loot' && !o.noLoot) this.pendingLoot.push({ kind: mk.kind, x: wx, z: wz, y: mk.p[1] + p.y, yaw: yaw + (mk.yaw || 0), site: model, inside: true });
@@ -388,11 +389,12 @@ export class World {
           const cr = C ? C.getX(i) : 1, cg = C ? C.getY(i) : 1, cb = C ? C.getZ(i) : 1; cl[o] = Math.min(65535, Math.max(0, cr * tr * 65535)); cl[o + 1] = Math.min(65535, Math.max(0, cg * tg * 65535)); cl[o + 2] = Math.min(65535, Math.max(0, cb * tb * 65535));
         }
         if (g.index) { const I = g.index.array; for (let i = 0; i < I.length; i++) idx[io++] = I[i] + vo; } else for (let i = 0; i < n; i++) idx[io++] = vo + i;
+        if (p.bld) (G.segs || (G.segs = [])).push({ b: p.bld, vo, n });
         vo += n;
       }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('color', new THREE.BufferAttribute(cl, 3, true)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
       geo.computeBoundingSphere(); geo.computeBoundingBox();
-      const mesh = new THREE.Mesh(geo, G.material); mesh.castShadow = G.cast; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.userData.big = G.cast; this.group.add(mesh); this.sectorMeshes.push(mesh);
+      const mesh = new THREE.Mesh(geo, G.material); mesh.castShadow = G.cast; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.userData.big = G.cast; this.group.add(mesh); this.sectorMeshes.push(mesh); for (const sg of G.segs || []) sg.b.segs.push({ mesh, vo: sg.vo, n: sg.n });
     }
   }
 
@@ -607,7 +609,32 @@ export class World {
   randomSpot(rr, pred) { for (let t = 0; t < 60; t++) { const s = this.openSpots[Math.floor(rr() * this.openSpots.length)]; if (s && !s.inside && !s.crater && this.navFree(s.x, s.z) && (!pred || pred(s))) return s; } return this.openSpots[0]; }
   nearestNode(x, z) { let b = null, bd = 1e9; for (const n of this.nodes) { const d = (n.x - x) ** 2 + (n.z - z) ** 2; if (d < bd) { bd = d; b = n; } } return b; }
 
-  update(dt) { if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } }
+  update(dt) { if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } if (this.falling.length) this._fall(dt); }
+
+  // ------------------------------------------------------------ buildings a machine can bring down
+  // (only the enterable ones: `buildings` lists them, each with its colliders and its slices of the merged sector meshes)
+  buildingOf(x, z) { const b = this.isIndoor(x, z); return b && b.b && !b.b.razed ? b.b : null; }
+  // The building becomes a low field of rubble: nothing of it blocks movement, sight or shots any more, and nobody is indoors there.
+  raze(B, instant) {
+    if (!B || B.razed) return false; B.razed = true; for (const c of B.cols) c.dead = true; const k = this.indoor.findIndex((e) => e.b === B); if (k >= 0) this.indoor.splice(k, 1);
+    if (this.nav) { const off = this.navOff, N = this.N, ex = Math.abs(B.hx * B.c) + Math.abs(B.hz * B.s) + 1, ez = Math.abs(B.hx * B.s) + Math.abs(B.hz * B.c) + 1; // open the ground again for whoever plans a path
+      for (let i = Math.floor(B.x - ex + off); i <= Math.floor(B.x + ex + off); i++) for (let j = Math.floor(B.z - ez + off); j <= Math.floor(B.z + ez + off); j++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off, pz = j + 0.5 - off; if (Math.abs(px) > this.half || Math.abs(pz) > this.half) continue; this.nav[i + j * N] = 0; }
+      for (const c of this.cols) { if (c.dead || c.y1 < 0.5 || c.y0 > 1.5 || c.flag === 2 || Math.abs(c.x - B.x) > ex + c.hx + c.hz + 1 || Math.abs(c.z - B.z) > ez + c.hx + c.hz + 1) continue; const R = 0.38, cx = Math.abs(c.hx * c.c) + Math.abs(c.hz * c.s) + R, cz = Math.abs(c.hx * c.s) + Math.abs(c.hz * c.c) + R;
+        for (let i = Math.floor(c.x - cx + off); i <= Math.floor(c.x + cx + off); i++) for (let j = Math.floor(c.z - cz + off); j <= Math.floor(c.z + cz + off); j++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off - c.x, pz = j + 0.5 - off - c.z; const lx = px * c.c - pz * c.s, lz = px * c.s + pz * c.c; if (Math.abs(lx) < c.hx + R && Math.abs(lz) < c.hz + R) this.nav[i + j * N] = 1; } } }
+    for (const f of [...this.fires, ...this.lamps]) { const dx = f.x - B.x, dz = f.z - B.z; if (Math.abs(dx * B.c - dz * B.s) < B.hx && Math.abs(dx * B.s + dz * B.c) < B.hz) f.on = false; }
+    // every vertex of it sinks to a few hands above the ground and slumps outward; taller parts spill further
+    const rnd = mulberry32(B.i * 7919 + 13); const F = { B, t: 0, dur: instant ? 0 : 1.5, parts: [] };
+    for (const sg of B.segs) { const P = sg.mesh.geometry.attributes.position, C = sg.mesh.geometry.attributes.color, a = P.array, o = sg.vo * 3, from = a.slice(o, o + sg.n * 3), to = new Float32Array(sg.n * 3);
+      for (let i = 0; i < sg.n; i++) { const x = from[i * 3], y = from[i * 3 + 1], z = from[i * 3 + 2], hgt = Math.max(0, y - B.y), hf = Math.min(1, hgt / Math.max(1, B.h)), sp = 0.1 + hf * 0.28; to[i * 3] = x + (x - B.x) * sp * rnd() + (rnd() - 0.5) * 0.7; to[i * 3 + 1] = B.y + (hgt > 0.15 ? 0.05 + hgt * 0.05 + rnd() * rnd() * 0.75 : hgt); to[i * 3 + 2] = z + (z - B.z) * sp * rnd() + (rnd() - 0.5) * 0.7; }
+      if (C) { const ca = C.array, co = sg.vo * 3; for (let i = 0; i < sg.n * 3; i++) ca[co + i] = ca[co + i] * 0.5; C.needsUpdate = true; }
+      F.parts.push({ P, o, from, to, n: sg.n * 3 }); }
+    this.falling.push(F); if (instant) this._fall(0); return true;
+  }
+  _fall(dt) {
+    for (let k = this.falling.length - 1; k >= 0; k--) { const F = this.falling[k]; F.t += dt; const u = F.dur > 0 ? Math.min(1, F.t / F.dur) : 1, e = u * u * (2 - u) * (u < 1 ? 1 : 1), w = Math.min(1, e);
+      for (const pt of F.parts) { const a = pt.P.array; for (let i = 0; i < pt.n; i++) a[pt.o + i] = pt.from[i] + (pt.to[i] - pt.from[i]) * w; pt.P.needsUpdate = true; }
+      if (u >= 1) { for (const pt of F.parts) { pt.from = pt.to = null; } this.falling.splice(k, 1); } }
+  }
   dispose() {
     this.gfx.scene.remove(this.group);
     for (const m of this.sectorMeshes || []) m.geometry.dispose();

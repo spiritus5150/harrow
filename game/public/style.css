@@ -19,6 +19,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .boot-title { font-family: var(--serif); font-size: clamp(40px, 9vw, 92px); letter-spacing: .42em; padding-left: .42em; color: #d9d5cc; }
 .boot-bar { width: min(320px, 60vw); height: 2px; background: #1b1e20; } .boot-bar i { display: block; height: 100%; width: 0; background: var(--amber); transition: width .25s; }
 #bootmsg { font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+#boot.gate .boot-bar { opacity: 0; }
+#boot.gate #bootmsg { color: var(--ink); font-size: 14px; animation: gatepulse 1.8s ease-in-out infinite; }
+@keyframes gatepulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 
 /* virtual stick */
 #stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .04); opacity: 0; pointer-events: none; transition: opacity .15s; }

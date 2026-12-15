@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const PORT = process.env.PORT || 8099; const MI = +(process.env.MISSION || 1);
 let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL ') + msg + (extra !== undefined ? '  ' + JSON.stringify(extra) : '')); if (!c) fails++; };
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const p = await b.newPage({ viewport: { width: 852, height: 393 } }); const errs = [];
   p.on('pageerror', (e) => errs.push((e.stack || e.message).slice(0, 400))); p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push(m.text().slice(0, 200)); });
   await p.goto(`http://localhost:${PORT}/index.html?p=glitch`); await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 });

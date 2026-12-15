@@ -1,6 +1,6 @@
 // Offline cache for the installed web app. Code is fetched fresh when online; big assets are kept.
 const V = 'harrow-v1';
-const CODE = /(\/|index\.html|game\.js|style\.css|manifest\.json|sw\.js)$/;
+const CODE = /(\/|index\.html|game\.js|style\.css|manifest\.json|sw\.js|icon-\d+\.png)$/;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

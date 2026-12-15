@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const PORT = process.env.PORT || 8099; const out = process.env.OUT || '/tmp';
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const p = await b.newPage({ viewport: { width: 852, height: 480 } }); p.on('pageerror', (e) => console.log('ERR', (e.stack || e.message).slice(0, 600))); p.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 300)); });
   await p.goto(`http://localhost:${PORT}/index.html?p=tview`); await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 });
   await p.evaluate((mi) => { const a = window.__app; a.save.reset(); const S = a.save.data; S.started = true; S.equip.w1 = 'w_carbine'; a.gfx.setQuality(1); a.deploy(window.__dbg.MISSIONS[mi]); }, +(process.env.MISSION || 1));

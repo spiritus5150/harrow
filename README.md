@@ -8,6 +8,15 @@ Tripods walk on two legs in front and one behind. The ground under a walking mac
 around its centre, is irradiated: 3 health a second at the edge, 12 dead centre. A stunned machine gives off none,
 and nothing reaches you inside your own walls (`test/rad.js`).
 
+Buildings are safe from machines until one has chased somebody into them. A hunting Tripod that watched its quarry go
+indoors waits a few seconds, warns ("IT IS BRINGING THE BUILDING DOWN"), then a Pyre burns the building down from
+where it stands and a Gleaner walks over and treads on it. Whoever is still inside loses 35 health and is left in the
+open; come out before it strikes and the building is spared. Only machines can do this, and never to a squad's HQ, an
+extraction point or a building a mission needs (`test/raze.js`).
+
+The title music starts as soon as the title screen appears. Where the browser refuses sound before a touch (iPhone),
+the loading screen ends on "Touch to begin" and the first touch anywhere starts it (`test/music.js`).
+
 - `cd game && npm install && npm run build` — bundle to `public/game.js`
 - `node pack.mjs` — produce the deployable `dist/` folder (assets packed)
 - `npm run dev` / any static server on `public/` for local play

@@ -18,6 +18,7 @@ import { Mats } from '../core/assets.js';
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3(), _hit = {};
 const SFX_PRELOAD = ['step_concrete', 'step_dirt', 'step_wood', 'pistol_shot', 'smg_shot', 'carbine_shot', 'shotgun_shot', 'rifle_shot', 'amr_shot', 'dry_fire', 'reload_mag_out', 'reload_mag_in', 'reload_bolt', 'shotgun_pump', 'shell_casing', 'impact_concrete', 'impact_metal', 'impact_flesh', 'impact_alien', 'bullet_whiz', 'hurt_thud', 'tripod_step', 'tripod_hymn', 'tripod_alert', 'tripod_charge', 'tripod_beam_loop', 'tripod_beam_end', 'tripod_servo_loop', 'tripod_stun', 'tripod_death', 'drone_loop', 'drone_alert', 'drone_die', 'loot_open_crate', 'loot_open_metal', 'loot_zipper', 'item_pickup', 'item_rare', 'item_equip', 'bandage', 'medkit', 'detected_sting', 'objective_update', 'geiger_tick', 'heartbeat_loop', 'explosion', 'emp_blast', 'flare_ignite', 'hatch_open', 'radio_blip', 'ui_click', 'ui_type', 'thunder', 'distant_gunfire', 'metal_stress', 'fire_loop'];
 
+const RAZE_DMG = 35; // health lost by whoever is still inside when a building comes down
 const RAD_R = 11, RAD_MIN = 3, RAD_MAX = 12; // radiation under a Tripod: metres from its centre, health a second at the edge and dead centre
 export class Raid {
   constructor(app, mission, loadout, opts = {}) {
@@ -147,6 +148,27 @@ export class Raid {
   onTripodLost(T) { this.toast('It has lost you. Stay low.'); }
   onHymn(T) { this.hud.ping(T.pos, 'hymn'); }
   onBeamWarn(T) { this.hud.warn('HEAT RAY', 1.8); }
+  // ---- buildings a machine can bring down. It only does it to flush out someone it has chased inside, and never where the story or a crew needs the walls.
+  canRaze(B) {
+    const W = this.world; if (!B || B.razed) return false; if (B.ok === undefined) { const near = (q, d) => !!q && Math.hypot(q.x - B.x, q.z - B.z) < B.r + d;
+      B.ok = !(W.hqs || []).some((h) => near(h, h.hs + 4)) && !this.useSites.some((u) => near(u, 6)) && !(W.extracts || []).some((e) => near(e, 6)) && !this.steps.some((st) => near(st.at, 8)) && !W.loot.some((c) => c.quest && near(c, 1)) && !near(W.playerSpawn, 4); }
+    return B.ok;
+  }
+  razeWarn(B, T, fromNet) {
+    const p = this.player; if (!fromNet && this.coop && !this.isGuest) this.coop.send('razew', { i: B.i }); this.audio.play('metal_stress', { pos: _a.set(B.x, 3, B.z), max: 160, vol: 1 });
+    if (!p.dead && this.world.buildingOf(p.pos.x, p.pos.z) === B) { this.hud.warn('IT IS BRINGING THE BUILDING DOWN — GET OUT', 3.2); this.gfx.addShake(0.35); const pad = this.app.pad; if (pad) pad.rumble(0.7, 400); }
+  }
+  razeBuilding(B, T, fromNet, quiet) {
+    const W = this.world, p = this.player; if (!B || B.razed) return; const inside = (h) => !h.dead && W.buildingOf(h.pos.x, h.pos.z) === B; const meIn = inside(p), them = fromNet ? [] : this.rivals.filter(inside);
+    if (!W.raze(B, quiet)) return; this.razed = (this.razed || 0) + 1; if (!fromNet && this.coop && !this.isGuest) this.coop.send('raze', { i: B.i }); if (quiet) return;
+    const c = _a.set(B.x, 1.5, B.z); this.audio.play('explosion', { pos: c, max: 500, vol: 1, delayByDist: true }); this.audio.play('metal_stress', { pos: c, max: 320, vol: 1 }); this.audio.play('glass_break', { pos: c, max: 140, vol: 0.9 });
+    this.fx.explosion(c.clone(), 1.6, [0.75, 0.7, 0.62]); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28, q = new THREE.Vector3(B.x + Math.cos(a) * B.hx * 0.8, 0.3, B.z + Math.sin(a) * B.hz * 0.8); this.fx.dust(q, 4.5, 14, 0.55); }
+    for (let i = 0; i < 26; i++) this.fx.smoke.spawn(B.x + (Math.random() - 0.5) * B.hx * 2, 0.5 + Math.random() * 3, B.z + (Math.random() - 0.5) * B.hz * 2, (Math.random() - 0.5) * 5, 1 + Math.random() * 3, (Math.random() - 0.5) * 5, 2.2, 3.5 + Math.random() * 2.5, 0.32, 0.3, 0.27, 0.55, 3, -0.1, 0.5);
+    const d = Math.hypot(p.pos.x - B.x, p.pos.z - B.z); if (d < 110) this.gfx.addShake(Math.max(0.15, 1 - d / 110));
+    if (meIn) { p.takeDamage(RAZE_DMG, { type: 'crush', from: T || undefined }); if (!p.dead) this.toast('The building is down — you are in the open'); }
+    for (const v of them) this.damageHuman(v, 70, { type: 'crush', from: T || undefined });
+    if (!fromNet && Math.random() < 0.6) this.addFire(B.x + (Math.random() - 0.5) * B.hx, B.z + (Math.random() - 0.5) * B.hz, 8);
+  }
   onGrabWarn(T) { this.hud.warn('IT IS REACHING FOR YOU', 2.2); this.audio.play('detected_sting', { vol: 0.7 }); if (!this.warnedGrab) { this.warnedGrab = true; this.radio([['tomas', 'A Gleaner. It doesn\'t burn you — it takes you. Put something solid between you and that arm. If it gets hold, fight it. Don\'t stop fighting.']]); } }
   onGrabbed(h, T) { if (h === this.player) { this.hud.banner('SEIZED', 'Tap FIRE to tear loose before it cages you', true); this.audio.play('hurt_thud', { vol: 1 }); this.gfx.addShake(0.8); this.player.gripSeen = 100; } else if (h.isRival) { this.audio.play('hurt_thud', { pos: h.pos, max: 60, vol: 1 }); if (Math.hypot(h.pos.x - this.player.pos.x, h.pos.z - this.player.pos.z) < 90) this.toast('It has taken one of the ' + h.F.n); } else this.toast('A runner has been seized — shoot the machine'); }
   onProbe(T) { this.hud.warn('SOMETHING IS IN THE BUILDING', 2.6); if (!this.warnedProbe) { this.warnedProbe = true; this.radio([['tomas', 'That\'s its eye-stalk. It looks where the big eye can\'t. Get low, get still, stay out of its light — or shoot the head off it.']]); } }
@@ -166,7 +188,7 @@ export class Raid {
   onRivalDeath(r, info) { this.kills[r.faction] = (this.kills[r.faction] || 0) + 1; if (this.ow && info && info.from && info.from.isPlayer) this.ow.credit('scav', info.from); if (info && info.from === this.player) { this.player.stats.kills++; this.hud.hitmarker(true); } if (info && info.from && info.from.isPlayer && r.faction === 'magpie' && r.squad.wronged) { this.repEv.kills++; if (r.leader) { this.repEv.dace = true; this.toast('Dace goes down. The Magpies will not forget it.'); } } this._checkSteps(); }
   onPlayerDeath(info) {
     if (this.over) return; if (this.ow && this.ow.onDeath(info)) return; this.over = true; if (this.coop) this.coop.leave('dead'); this.x.leave(); this.input.setEnabled(false); this.hud.closePanels(); this.audio.stopAllLoops(); this.audio.setMusic(null, 1); this.audio.sting('sting_death');
-    const cause = info.type === 'taken' ? 'Taken alive by a Gleaner' : info.type === 'fall' ? 'Fell from its grip' : info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'rad' ? 'Cooked by a machine\'s radiation' : info.type === 'bleed' ? 'Bled out' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
+    const cause = info.type === 'taken' ? 'Taken alive by a Gleaner' : info.type === 'fall' ? 'Fell from its grip' : info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'rad' ? 'Cooked by a machine\'s radiation' : info.type === 'crush' ? 'Buried when a machine brought the building down' : info.type === 'bleed' ? 'Bled out' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
     const taken = info.type === 'taken' && !this.mission.pen && !this.tutorial; // a closed basket is not the end: you wake in the Pens
     setTimeout(() => this.app.endRaid({ ok: false, cause, raid: this, taken }), 3200);
   }

@@ -50,11 +50,11 @@ import { LocalApi, Progress, rankKit, roamMission, roamSlot } from './game/roam.
 class App {
   constructor() {
     this.save = new Save(); this.gfx = new Gfx($('view')); this.audio = new AudioEngine(); this.input = new Input(); this.mode = 'boot'; this.net = new Net(); this.raid = null; this.title = null; this.frame = 0;
-    const unlock = () => this.audio.unlock(); window.addEventListener('pointerdown', unlock, { passive: true }); window.addEventListener('keydown', unlock);
+    const unlock = () => this.audio.unlock(); for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click']) window.addEventListener(ev, unlock, { passive: true, capture: true }); window.addEventListener('keydown', unlock); // (iOS only lets sound start from the end of a touch)
     document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'raid') this.pause(); if (this.audio.ctx) this.audio.ctx.suspend(); } else if (this.audio.ctx) this.audio.ctx.resume(); });
   }
   boot(p, m) { $('bootfill').style.width = Math.round(p * 100) + '%'; if (m !== undefined) $('bootmsg').textContent = m; }
-  showBoot(on, title) { const b = $('boot'); if (title) b.querySelector('.boot-title').textContent = title; if (on) { b.classList.remove('hidden'); b.style.opacity = 1; } else { b.style.opacity = 0; setTimeout(() => b.classList.add('hidden'), 800); } }
+  showBoot(on, title) { const b = $('boot'); if (title) b.querySelector('.boot-title').textContent = title; if (on) { b.classList.remove('hidden', 'gate'); b.style.opacity = 1; } else { b.style.opacity = 0; setTimeout(() => b.classList.add('hidden'), 800); } }
 
   async start() {
     this.boot(0.05, 'Waking the Burrow');
@@ -64,7 +64,15 @@ class App {
     this.applySettings(); this.fx.setEnv(this.gfx.env);
     this.net.init().then(() => { if (!this.net.ok && !this.net.p2p) return; this.net.presence({ g: { s: 'hub' } }); this.net.peerCb = () => { this.coopChip(); this.roomPanel(true); }; this.coopChip(); });
     this.last = performance.now(); requestAnimationFrame((t) => this.loop(t));
-    this.toTitle(true); this.boot(1, ''); setTimeout(() => this.showBoot(false), 400);
+    await this.toTitle(true); this.boot(1, '');
+    // The theme should be playing when the title is first seen. A browser only lets sound start after a touch, so where
+    // this one refuses, the loading screen stays up and asks for one; where it allows it, the title opens by itself.
+    const A = this.audio, b = $('boot'); A.unlock(); const e = A.ctx && A.entry('theme_main'); if (e) { try { await Promise.race([A.load(e.file), new Promise((r) => setTimeout(r, 4000))]); } catch (x) { /* plays when it arrives */ } }
+    if (!A.ctx || A.ctx.state === 'running' || this.mode !== 'title') { setTimeout(() => this.showBoot(false), 400); return; }
+    this.boot(1, 'Touch to begin'); b.classList.add('gate'); const EV = ['touchend', 'click', 'pointerup', 'keydown']; let fin = false;
+    const done = () => { if (fin) return; fin = true; for (const ev of EV) window.removeEventListener(ev, go, true); const g = b.classList.contains('gate'); b.classList.remove('gate'); if (g) this.showBoot(false); };
+    const go = () => { A.unlock(); if (A.ctx.state === 'running') done(); else A.ctx.resume().then(done, () => {}); };
+    for (const ev of EV) window.addEventListener(ev, go, true);
   }
   applySettings() { const s = this.save.data.settings; if (this.gfx.quality !== s.quality) this.gfx.setQuality(s.quality); this.input.sens = s.sens; this.audio.vol.music = s.music; this.audio.vol.sfx = s.sfx; this.audio.applyVol(); }
   goFullscreen() { try { const el = document.documentElement; const f = el.requestFullscreen || el.webkitRequestFullscreen; if (f && !document.fullscreenElement && this.input.touch) { const p = f.call(el); if (p && p.catch) p.catch(() => {}); } } catch (e) { /* refused */ } }

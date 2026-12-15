@@ -82,7 +82,7 @@ export class Tripod {
   stun() {
     if (this.state === 'dead' || this.puppet) return; const d = Math.max(5, 12 - this.stunCount * (this.boss ? 2 : 0)); this.stunCount++;
     if (this.tents) { this._release(true); this._probeEnd(10); this.openCages(); }
-    this.setState('stunned'); this.t = d; this.attack = 'idle'; this.beam.visible = false; this.beamLight.intensity = 0; this.raid.audio.stopLoop('beam' + this.id); this.raid.audio.play('tripod_stun', { pos: this.pos, max: 300 });
+    this._razeEnd(6); this.setState('stunned'); this.t = d; this.attack = 'idle'; this.beam.visible = false; this.beamLight.intensity = 0; this.raid.audio.stopLoop('beam' + this.id); this.raid.audio.play('tripod_stun', { pos: this.pos, max: 300 });
   }
   // returns damage applied
   hit(point, dmg, weapon, from) {
@@ -170,6 +170,7 @@ export class Tripod {
         if (this.type === 'gleaner') { if (hd > 21) moveTo = this.lastKnown; this._gather(dt, tg, vis); }
         else { if (hd > 38) moveTo = this.lastKnown; else if (hd < 14 && this.attack === 'idle') { moveTo = { x: this.pos.x * 2 - this.lastKnown.x, z: this.pos.z * 2 - this.lastKnown.z }; speed = 2 * this.k; }
         this._attack(dt, tg, vis); }
+        if (tg && this.state === 'hunt') { const rz = this._raze(dt, tg, vis); if (rz !== undefined) moveTo = rz; }
       }
     } else if (this.state === 'stunned') { if (this.t <= 0) { const who = raid.nearestPlayer(this.pos); this.setState('hunt'); this.target = who; this.lastKnown.copy(who.pos); this.lostT = 0; } }
     if (this.type === 'gleaner') { if (this.state !== 'stunned') this._probe(dt); this._grabUpdate(dt); if (this.probe.mode !== 'idle' || this.grab.mode === 'lift' || this.grab.mode === 'reach') { const pd = this.probe.ind && this.probe.mode !== 'idle' ? Math.hypot(this.probe.ind.x - this.pos.x, this.probe.ind.z - this.pos.z) : 0; moveTo = pd > 30 * this.k ? this.probe.ind : null; } }
@@ -196,7 +197,7 @@ export class Tripod {
     for (const L of this.legs) if (L.stepT >= 0) {
       L.stepT += dt / L.dur; const t = Math.min(1, L.stepT), e = t * t * (3 - 2 * t);
       L.foot.lerpVectors(L.from, L.to, e); L.foot.y = Math.sin(t * Math.PI) * 4.5 * this.k; bob += Math.sin(t * Math.PI);
-      if (t >= 1) { L.stepT = -1; L.foot.y = 0; this._footfall(L.foot); }
+      if (t >= 1) { L.stepT = -1; L.foot.y = 0; this._footfall(L.foot, L.rz); L.rz = false; }
     }
     this.pos.y = this.standH - this.sink + bob * 0.5 + Math.sin(raid.time * 0.9 + this.id) * 0.25;
     // ---------- eye / searchlight
@@ -244,8 +245,35 @@ export class Tripod {
     lp.detect = Math.max(lp.detect, st === 'hunt' && this.target === lp ? 1 : d < 90 ? this.suspicion * (1 - d / 140) : 0);
   }
 
+  // Bringing a building down. A machine leaves buildings alone; the one exception is a runner it has chased indoors and
+  // cannot reach. It waits, then a Pyre burns the building from where it stands (or treads on it, if it is on top of it)
+  // and a Gleaner walks over and treads on it. If the runner comes out first, it stops.
+  _razeEnd(cool) { const Z = this.rz; if (!Z || Z.mode === 'idle') return; if (Z.mode === 'aim' || Z.mode === 'burn') { if (this.attack === 'fire') { this.beam.visible = false; this.beamLight.intensity = 0; this.raid.audio.stopLoop('beam' + this.id, 0.15); this.raid.audio.play('tripod_beam_end', { pos: this.beamPt, max: 200 }); } this.attack = 'idle'; this.attackT = 3.2; } Z.mode = 'idle'; Z.b = null; Z.leg = null; Z.cool = cool; }
+  _raze(dt, tg, vis) {
+    const raid = this.raid, W = raid.world, k = this.k, Z = this.rz || (this.rz = { mode: 'idle', b: null, t: 0, cool: 0, leg: null, tg: null }); Z.cool -= dt;
+    if (Z.mode === 'idle') {
+      if (Z.cool > 0 || vis > 0 || this.attack !== 'idle' || tg.isRival || this.lostT < (this.type === 'gleaner' ? 7 : 4)) return undefined;
+      if (this.tents && (this.probe.mode !== 'idle' || this.grab.mode !== 'idle')) return undefined;
+      const b = W.buildingOf(tg.pos.x, tg.pos.z); if (!b || !raid.canRaze(b)) return undefined;
+      if (Math.hypot(this.lastKnown.x - b.x, this.lastKnown.z - b.z) > b.r + 9) return undefined; // it has to know which building: the one it watched them go into
+      const d = Math.hypot(b.x - this.pos.x, b.z - this.pos.z); if (d > 90 * k) return undefined;
+      Z.b = b; Z.tg = tg; raid.razeWarn(b, this);
+      if (this.type === 'pyre' && d > 16 * k) { Z.mode = 'aim'; Z.t = Z.t0 = 2.6; this.attack = 'charge'; this.chargeDmg = 0; this.beamPt.set(b.x, 0, b.z); raid.audio.play('tripod_charge', { pos: this.pos, max: 300, jitter: 0 }); }
+      else { Z.mode = 'walk'; Z.t = 16; }
+    }
+    const b = Z.b; this.lostT = Math.min(this.lostT, 8);
+    // called off: the runner is out (or seen), the building is gone, or it was staggered out of its charge
+    if (!b || b.razed || Z.tg !== tg || vis > 0 || W.buildingOf(tg.pos.x, tg.pos.z) !== b || ((Z.mode === 'aim' || Z.mode === 'burn') && this.attack === 'idle')) { this._razeEnd(5); return undefined; }
+    if (Z.mode === 'aim') { Z.t -= dt; this.attackP = 1 - Z.t / Z.t0; this.lookPt.set(b.x, b.h * 0.5, b.z); if (Z.t <= 0) { Z.mode = 'burn'; Z.t = 2.4; this.attack = 'fire'; raid.gfx.addShake(0.25); } return null; }
+    if (Z.mode === 'burn') { Z.t -= dt; this.beamPt.set(b.x + Math.sin(raid.time * 3.1) * b.hx * 0.5, 0, b.z + Math.cos(raid.time * 2.3) * b.hz * 0.5); this._beam(dt); if (Z.t <= 0) { this._razeEnd(14); raid.razeBuilding(b, this); } return null; }
+    if (Z.mode === 'walk') { Z.t -= dt; if (Z.t <= 0) { this._razeEnd(8); return undefined; } const d = Math.hypot(b.x - this.pos.x, b.z - this.pos.z); if (d > 10.5 * k) return b;
+      if (this.legs.every((L) => L.stepT < 0)) { let L = this.legs[0], bd = 1e9; for (const q of this.legs) { const dd = Math.hypot(q.foot.x - b.x, q.foot.z - b.z); if (dd < bd) { bd = dd; L = q; } } L.from.copy(L.foot); L.to.set(b.x, 0, b.z); L.stepT = 0; L.dur = 1.5; L.rz = true; this.lastStep = 0; Z.leg = L; Z.mode = 'stomp'; raid.razeWarn(b, this); raid.audio.play('tripod_charge', { pos: this.pos, max: 300, jitter: 0, rate: 0.8 }); }
+      return null; }
+    if (Z.mode === 'stomp') { if (Z.leg.stepT < 0) { this._razeEnd(14); raid.razeBuilding(b, this); } return null; }
+    return undefined;
+  }
   _attack(dt, tg, vis) {
-    const raid = this.raid, A = raid.audio; this.attackT -= dt; this.attackP = 0;
+    const raid = this.raid, A = raid.audio; if (this.rz && this.rz.mode !== 'idle') return; this.attackT -= dt; this.attackP = 0;
     if (this.attack === 'idle') { if (this.attackT <= 0 && vis > 0 && Math.hypot(tg.pos.x - this.pos.x, tg.pos.z - this.pos.z) < 95 * this.k) { this.attack = 'charge'; this.attackT = this.boss ? 1.5 : 1.9; this.chargeT = this.attackT; this.chargeDmg = 0; A.play('tripod_charge', { pos: this.pos, max: 300, jitter: 0 }); const a = Math.random() * 6.28; this.beamPt.set(tg.pos.x + Math.cos(a) * 7, 0, tg.pos.z + Math.sin(a) * 7); if (tg === raid.player) raid.onBeamWarn(this); } }
     else if (this.attack === 'charge') { this.attackP = 1 - this.attackT / this.chargeT; if (this.attackT <= 0) { this.attack = 'fire'; this.attackT = this.boss ? 3.6 : 2.8; raid.gfx.addShake(0.25); } }
     else if (this.attack === 'fire') {
@@ -363,11 +391,11 @@ export class Tripod {
         raid.audio.play('tripod_hymn', { pos: this.pos, max: 420, vol: 0.9, rate: 0.9 }); G.mode = 'idle'; G.who = null; G.cd = 7; tent.setGoal(null); this.target = null; this.suspicion = 0.3; if (this.state === 'hunt') { this.setState('search'); this.t = 8; } }
     }
   }
-  _footfall(p) {
+  _footfall(p, roof) { // roof: the foot came down on a building, whose fall does the hurting
     const raid = this.raid; const dp = Math.hypot(p.x - raid.player.pos.x, p.z - raid.player.pos.z);
     raid.audio.play('tripod_step', { pos: p, max: 240, vol: 1, delayByDist: true }); raid.fx.dust(p, 2.4 * this.k, dp < 90 ? 12 : 0, 0.36);
     if (dp < 70) raid.gfx.addShake(Math.max(0, 0.55 * (1 - dp / 70)) * this.k);
-    for (const h of this._targets()) { const d = Math.hypot(h.pos.x - p.x, h.pos.z - p.z); if (d < 2.4 * this.k) raid.damageHuman(h, 70, { type: 'stomp', from: this }); }
+    if (!roof) for (const h of this._targets()) { const d = Math.hypot(h.pos.x - p.x, h.pos.z - p.z); if (d < 2.4 * this.k) raid.damageHuman(h, 70, { type: 'stomp', from: this }); }
   }
   _pose(dt) {
     const k = this.k; this.hull.position.copy(this.pos);
