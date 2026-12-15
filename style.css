@@ -193,3 +193,13 @@ body.kb #hidehint:not(.hidden) { display: block; }
 .rm .brief { white-space: normal; } .rm .cols { align-items: stretch; } .rm .col { max-height: calc(100vh - 96px); overflow-y: auto; -webkit-overflow-scrolling: touch; padding-right: 4px; } .rm .p-head .x.pri { margin-left: auto; margin-right: 8px; } .rm .brief h4 { margin: 0 0 4px; } .rm-row { display: flex; gap: 10px; padding: 5px 2px; border-bottom: 1px solid rgba(255, 255, 255, .07); font-size: 12.5px; opacity: .62; } .rm-row.done { opacity: 1; }
 .rm-row .k { width: 22px; text-align: right; color: var(--amber); } .rm-row .n { flex: 1; } .rm-row .v { opacity: .7; white-space: nowrap; } .rm-row.done .n { color: #cfe3c4; } .lob-map.lock { opacity: .45; }
 .rm .p-head { margin-top: 34px; } .rm .col { max-height: calc(100vh - 130px); }
+
+/* controller in use: no touch buttons, a focus ring in menus */
+body.pad #hud .tb, body.pad #stick, body.pad #hidehint { display: none !important; }
+body.pad .padfocus { outline: 2px solid var(--amber); outline-offset: 2px; box-shadow: 0 0 0 4px rgba(226, 179, 107, .18); }
+body.pad input[type=range].padfocus { outline-offset: 6px; }
+/* TV mode: read from the sofa, keep clear of the edges a television may crop */
+body.tv { --sat: 20px; --sab: 18px; --sal: 26px; --sar: 26px; }
+body.tv #objective { font-size: 15px; } body.tv #timer { font-size: 19px; } body.tv #ammo { font-size: 30px; } body.tv #ammo small { font-size: 16px; } body.tv #wname { font-size: 13px; }
+body.tv #prompt { font-size: 14px; padding: 8px 16px; } body.tv #toast { font-size: 16px; } body.tv #radio { font-size: 15px; width: min(380px, 38vw); } body.tv .bark { font-size: 14px; } body.tv #hud { font-size: 15px; }
+body.tv .panel .it, body.tv .panel .x { font-size: 14px; } body.tv .rm-row { font-size: 14px; }
