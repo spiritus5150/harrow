@@ -5,6 +5,7 @@ import { itemRow } from './hud.js';
 import { RESIDENTS, residents, nextResident, perks, SIDE, rep, repWord, dailyMission, dailyDone } from '../game/people.js';
 import { LocalApi, Progress, UNLOCKS, FEATS, MAX_RANK } from '../game/roam.js';
 import { OPEN_MAPS, ptDay } from '../game/opendata.js';
+import { PAD_HELP } from '../core/gamepad.js';
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const costStr = (cost, stash) => Object.keys(cost).map((k) => `<span class="${(stash[k] || 0) < cost[k] ? 'no' : ''}">${cost[k]} ${esc(ITEMS[k].n)}</span>`).join(' · ');
@@ -166,12 +167,16 @@ export class Menus {
   settings(back) {
     const s = this.S.settings; const el = this.mount('panel glass', `<div class="p-head"><h2>SETTINGS</h2><span class="sub"></span><button class="x" data-a="b">BACK</button></div><div class="list" style="margin-top:10px;max-width:640px">
       <div class="set"><span>Graphics</span><div class="seg" data-k="quality">${['PERFORMANCE', 'BALANCED', 'CINEMATIC'].map((n, i) => `<button class="${s.quality === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
+      <div class="set"><span>TV mode</span><div class="seg" data-k="tv">${['WITH CONTROLLER', 'ALWAYS', 'NEVER'].map((n, i) => `<button class="${(s.tv || 0) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
+      <div class="set"><span>Controller aim assist</span><div class="seg" data-k="assist">${['OFF', 'ON'].map((n, i) => `<button class="${(s.assist === 0 ? 0 : 1) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
+      <div class="set"><span>Controller look</span><div class="seg" data-k="invertY">${['NORMAL', 'INVERTED'].map((n, i) => `<button class="${(s.invertY || 0) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
       <div class="set"><span>Look sensitivity</span><input type="range" min="0.4" max="2.2" step="0.05" value="${s.sens}" data-k="sens"></div>
       <div class="set"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.music}" data-k="music"></div>
       <div class="set"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-k="sfx"></div>
-      <div class="set"><span style="color:var(--dim);font-size:12px">Controls — left thumb moves, right thumb looks. Hold FIRE and drag to track a target. Push the stick far forward to sprint. Keyboard: WASD, mouse, Shift sprint, C crouch, R reload, E use, Q medical, G throw, X next throwable, V hide (beside a vehicle, bin or locker), F swap, Tab pack.</span></div></div>`);
+      <div class="set"><span style="color:var(--dim);font-size:12px">Controls — left thumb moves, right thumb looks. Hold FIRE and drag to track a target. Push the stick far forward to sprint. Keyboard: WASD, mouse, Shift sprint, C crouch, R reload, E use, Q medical, G throw, X next throwable, V hide (beside a vehicle, bin or locker), F swap, Tab pack.</span></div>
+      <div class="set"><span style="color:var(--dim);font-size:12px">${esc(PAD_HELP)} To play on a TV: mirror the phone's screen (Control Centre → Screen Mirroring) or use a USB-C to HDMI cable, which has less lag, and pair a controller in Bluetooth settings.</span></div></div>`);
     this.click(el, '[data-a=b]', back, 'ui_back');
-    this.click(el, '.seg button', (b) => { s.quality = +b.dataset.v; this.app.applySettings(); this.app.save.save(); this.settings(back); });
+    this.click(el, '.seg button', (b) => { s[b.parentElement.dataset.k] = +b.dataset.v; this.app.applySettings(); if (this.app.pad) this.app.pad.applyTv(); this.app.save.save(); this.settings(back); });
     el.querySelectorAll('input[type=range]').forEach((inp) => { inp.oninput = () => { s[inp.dataset.k] = parseFloat(inp.value); this.app.applySettings(); }; inp.onchange = () => this.app.save.save(); });
   }
 }

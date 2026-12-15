@@ -29,6 +29,7 @@ export class Player {
 
   takeDamage(d, info = {}) {
     if (this.dead || this.downed || this.raid.over || this.safe) return;
+    { const pad = this.raid.app.pad; if (pad) pad.rumble(Math.min(1, 0.35 + d / 60), 180); }
     if (info.type === 'bullet') { d *= 1 - this.armor; if (Math.random() < 0.3) this.bleed = Math.min(3, this.bleed + 1); }
     this.hp -= d; this.stats.dmgTaken += d; this.hurtT = Math.min(1, this.hurtT + d / 28);
     if (info.type !== 'heat' && info.type !== 'beam' && info.type !== 'bleed') { this.raid.audio.play('hurt_thud', { vol: 0.9 }); this.h.flinch(); this.raid.gfx.addShake(0.35); }
@@ -187,6 +188,7 @@ export class Player {
       _v.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
       R.fireShot(this, _o, _v, d, start, mz, i === 0);
     }
+    if (R.app.pad) R.app.pad.rumble(0.25, 70);
     this.bloom = Math.min(4, this.bloom + d.recoil * 0.35);
     const rk = d.recoil * (1 - this.aimT * 0.35) * (this.crouch ? 0.8 : 1); this.camPitch += rk * 0.0085; this.camYaw += (Math.random() - 0.5) * rk * 0.006; this.kick = Math.min(1, (this.kick || 0) + rk * 0.25);
     this.h.kick(); R.gfx.addShake(0.06 * d.recoil);

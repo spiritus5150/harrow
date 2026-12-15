@@ -44,6 +44,7 @@ import { Api, WsNet } from './core/wsnet.js';
 import { Lobby } from './ui/lobby.js';
 import { OPEN_MAPS, FREE_KITS, MATCH_TIME, HQ_NAMES } from './game/opendata.js';
 import { scavKit } from './game/open.js';
+import { Pad } from './core/gamepad.js';
 import { LocalApi, Progress, rankKit, roamMission, roamSlot } from './game/roam.js';
 class App {
   constructor() {
@@ -56,7 +57,7 @@ class App {
 
   async start() {
     this.boot(0.05, 'Waking the Burrow');
-    buildMaterials(this.gfx.renderer); this.fx = new FX(this.gfx); this.hud = new Hud(this); this.menus = new Menus(this); this.api = new Api(this.save.data.open); this.lobby = new Lobby(this);
+    buildMaterials(this.gfx.renderer); this.fx = new FX(this.gfx); this.hud = new Hud(this); this.menus = new Menus(this); this.pad = new Pad(this); this.pad.applyTv(); this.api = new Api(this.save.data.open); this.lobby = new Lobby(this);
     await Assets.loadManifests(); this.boot(0.3, 'Counting heads');
     await Promise.all([Assets.loadScene('survivor'), this.gfx.setEnv('dusk')]); this.boot(0.8, 'Listening for the Hymn');
     this.applySettings(); this.fx.setEnv(this.gfx.env);
@@ -237,7 +238,7 @@ class App {
 
   loop(t) {
     requestAnimationFrame((x) => this.loop(x));
-    let dt = (t - this.last) / 1000; this.last = t; if (dt > 0.1) dt = 0.1; if (dt <= 0) return; this.frame++;
+    let dt = (t - this.last) / 1000; this.last = t; if (dt > 0.1) dt = 0.1; if (dt <= 0) return; this.frame++; if (this.pad) this.pad.poll(dt);
     if (this.mode === 'raid' && this.raid) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); }
     else if (this.mode === 'paused' && this.raid) { if (this.raid.coop && this.raid.coop.list.length && !this.raid.over) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); } else this.gfx.render(0.0001, this.raid.player.pos); }
     else if (this.title && (this.mode === 'title' || this.frame % 2 === 0)) { const d = this.mode === 'title' ? dt : dt * 2; this.title.update(d); this.gfx.fu.fade.value = this.mode === 'title' ? 0 : 0.55; this.gfx.render(d, this.title.tripod.pos); this.gfx.fu.fade.value = 0; }

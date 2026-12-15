@@ -114,8 +114,9 @@ export class Input {
       if (x || y || !this.stick) { const d = Math.hypot(x, y) || 1; if (!this.stick) { this.move.x = x / d; this.move.y = y / d; } }
       this.kbSprint = !!(k.ShiftLeft || k.ShiftRight);
     }
+    const pm = this.padMove; if (pm) { if (pm.x || pm.y) { if (!this.stick) { this.move.x = pm.x; this.move.y = pm.y; } this.padWas = true; } else if (this.padWas) { this.padWas = false; if (!this.stick) this.move.x = this.move.y = 0; } }
   }
   get sprint() { return this.toggles.sprint || this.autoSprint || this.kbSprint; }
-  get aim() { return this.toggles.aim || this.mouseAim; }
+  get aim() { return this.toggles.aim || this.mouseAim || !!this.padAim; }
   get crouch() { return this.toggles.crouch; }
 }
