@@ -28,6 +28,14 @@ tutorial); the others see a `JOIN THE RAID` button on the title screen and in th
 - `game/test/coop.js` (two tabs) and `game/test/crew.js` (three tabs) — end-to-end tests (`node coop.js`, with
   `game/public` served on port 8099).
 
+## Open world (16 players)
+
+**OPEN WORLD** on the title screen (plain web host only) opens the lobby: set a callsign, create or join a squad
+by code, pick a map and FIND A RAID. Accounts, squads, stashes and matchmaking live on the game server
+(`game/server/`, a Cloudflare Worker with two Durable Objects) at `https://harrow-server.spiritus5150.workers.dev`;
+the address is `SERVER_URL` in `game/src/core/wsnet.js`. On `localhost` the game talks to a local
+`npx wrangler dev --port 8787` instead. Deploy the server with `cd game/server && npx wrangler deploy`.
+
 ## Installable web app
 
 `game/public/manifest.json`, `sw.js` and the `icon-*.png` files make the game installable from a normal web

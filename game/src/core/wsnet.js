@@ -2,13 +2,13 @@
 // WsNet has the same surface as Net (core/net.js), so the co-op layer runs on either.
 const qs = (k) => { try { return new URLSearchParams(location.search).get(k); } catch (e) { return null; } };
 const local = () => /^(localhost|127\.)/.test(location.hostname);
-// The deployed server's address goes here once it exists. Until then the mode only works against a local `wrangler dev`.
-export const SERVER_URL = '';
+// The deployed game server (game/server, `npx wrangler deploy`). On localhost a local `wrangler dev` is used instead.
+export const SERVER_URL = 'https://harrow-server.spiritus5150.workers.dev';
 export function serverUrl() {
   if (typeof window === 'undefined') return '';
   if (window.claude) return ''; // a published artifact cannot reach outside hosts
   const o = local() ? qs('srv') : null; if (o && /^https?:\/\/[a-z0-9.:-]+$/i.test(o)) return o;
-  return SERVER_URL || (local() ? 'http://127.0.0.1:8787' : '');
+  return local() ? 'http://127.0.0.1:8787' : SERVER_URL;
 }
 const rid = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map((b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); };
 

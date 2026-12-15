@@ -21,7 +21,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // matchmaking
   r = await A.api('find', { map: 'suburb' }); const mA = r.match; ok(mA && mA.slot >= 0 && mA.slot < 4 && r.squad.hq.slot === mA.slot && r.squad.hq.day === r.day, 'find a raid: the squad gets today\'s HQ', mA);
   r = await B.api('find', { map: 'suburb' }); const mB = r.match; ok(mB.id === mA.id && mB.slot === mA.slot && mB.seed === mA.seed, 'a squadmate lands in the same raid and HQ', mB);
-  await C.api('hello', { name: 'Cy' }); r = await C.api('find', { map: 'forest' }); const mC = r.match; ok(r.squad && r.squad.members.length === 1 && mC.map === 'suburb', 'a solo player gets a squad of one; an unreleased map falls back to the live one', { map: mC.map, slot: mC.slot });
+  await C.api('hello', { name: 'Cy' }); r = await C.api('find', { map: 'nomap' }); const mC = r.match; ok(r.squad && r.squad.members.length === 1 && mC.map === 'suburb', 'a solo player gets a squad of one; an unknown map falls back to Ashgrove', { map: mC.map, slot: mC.slot });
   ok(mC.slot !== mA.slot ? mC.id === mA.id : mC.id !== mA.id, 'another squad shares the raid only if its HQ is free there', { a: [mA.id, mA.slot], c: [mC.id, mC.slot] });
   const slots = new Set([mA.slot, mC.slot]); for (let i = 0; i < 6; i++) { const X = mk('x' + i); await X.api('hello', { name: 'x' + i }); const q = await X.api('find', {}); slots.add(q.match.slot); } ok(slots.size === 4, 'HQ assignments spread over all four bases', [...slots]);
   // relay

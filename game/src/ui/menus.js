@@ -21,10 +21,10 @@ export class Menus {
   // ------------------------------------------------------------ title
   title() {
     const S = this.S; const el = this.mount('title', `<h1>${TITLE}</h1><div class="tag">${esc(TAGLINE)}</div><div class="menu">
-      ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="ow">FREE ROAM</button><button class="x" data-a="set">SETTINGS</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
+      ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="ow">FREE ROAM</button>${this.app.api && this.app.api.ok ? '<button class="x" data-a="open">OPEN WORLD</button>' : ''}<button class="x" data-a="set">SETTINGS</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
     this.click(el, '[data-a]', (b) => { const a = b.dataset.a; this.app.goFullscreen();
       if (a === 'cont') this.app.toHub(); else if (a === 'new') { if (S.started) this.confirm('Start over? The Burrow, your stash and all progress will be lost.', () => { this.app.save.reset(); this.app.newGame(); }, () => this.title()); else this.app.newGame(); }
-      else if (a === 'ow') this.roam(); else if (a === 'set') this.settings(() => this.title()); else this.credits(); });
+      else if (a === 'ow') this.roam(); else if (a === 'open') this.app.toLobby(); else if (a === 'set') this.settings(() => this.title()); else this.credits(); });
   }
   confirm(text, yes, no) { const el = this.mount('panel glass', `<div class="dlg"><p class="line">${esc(text)}</p><div class="foot"><button class="x" data-a="n">CANCEL</button><button class="x pri" data-a="y">CONFIRM</button></div></div>`); this.click(el, '[data-a]', (b) => (b.dataset.a === 'y' ? yes() : no())); }
   // ------------------------------------------------------------ free roam: rank, maps, unlocks, feats
