@@ -80,7 +80,7 @@ export class Rival {
       let danger = null, dd = 1e9; for (const T of raid.tripods) { if (T.state === 'dead' || T.state === 'stunned') continue; const d = Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z); if (d < dd) { dd = d; danger = T; } } this.dangerD = dd;
       if (danger) { if ((danger.target === this && danger.state === 'hunt') || (danger.state === 'hunt' && dd < 50)) { if (this.state !== 'flee') this.flee(danger.pos); } else if (dd < 42 && this.state !== 'combat' && this.state !== 'flee' && this.state !== 'hide') { this.prevState = this.state; this.state = 'hide'; this.t = 4; this.path = null; this.goal = null; } }
       // enemies
-      const pSeen = this.canSee(p, 46);
+      const pSeen = this.canSee(p, 46) && !(p.scavRun && !this.squad.wronged); // a runner dressed as one of theirs passes, until they shoot
       if (this.allyT > 0) { this.allyT -= 0.27; if (this.allyT <= 0) this.ally = false; }
       // a crew that has lowered its guns will shoot at a collector that has hold of you
       if ((this.truce || this.ally) && !this.hostile && this.state !== 'flee' && this.state !== 'assist') for (const T of raid.tripods) { if (T.tents && T.state !== 'dead' && T.grab.mode === 'lift' && T.grab.who && T.grab.who.isPlayer && Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z) < 75) { this.state = 'assist'; this.aidT = T; this.t = 9; this.path = null; this.goal = null; this.react = 0.4; this.barkT = 0; this.bark('aid'); break; } }
@@ -111,9 +111,9 @@ export class Rival {
           else { const c = raid.pickLootFor(this); if (c) { this.lootTarget = c; this.setGoal(c.x + Math.sin(c.yaw) * 1.1, c.z + Math.cos(c.yaw) * 1.1, false); } else { const s = W.randomSpot(Math.random, (q) => Math.hypot(q.x - this.pos.x, q.z - this.pos.z) < 90); this.setGoal(s.x, s.z, false); } }
         }
         speed = this.run ? 4.2 : 2.1;
-        if (this.goal && this._arrived(2.2)) { this.goal = null; if (this.lootTarget && !this.lootTarget.opened && Math.hypot(this.lootTarget.x - this.pos.x, this.lootTarget.z - this.pos.z) < 3.5) { this.state = 'loot'; this.lootT = 3.5 + Math.random() * 2; this.bark('loot'); } else { this.t = 2 + Math.random() * 5; this.lootTarget = null; } }
+        if (this.goal && this._arrived(2.2)) { this.goal = null; if (this.lootTarget && (!this.lootTarget.opened || this.lootTarget.pb) && Math.hypot(this.lootTarget.x - this.pos.x, this.lootTarget.z - this.pos.z) < 3.5) { this.state = 'loot'; this.lootT = 3.5 + Math.random() * 2; this.bark('loot'); } else { this.t = 2 + Math.random() * 5; this.lootTarget = null; } }
         break; }
-      case 'loot': { this.crouch = true; this.lootT -= dt; if (this.lootTarget) face = this.lootTarget; if (this.lootT <= 0) { const c = this.lootTarget; if (c && !c.opened && !c.quest) { const take = c.items.splice(0, Math.ceil(c.items.length * 0.7)); this.carry = (this.carry || []).concat(take); c.rifled = true; if (raid.coop) raid.coop.sendLoot(c); raid.noise(this.pos, 8, 0.2, this); } this.lootTarget = null; this.state = 'roam'; this.t = 0.5; } break; }
+      case 'loot': { this.crouch = true; this.lootT -= dt; if (this.lootTarget) face = this.lootTarget; if (this.lootT <= 0) { const c = this.lootTarget; if (c && (!c.opened || c.pb) && !c.quest) { const take = c.items.splice(0, Math.ceil(c.items.length * 0.7)); this.carry = (this.carry || []).concat(take); c.rifled = true; if (raid.coop) raid.coop.sendLoot(c); raid.noise(this.pos, 8, 0.2, this); } this.lootTarget = null; this.state = 'roam'; this.t = 0.5; } break; }
       case 'wary': { face = p; this.h.alert = true; const d = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z); if (d < 12 && !this.goal) { const a = Math.atan2(this.pos.x - p.pos.x, this.pos.z - p.pos.z); this.setGoal(this.pos.x + Math.sin(a) * 8, this.pos.z + Math.cos(a) * 8, false); } speed = 1.8; if (this.goal && this._arrived(1.5)) this.goal = null; if (this.t <= 0 || raid.time - (this.lastSeenPlayer || 0) > 4) { this.state = 'roam'; this.t = 0.5; this.goal = null; } break; }
       case 'hide': { this.crouch = true; if (this.t <= 0 && this.dangerD < 46) this.t = 1; /* stay down while the machine is still close */ if (this.t <= 0) { this.state = this.prevState === 'loot' ? 'roam' : (this.prevState || 'roam'); if (this.state === 'hide') this.state = 'roam'; this.t = 1; } break; }
       case 'assist': { const T = this.aidT; if (!T || T.state === 'dead' || T.grab.mode !== 'lift' || this.t <= 0) { this.state = 'roam'; this.t = 1; this.aidT = null; break; } this.h.alert = true; const tip = T.grab.tent.tip; _aid.pos.set(tip.x, tip.y - 1.15, tip.z); face = _aid; this.react -= dt; this.burstCd -= dt;
@@ -150,7 +150,7 @@ export class Rival {
       }
     }
     if (!moved) h.reverse = false;
-    W.collide(this.pos, h.radius, 0, 1.7);
+    W.collide(this.pos, h.radius, 0, 1.7); if (raid.ow) raid.ow.keepOut(this);
     if (face) { const fp = face.pos || face; const want = Math.atan2(fp.x - this.pos.x, fp.z - this.pos.z); let dy = want - h.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.yaw += dy * Math.min(1, dt * 7); const dd = Math.hypot(fp.x - this.pos.x, fp.z - this.pos.z); h.pitch = Math.atan2(((fp.y || 0) + 1.2) - 1.4, dd || 1); } else h.pitch = 0;
     this.speedNow = moved; h.speed += (moved - h.speed) * Math.min(1, dt * 10); if (h.speed < 0.05) h.speed = 0; h.crouch = this.crouch; h.aiming = this.h.alert;
     // footsteps the player can hear

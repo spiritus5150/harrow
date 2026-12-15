@@ -20,7 +20,7 @@ export class Player {
     this.stats = { shots: 0, kills: 0, looted: 0, dmgTaken: 0 };
     this.flags = {};
   }
-  get concealed() { return !!this.hidden && !(this.hidden.spotted > 0); }
+  get concealed() { return !!this.safe || (!!this.hidden && !(this.hidden.spotted > 0)); }
   // which throwable the gadget button uses
   gadgetId() { const have = GADGETS.filter((g) => bagCount(this.bag, g)); if (!have.length) return null; if (!have.includes(this.gsel)) this.gsel = have[0]; return this.gsel; }
   cycleGadget() { const have = GADGETS.filter((g) => bagCount(this.bag, g)); if (have.length < 2) { if (!have.length) this.raid.toast('Nothing to throw'); return; } this.gsel = have[(have.indexOf(this.gadgetId()) + 1) % have.length]; this.raid.toast(ITEMS[this.gsel].n + ' ready'); this.raid.audio.play('item_equip', { vol: 0.6 }); this.raid.hud.dirty = true; }
@@ -28,7 +28,7 @@ export class Player {
   get weight() { let w = bagWeight(this.bag); for (const x of this.weapons) w += ITEMS[x.def.item].w; return w; }
 
   takeDamage(d, info = {}) {
-    if (this.dead || this.downed || this.raid.over) return;
+    if (this.dead || this.downed || this.raid.over || this.safe) return;
     if (info.type === 'bullet') { d *= 1 - this.armor; if (Math.random() < 0.3) this.bleed = Math.min(3, this.bleed + 1); }
     this.hp -= d; this.stats.dmgTaken += d; this.hurtT = Math.min(1, this.hurtT + d / 28);
     if (info.type !== 'heat' && info.type !== 'beam' && info.type !== 'bleed') { this.raid.audio.play('hurt_thud', { vol: 0.9 }); this.h.flinch(); this.raid.gfx.addShake(0.35); }
@@ -38,6 +38,11 @@ export class Player {
       if (co && co.anyUp) { this.hp = 1; this.bleed = 0; this.downed = true; this.downT = 45; this.cancelAction(); this.raid.hud.closePanels(); this.raid.hud.banner('YOU ARE DOWN', 'Another runner can pull you up', true); this.raid.audio.play('hurt_thud', { vol: 1 }); }
       else { this.hp = 0; this.dead = true; this.h.die(); this.raid.onPlayerDeath(info); }
     }
+  }
+  // open world: back on your feet inside the walls, with whatever the quartermaster hands out
+  respawn(at, kit) {
+    this.dead = false; this.downed = false; this.grabbed = null; this.caged = null; this.takenBy = null; this.hidden = null; this.h.revive(); this.h.downed = false; this.hp = this.maxHp; this.bleed = 0; this.stamina = 100; this.hurtT = 0; this.vy = 0; this.pos.set(at.x, 0, at.z); this.camYaw = at.yaw || 0; this.h.yaw = this.camYaw;
+    this.weapons = kit.weapons.map((id) => ({ id, def: WEAPONS[id], mag: WEAPONS[id].mag })); this.wi = 0; this.bag.length = 0; for (const s of kit.bag) this.bag.push({ id: s.id, n: s.n }); this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null); this.reloadT = 0; this.fireCd = 0.5; this.action = null; this.raid.hud.dirty = true;
   }
   dropped() { this.grabbed = null; this.gripSeen = undefined; this.vy = 0; }
   // carried off in a collector's basket: no second chance
@@ -153,9 +158,10 @@ export class Player {
           R.hud.dirty = true;
         }
       } else if ((w.def.auto ? input.held.fire : input.consume('fire')) && this.fireCd <= 0 && !this.action && !R.uiOpen) {
-        if (sprint) input.toggles.sprint = false;
+        if (this.safe) { this.fireCd = 0.6; R.toast('Weapons stay cold inside the walls'); } else
+        { if (sprint) input.toggles.sprint = false;
         if (w.mag <= 0) { R.audio.play('dry_fire', { vol: 0.7 }); this.fireCd = 0.3; if (bagCount(this.bag, w.def.ammo)) this.reload(); else R.toast('Out of ' + ITEMS[w.def.ammo].n); }
-        else this._fire(w);
+        else this._fire(w); }
       }
       if (!w.def.auto) input.pressed.fire = false;
     } else if (input.consume('fire')) R.toast('No weapon');

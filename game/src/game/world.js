@@ -83,8 +83,13 @@ export class World {
     // --- road grid
     const xs = [], zs = [];
     const waterZ = def.water ? -H + 78 : -H;
+    if (def.hqs) { // open world: the grid is laid evenly so each corner keeps a clear block for a squad's compound
+      const lay = (out, step) => { const a = -H + 46, b = H - 46, n = Math.max(2, Math.round((b - a) / step)); for (let i = 0; i <= n; i++) out.push(Math.round(a + (b - a) * i / n + (i > 0 && i < n ? (rng() - 0.5) * step * 0.22 : 0))); };
+      lay(xs, def.roads.step[0]); lay(zs, def.roads.step[1]);
+    } else {
     for (let x = -H + def.roads.step[0] * 0.55; x < H - 25; x += def.roads.step[0] * (0.85 + rng() * 0.3)) xs.push(Math.round(x));
     for (let z = waterZ + (def.water ? 14 : def.roads.step[1] * 0.55); z < H - 25; z += def.roads.step[1] * (0.85 + rng() * 0.3)) zs.push(Math.round(z));
+    }
     this.xs = xs; this.zs = zs; this.waterZ = waterZ; this.roadW = W;
     this.roadRects = [];
     for (const x of xs) this.roadRects.push({ x, z: (waterZ + H) / 2, hx: W / 2, hz: (H - waterZ) / 2, v: true });
@@ -96,6 +101,7 @@ export class World {
     // --- special zones
     this.crater = null;
     if (def.crater) { const cn = this.nodes.reduce((a, b) => (Math.hypot(a.x, a.z) < Math.hypot(b.x, b.z) ? a : b)); this.crater = { x: cn.x + (xs[1] - xs[0]) / 2 * 0, z: cn.z, r: 46 }; this.claim(this.crater.x, this.crater.z, 58, 58, 'crater'); }
+    this.hqs = []; if (def.hqs) this.buildHQs();
     let railZ = null;
     if (def.rail && zs.length > 2) { const j = Math.floor(zs.length / 2); railZ = (zs[j] + zs[j - 1]) / 2; this.railZ = railZ; this.claim(0, railZ, H, 9, 'rail'); }
     // --- blocks
@@ -144,13 +150,14 @@ export class World {
     this.playerSpawn = { x: spawnNode.x + sdx * 20 + (sdx ? 0 : 2.5), z: spawnNode.z + sdz * (def.water && sdz < 0 ? 0 : 20) + (sdz ? 0 : 2.5), yaw: Math.atan2(-sdx, -sdz) };
     if (def.tutorial) this.playerSpawn = { x: xs[0] + 2.5, z: -H + 22, yaw: 0 };
     const far = this.nodes.slice().sort((a, b) => Math.hypot(b.x - this.playerSpawn.x, b.z - this.playerSpawn.z) - Math.hypot(a.x - this.playerSpawn.x, a.z - this.playerSpawn.z));
-    const exN = [far[0]]; for (const n of far) { if (exN.length >= def.extracts) break; if (exN.every((e) => Math.hypot(e.x - n.x, e.z - n.z) > this.S * 0.45)) exN.push(n); }
+    let exN = [far[0]]; for (const n of far) { if (exN.length >= def.extracts) break; if (exN.every((e) => Math.hypot(e.x - n.x, e.z - n.z) > this.S * 0.45)) exN.push(n); }
     if (def.tutorial) { exN.length = 0; exN.push({ x: xs[0], z: H - 34 }); }
+    if (def.hqs) { const near = (x, z) => this.nodes.reduce((a, b) => (Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b)); const q = H * 0.5; exN = [near(0, q), near(q, 0), near(0, -q), near(-q, 0)]; }
     exN.forEach((n, k) => {
-      const useSubway = k === 0;
+      const useSubway = k === 0 && !def.hqs;
       const ox = n.x + this.roadW / 2 + 3.5, oz = n.z + this.roadW / 2 + 5;
       if (useSubway) { this.claim(ox, oz, 4, 6, 'ex'); this.place('subway_entrance', ox, oz, Math.PI, { noLoot: true }); this.extracts.push({ x: ox, z: oz - 3.2, name: 'Marlow Line stairwell', r: 3.2 }); (this.sites.subway_entrance = this.sites.subway_entrance || []).push({ x: ox, z: oz }); }
-      else { const hx2 = n.x + 3.2, hz2 = n.z - 3.4; this.place('hatch', hx2, hz2, this.rr() * 6, { noCol: true }); this.extracts.push({ x: hx2, z: hz2, name: 'Service hatch', r: 2.6 }); }
+      else { const hx2 = n.x + 3.2, hz2 = n.z - 3.4; this.place('hatch', hx2, hz2, this.rr() * 6, { noCol: true }); this.extracts.push({ x: hx2, z: hz2, name: def.hqs ? ['North', 'West', 'South', 'East'][k] + ' tunnel hatch' : 'Service hatch', r: 2.6 }); }
     });
     // --- crater set piece
     if (this.crater) {
@@ -187,6 +194,30 @@ export class World {
     onProgress && onProgress(1);
   }
 
+  // Four walled compounds, one in each corner. Slot order: NW, NE, SE, SW. Each has one gate, facing along the edge road.
+  buildHQs() {
+    const H = this.half, d = H - 22, hs = 14; const C = [[-d, d], [d, d], [d, -d], [-d, -d]];
+    C.forEach(([x, z], i) => {
+      const sx = Math.sign(x), sz = Math.sign(z); this.claim(x, z, hs + 1.5, hs + 1.5, 'hq');
+      const L = (lx, lz) => [x - sx * lx, z - sz * lz]; // local axes point at the middle of the map
+      // walls: seven slabs a side, the gate is the gap in the middle of the inward x face
+      for (let k = -3; k <= 3; k++) { const o = k * 4.1; this.place('concrete_wall', x + o, z + sz * hs, 0); this.place('concrete_wall', x + o, z - sz * hs, 0); this.place('concrete_wall', x + sx * hs, z + o, Math.PI / 2); if (k !== 0) this.place('concrete_wall', x - sx * hs, z + o, Math.PI / 2); }
+      for (const [cx, cz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) this.place('hesco', x + cx * (hs - 0.2), z + cz * (hs - 0.2), Math.PI / 4);
+      // above the slabs: nobody shoots or climbs over (flag 2 keeps it out of the walk grid; the slabs already block that)
+      this.addCol(x, z + sz * hs, hs + 1, 0.5, 0, 0, 7, 2); this.addCol(x, z - sz * hs, hs + 1, 0.5, 0, 0, 7, 2); this.addCol(x + sx * hs, z, 0.5, hs + 1, 0, 0, 7, 2); this.addCol(x - sx * hs, z + 8.6, 0.5, 6.2, 0, 0, 7, 2); this.addCol(x - sx * hs, z - 8.6, 0.5, 6.2, 0, 0, 7, 2);
+      const gate = { x: x - sx * hs, z }; const out = { x: x - sx * (hs + 5), z };
+      const bunks = []; for (let b = 0; b < 4; b++) { const [bx, bz] = L(-9, -7.5 + b * 5); this.place('tent', bx, bz, sx > 0 ? -Math.PI / 2 : Math.PI / 2); bunks.push({ x: bx - sx * 2.6, z: bz, px: bx, pz: bz }); }
+      const [fx, fz] = L(1, 0); this.place('campfire', fx, fz, 0); this.fires.push({ x: fx, y: 0.35, z: fz, on: true, camp: true });
+      const [stx, stz] = L(-2, -10.5); this.place('loot_military', stx, stz, 0, { noLoot: true }); this.place('pallet_stack', stx + 2.2, stz, 0); this.place('loot_locker', stx - 1.6, stz - 0.6, 0, { noLoot: true });
+      const [wx, wz] = L(-2, 10.5); this.place('generator', wx, wz, 0); this.place('loot_toolbox', wx + 1.8, wz, Math.PI, { noLoot: true }); this.place('cable_spool', wx - 2, wz + 0.4, 0);
+      const [hx, hz] = L(8, 9); this.place('hatch', hx, hz, 0, { noCol: true });
+      const [rx, rz] = L(8, -9); this.place('radio_set', rx, rz, 0); this.place('sandbag_wall', rx, rz - sz * 1.4, 0);
+      this.place('sandbag_wall', gate.x + sx * 2.4, gate.z + 3.4, Math.PI / 2); this.place('sandbag_wall', gate.x + sx * 2.4, gate.z - 3.4, Math.PI / 2);
+      const [px, pz] = L(4, 0);
+      this.hqs.push({ i, x, z, hs, sx, sz, gate, out, bunks, spawn: { x: px, z: pz, yaw: Math.atan2(-sx, 0) }, stash: { x: stx, z: stz + (stz > z ? -1.2 : 1.2) }, bench: { x: wx, z: wz + (wz > z ? -1.3 : 1.3) }, hatch: { x: hx, z: hz }, board: { x: rx - sx * 1.2, z: rz }, flag: { x: x - sx * (hs - 1.5), z: z + 3.6 } });
+    });
+  }
+  hqAt(x, z, pad = 0) { for (const h of this.hqs || []) if (Math.abs(x - h.x) < h.hs + pad && Math.abs(z - h.z) < h.hs + pad) return h; return null; }
   addBloom(x, z, scale, lootable) {
     const m = ['bloom_a', 'bloom_b', 'bloom_c'][Math.floor(this.rng() * 3)];
     if (lootable) { this.pendingLoot.push({ kind: 'alien', x, z, y: 0, yaw: this.rng() * 6.28, model: 'bloom_b', scale: Math.max(1, scale) }); this.blooms.push({ x, z, s: scale }); return; }
@@ -248,7 +279,7 @@ export class World {
     for (const blk of this.blocks) {
       const area = (blk.x1 - blk.x0) * (blk.z1 - blk.z0); const k = area / 1000;
       // survivor camp
-      const campFaction = (def.rivals || [])[Object.keys(campDone).length];
+      const campFaction = (def.campList || def.rivals || [])[Object.keys(campDone).length];
       if (!blk.edge && campFaction && !campDone[campFaction] && rng() < 0.5 || (wantCamp && !campDone[wantCamp] && !blk.edge && rng() < 0.6)) {
         const f = wantCamp && !campDone[wantCamp] ? wantCamp : campFaction;
         for (let t = 0; t < 12; t++) { const x = blk.x0 + 7 + rng() * (blk.x1 - blk.x0 - 14), z = blk.z0 + 7 + rng() * (blk.z1 - blk.z0 - 14); if (!this.rectFree(x, z, 6.5, 6.5, 0.5)) continue;

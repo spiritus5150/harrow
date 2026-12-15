@@ -12,6 +12,7 @@ import { Coop } from './coop.js';
 import { Extras } from './extras.js';
 import { perks, rep as magpieRep, DACE_LINES } from './people.js';
 import { figureGeo } from './tripodmodel.js';
+import { Open } from './open.js';
 import { Mats } from '../core/assets.js';
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3(), _hit = {};
@@ -32,6 +33,7 @@ export class Raid {
     // Dace remembers: bad blood voids the truce she offered
     this.truceFaction = mission.truce === 'magpie' && this.rep <= -3 ? null : (mission.truce || null);
     this.x = new Extras(this);
+    this.ow = opts.open ? new Open(this, opts.open) : null; // open-world rules, when this raid is one
   }
 
   async load(onProgress) {
@@ -41,13 +43,13 @@ export class Raid {
     await Promise.all(actorNames.map((n) => Assets.loadScene(n)));
     onProgress(0.15, 'Surveying ' + this.def.name);
     await this.world.build(this.mission, (p) => onProgress(0.15 + p * 0.7, 'Building the street'));
-    const W = this.world; this.x.initSpots();
+    const W = this.world; this.x.initSpots(); if (this.ow) this.ow.afterWorld();
     this.player = new Player(this, this.loadout, W.playerSpawn);
-    const opts = this.opts, net = this.app.net; const guest = !!(opts.coop && opts.coop.role === 'guest');
+    const opts = this.opts, net = this.ow ? this.ow.net : this.app.net; if (this.ow) opts.coop = this.ow.coopOpts(); const guest = !!(opts.coop && opts.coop.role === 'guest');
     if (net && net.ok && !this.tutorial && (guest || opts.coop)) this.coop = new Coop(this, net, opts.coop);
     if (!guest || !this.coop) this._spawnEnemies();
-    this._setupObjectives(); if (!guest || !this.coop) this._setDressing();
-    if (this.coop && guest) { onProgress(0.9, 'Finding your crew on the wire'); this.coop.joinNear = true; const ok = await this.coop.joinHost(); if (!ok) { this.coop.failJoin(); this._clearEnemies(); this._spawnEnemies(); this.joinFailed = true; } }
+    this._setupObjectives(); if ((!guest || !this.coop) && !this.ow) this._setDressing(); if (this.ow) this.ow.afterPlayer();
+    if (this.coop && guest) { onProgress(0.9, 'Finding your crew on the wire'); this.coop.joinNear = !this.ow; const ok = await this.coop.joinHost(); if (!ok) { this.coop.failJoin(); this._clearEnemies(); this._spawnEnemies(); this.joinFailed = true; } }
     if (this.coop && this.coop.isHost) this.coop.open();
     onProgress(0.92, 'Listening');
     await Promise.race([this.audio.preload(SFX_PRELOAD.concat([this.def.music, 'tension', 'combat', this.def.amb])), new Promise((r) => setTimeout(r, 9000))]);
@@ -62,6 +64,7 @@ export class Raid {
   }
 
   _spawnEnemies() {
+    if (this.ow) return this.ow.spawn();
     const W = this.world, def = this.def, ps = W.playerSpawn; const far = (n, d) => Math.hypot(n.x - ps.x, n.z - ps.z) > d;
     let nodes = W.nodes.filter((n) => far(n, 110)); if (!nodes.length) nodes = W.nodes.slice();
     const nG = this.mission.gleaners ?? def.gleaners ?? 0; const nT = def.tripods + nG; // collectors come on top of the hunters
@@ -116,16 +119,16 @@ export class Raid {
     return null;
   }
   get isGuest() { return !!(this.coop && !this.coop.isHost); }
-  nearestPlayer(pos) { const a = this.player; let best = a, bd = a.dead || a.downed ? 1e9 : Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z); if (this.coop) for (const b of this.coop.list) { if (b.dead || b.downed || !b.net) continue; const d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z); if (d < bd) { bd = d; best = b; } } return best; }
+  nearestPlayer(pos) { const a = this.player; let best = a, bd = a.dead || a.downed || a.safe ? 1e9 : Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z); if (this.coop) for (const b of this.coop.list) { if (b.dead || b.downed || !b.net || b.safe) continue; const d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z); if (d < bd) { bd = d; best = b; } } return best; }
   _clearEnemies() { const sc = this.gfx.scene; for (const T of this.tripods) if (T.group) sc.remove(T.group); for (const D of this.drones) if (D.group) sc.remove(D.group); for (const v of this.rivals) v.h.dispose(); this.tripods = []; this.drones = []; this.rivals = []; this.squads = []; this.boss = null; }
   dropLoot(x, z, kind, items, label, o = {}) {
     if (this.isGuest && !o.net && !o.mine) return null; // the host decides what the world drops
     const p = o.net ? [x, z] : (this.world.nearestFree(x, z) || [x, z]); const c = { id: this.world.loot.length, kind, x: p[0], y: 0, z: p[1], yaw: o.yaw !== undefined ? o.yaw : Math.random() * 6, items, opened: !!o.opened, label, dropped: true, mark: !!o.mark };
-    this.world.loot.push(c); if (this.coop && !o.net) this.coop.sendLootNew(c); this._addProp(kind === 'core' ? 'loot_alien_core' : 'loot_backpack', c.x, c.z, c.yaw); return c;
+    if (o.pb) c.pb = true; if (o.markLabel) c.markLabel = o.markLabel; this.world.loot.push(c); if (this.coop && !o.net) this.coop.sendLootNew(c); this._addProp(kind === 'core' ? 'loot_alien_core' : kind === 'weapon' ? 'loot_military' : kind === 'crate' ? 'loot_crate' : 'loot_backpack', c.x, c.z, c.yaw); return c;
   }
   spawnCore(tripod) { this.dropLoot(tripod.pos.x + 4, tripod.pos.z + 4, 'core', [{ id: 'core', n: 1 }, { id: 'shard', n: 2 + Math.floor(Math.random() * 3) }], 'Tripod Core Cradle', { mark: true }); }
   addFire(x, z, dur) { const f = { x, y: 0.2, z, on: true, t: dur, temp: true }; this.world.fires.push(f); this.tempFires.push(f); }
-  pickLootFor(r) { let best = null, bd = 80; for (const c of this.world.loot) { if (c.opened || c.rifled || c.claimed || c.kind === 'core' || c.kind === 'alien' || c.dropped) continue; const d = Math.hypot(c.x - r.pos.x, c.z - r.pos.z); if (d < bd && Math.random() < 0.6) { bd = d; best = c; } } if (best) { best.claimed = true; setTimeout(() => { best.claimed = false; }, 40000); } return best; }
+  pickLootFor(r) { let best = null, bd = 80; for (const c of this.world.loot) { if (c.pb ? (c.rifled || c.claimed || !c.items.length) : (c.opened || c.rifled || c.claimed || c.kind === 'core' || c.kind === 'alien' || c.dropped)) continue; if (this.ow && this.world.hqAt(c.x, c.z, 3)) continue; const d = Math.hypot(c.x - r.pos.x, c.z - r.pos.z); if (d < bd && Math.random() < 0.6) { bd = d; best = c; } } if (best) { best.claimed = true; setTimeout(() => { best.claimed = false; }, 40000); } return best; }
   pushFromActors(pl) { for (const r of this.rivals) { if (r.dead) continue; const dx = pl.pos.x - r.pos.x, dz = pl.pos.z - r.pos.z; const d = Math.hypot(dx, dz); if (d < 0.75 && d > 0.001) { const k = (0.75 - d) / d; pl.pos.x += dx * k; pl.pos.z += dz * k; } } }
 
   // ------------------------------------------------------------ events
@@ -151,17 +154,17 @@ export class Raid {
   onCagesOpen(T, n, vip, pos, net) {
     if (n > 0 || vip) this.x.spill(pos.x, pos.y, pos.z, n, vip); this.rescued += n; if (vip) this.vipFreed = true;
     if (n > 0 || vip) { this.hud.banner('THE BASKETS OPEN', vip ? 'Tomas is out' : n === 1 ? 'One person is running for the hatch' : n + ' people are running for the hatches', false); this.audio.sting('sting_discover', 0.8); }
-    if (!net) { this.x.add(6, null); if (this.coop) this.coop.send('free', { id: T.id, n, v: vip ? 1 : 0, p: [Math.round(pos.x), Math.round(pos.y), Math.round(pos.z)] }); }
+    if (!net) { if (this.ow && n > 0) this.ow.credit('free', this.nearestPlayer(pos), n); this.x.add(6, null); if (this.coop) this.coop.send('free', { id: T.id, n, v: vip ? 1 : 0, p: [Math.round(pos.x), Math.round(pos.y), Math.round(pos.z)] }); }
     this.hud.dirty = true; this._checkSteps();
   }
   onRivalFreed(v, by) { if (v.faction === 'magpie') this.repEv.freed++; v.makeFriend('thanks'); if (Math.hypot(v.pos.x - this.player.pos.x, v.pos.z - this.player.pos.z) < 80) this.toast(v.name + ' of the ' + v.F.n + ' is out of the basket'); }
   repChange() { const e = this.repEv; if (e.dace) return -10; return -Math.min(4, e.kills * 2) - e.broke + Math.min(1, e.trade) + Math.min(4, e.freed * 2) + (this.mission.id === 'm9' && this.done ? 1 : 0); }
   onDroneAlert(D) { this.toast('Lantern probe is calling a Tripod'); this.audio.play('detected_sting', { vol: 0.5, rate: 1.3 }); }
-  onDroneDeath(D) { if (!this.isGuest) this.kills.drone = (this.kills.drone || 0) + 1; this.player.flags.droneKilled = true; if (Math.random() < 0.5) this.dropLoot(D.pos.x, D.pos.z, 'alien', [{ id: 'elec', n: 1 + Math.floor(Math.random() * 2) }, ...(Math.random() < 0.4 ? [{ id: 'shard', n: 1 }] : [])], 'Lantern wreckage'); }
-  onTripodDeath(T) { if (!this.isGuest) { this.kills.tripod = (this.kills.tripod || 0) + 1; if (T.isMatriarch) this.kills.matriarch = 1; } this.hud.banner(T.isMatriarch ? 'THE MATRIARCH FALLS' : 'TRIPOD DOWN', T.isMatriarch ? '' : 'Its core is exposed', false); this.audio.sting('sting_discover'); this._checkSteps(); }
-  onRivalDeath(r, info) { this.kills[r.faction] = (this.kills[r.faction] || 0) + 1; if (info && info.from === this.player) { this.player.stats.kills++; this.hud.hitmarker(true); } if (info && info.from && info.from.isPlayer && r.faction === 'magpie' && r.squad.wronged) { this.repEv.kills++; if (r.leader) { this.repEv.dace = true; this.toast('Dace goes down. The Magpies will not forget it.'); } } this._checkSteps(); }
+  onDroneDeath(D) { if (!this.isGuest) { this.kills.drone = (this.kills.drone || 0) + 1; if (this.ow) this.ow.credit('drone', this.nearestPlayer(D.pos)); } this.player.flags.droneKilled = true; if (Math.random() < 0.5) this.dropLoot(D.pos.x, D.pos.z, 'alien', [{ id: 'elec', n: 1 + Math.floor(Math.random() * 2) }, ...(Math.random() < 0.4 ? [{ id: 'shard', n: 1 }] : [])], 'Lantern wreckage'); }
+  onTripodDeath(T) { if (!this.isGuest) { if (this.ow) this.ow.credit('tripod', this.nearestPlayer(T.pos)); this.kills.tripod = (this.kills.tripod || 0) + 1; if (T.isMatriarch) this.kills.matriarch = 1; } this.hud.banner(T.isMatriarch ? 'THE MATRIARCH FALLS' : 'TRIPOD DOWN', T.isMatriarch ? '' : 'Its core is exposed', false); this.audio.sting('sting_discover'); this._checkSteps(); }
+  onRivalDeath(r, info) { this.kills[r.faction] = (this.kills[r.faction] || 0) + 1; if (this.ow && info && info.from && info.from.isPlayer) this.ow.credit('scav', info.from); if (info && info.from === this.player) { this.player.stats.kills++; this.hud.hitmarker(true); } if (info && info.from && info.from.isPlayer && r.faction === 'magpie' && r.squad.wronged) { this.repEv.kills++; if (r.leader) { this.repEv.dace = true; this.toast('Dace goes down. The Magpies will not forget it.'); } } this._checkSteps(); }
   onPlayerDeath(info) {
-    if (this.over) return; this.over = true; if (this.coop) this.coop.leave('dead'); this.x.leave(); this.input.setEnabled(false); this.hud.closePanels(); this.audio.stopAllLoops(); this.audio.setMusic(null, 1); this.audio.sting('sting_death');
+    if (this.over) return; if (this.ow && this.ow.onDeath(info)) return; this.over = true; if (this.coop) this.coop.leave('dead'); this.x.leave(); this.input.setEnabled(false); this.hud.closePanels(); this.audio.stopAllLoops(); this.audio.setMusic(null, 1); this.audio.sting('sting_death');
     const cause = info.type === 'taken' ? 'Taken alive by a Gleaner' : info.type === 'fall' ? 'Fell from its grip' : info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'bleed' ? 'Bled out' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
     const taken = info.type === 'taken' && !this.mission.pen && !this.tutorial; // a closed basket is not the end: you wake in the Pens
     setTimeout(() => this.app.endRaid({ ok: false, cause, raid: this, taken }), 3200);
@@ -175,6 +178,7 @@ export class Raid {
     if (dir.y < 0) { const tg = -oy / dir.y; if (tg < best) { best = tg; kind = 'ground'; _n.set(0, 1, 0); } }
     const testHuman = (hm) => { if (hm === shooter || hm.dead) return; const px = hm.pos.x - ox, pz = hm.pos.z - oz; const dl = dir.x * dir.x + dir.z * dir.z; if (dl < 1e-6) return; const t = (px * dir.x + pz * dir.z) / dl; if (t < 0 || t > best) return; const cx = ox + dir.x * t - hm.pos.x, cz = oz + dir.z * t - hm.pos.z; const r = 0.42; if (cx * cx + cz * cz > r * r) return; const y = oy + dir.y * t - hm.pos.y; const hh = hm.crouch ? 1.25 : 1.8; if (y < 0 || y > hh) return; best = t; kind = 'human'; target = hm; this._hy = y / hh; };
     if (!shooter.isPlayer) { testHuman(this.player); if (this.coop) for (const q of this.coop.list) if (!q.downed && !q.dead) testHuman(q); }
+    else if (this.ow && shooter === this.player && this.coop) for (const q of this.coop.list) if (!q.dead && q.net && !q.safe && !this.ow.mate(q)) testHuman(q); // other squads' players
     for (const r of this.rivals) { if (shooter.isRival && r.faction === shooter.faction) continue; testHuman(r); }
     _a.set(ox, oy, oz);
     if (shooter.isPlayer) { for (const T of this.tripods) { const t = T.rayHit(_a, dir, best); if (t > 0) { best = t; kind = 'tripod'; target = T; } } for (const D of this.drones) { if (D.dead) continue; const t = D.rayHit(_a, dir, best); if (t > 0) { best = t; kind = 'drone'; target = D; } } }
@@ -183,6 +187,7 @@ export class Raid {
     if (this.coop && tracer && muzzle) this.coop.sendShot(muzzle, hp, wdef, !shooter.isPlayer);
     if (muzzle && tracer) this.fx.muzzleFlash(muzzle, dir, wdef.pellets ? 0.8 : wdef.dmg > 80 ? 0.9 : 0.5);
     const fall = best > wdef.range ? Math.max(0.35, 1 - (best - wdef.range) / wdef.range) : 1;
+    if (kind === 'human' && target.remote && shooter === this.player) { const head = this._hy > 0.86; this.ow.pvpHit(target, wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1), head, hp); this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), 'flesh'); this.audio.play('impact_flesh', { pos: hp, max: 80 }); this.hud.hitmarker(false, head); this.combatT = 10; return; }
     if (this.isGuest && shooter.isPlayer && target) { const head = kind === 'human' && this._hy > 0.86; const dmg = kind === 'human' ? wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1) : wdef.dmg * fall; this.coop.reportHit(kind, target, dmg, hp, head, wdef); this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), kind === 'human' ? 'flesh' : 'alien'); this.audio.play(kind === 'human' ? 'impact_flesh' : 'impact_alien', { pos: hp, max: 80 }); this.hud.hitmarker(false, head); this.combatT = 10; return; }
     if (kind === 'human') { const head = this._hy > 0.86; let dmg = wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1); if (!shooter.isPlayer && target.isPlayer) dmg *= 0.8; this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), 'flesh'); this.audio.play('impact_flesh', { pos: hp, max: 40 }); const was = target.dead; target.takeDamage(dmg, { type: 'bullet', from: shooter, head }); if (shooter.isPlayer) { this.hud.hitmarker(target.dead && !was, head); this.combatT = 10; } else if (target.isPlayer) { this.hud.damageFrom(shooter.pos); this.combatT = 10; } }
     else if (kind === 'tripod') { target.hit(hp, wdef.dmg * fall, wdef); this.hud.hitmarker(false); }
@@ -251,6 +256,7 @@ export class Raid {
       else if (st.type === 'rescue' || st.type === 'free') { for (const T of this.tripods) if (T.type === 'gleaner' && T.state !== 'dead' && (st.type === 'rescue' ? (T.vip || T.puppet) && !this.vipFreed : T.caught > 0)) out.push({ x: T.pos.x, z: T.pos.z, y: T.pos.y - 2, label: st.type === 'rescue' ? 'Tomas' : 'Full baskets', c: 'bad' }); }
       else if (st.type === 'kill') { if (st.what === 'drone') { for (const D of this.drones) if (!D.dead && Math.hypot(D.pos.x - this.player.pos.x, D.pos.z - this.player.pos.z) < 120) out.push({ x: D.pos.x, z: D.pos.z, y: D.pos.y, label: '', c: 'bad' }); } else if (st.what === 'matriarch' && this.boss) out.push({ x: this.boss.pos.x, z: this.boss.pos.z, y: this.boss.pos.y, label: 'Matriarch', c: 'bad' }); else for (const r of this.rivals) if (!r.dead && r.faction === st.what && Math.hypot(r.pos.x - this.player.pos.x, r.pos.z - this.player.pos.z) < 140) out.push({ x: r.pos.x, z: r.pos.z, y: 2, label: '', c: 'bad' }); }
     }
+    if (this.ow) return this.ow.targets(out);
     if (this.coop) for (const pt of this.coop.list) if (!pt.dead && pt.net) out.push({ x: pt.pos.x, z: pt.pos.z, y: 2.1, label: pt.downed ? 'RUNNER DOWN' : 'Runner', c: pt.downed ? 'bad' : 'ex' });
     const showEx = (!this.mission.silent && (this.done || this.app.save.data.upgrades.radio >= 1)) || this.mission.pen || this.timeTotal && this.timeLeft < 240 || (this.tut && TUTORIAL[this.tut.i]?.id === 'extract') || (!st && !this.tut);
     if (showEx) for (const e of W.extracts) out.push({ x: e.x, z: e.z, y: 1.5, label: e.name, c: 'ex' });
@@ -264,9 +270,10 @@ export class Raid {
     if (!this.uiOpen && !p.action && !p.dead && !p.downed) {
       for (const c of W.loot) { const d = Math.hypot(c.x - p.pos.x, c.z - p.pos.z); if (d < bd) { bd = d; best = { type: 'loot', c, label: (c.opened ? 'OPEN ' : 'SEARCH ') + (c.label || LOOT_NAMES[c.kind] || 'container').toUpperCase(), time: c.opened ? 0.25 : 1.3 * this.perk.searchMul }; } }
       for (const u of this.useSites) { if (u.done || u.step !== this.currentStep()) continue; const d = Math.hypot(u.x - p.pos.x, u.z - p.pos.z); if (d < 3) { bd = d; best = { type: 'use', u, label: u.step.prop === 'beacon' ? 'ARM PULSE BEACON' : 'START RECORDING', time: u.step.time }; } }
-      if (this.coop) for (const pt of this.coop.list) if (pt.downed && !pt.dead && Math.hypot(pt.pos.x - p.pos.x, pt.pos.z - p.pos.z) < 2.8) { best = { type: 'revive', label: 'REVIVE PARTNER', time: 4, pt }; bd = 0; break; }
+      if (this.coop) for (const pt of this.coop.list) if (pt.downed && !pt.dead && (!this.ow || this.ow.mate(pt)) && Math.hypot(pt.pos.x - p.pos.x, pt.pos.z - p.pos.z) < 2.8) { best = { type: 'revive', label: 'REVIVE PARTNER', time: 4, pt }; bd = 0; break; }
       for (const e of W.extracts) { if (best && best.type === 'revive') break; const d = Math.hypot(e.x - p.pos.x, e.z - p.pos.z); if (d < e.r + 0.8) { best = { type: 'extract', e, label: this.done || !this.steps.length ? 'EXTRACT' : 'EXTRACT (objective incomplete)', time: this.tut ? 2.5 : this.x.extractTime(5) }; bd = 0; } }
-      if (!best && !this.isGuest && !p.hidden) {
+      if (this.ow) best = this.ow.interact(best, p);
+      if (!best && !this.isGuest && !p.hidden && !this.ow) {
         // people: trade with a crew that has lowered its guns, or lower yours first
         let tr = null, hail = null, hd = 32; for (const v of this.rivals) { if (v.dead || v.caged || v.grabbed || v.hostile || v.state === 'flee' || v.state === 'combat') continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z); if ((v.truce || v.ally) && d < 3.2) tr = v; else if (!v.truce && !v.squad.hailed && d < hd && d > 2 && W.los(p.pos.x, 1.5, p.pos.z, v.pos.x, 1.5, v.pos.z)) { hd = d; hail = v; } }
         if (tr) best = { type: 'trade', key: tr, v: tr, label: 'TRADE WITH ' + tr.name.toUpperCase(), time: 0.35 };
@@ -289,10 +296,12 @@ export class Raid {
         else if (best.type === 'alarm') this.x.rigAlarm(best.sp);
         else if (best.type === 'hail') best.v.hailedBy(p);
         else if (best.type === 'trade') this.hud.openTrade(best.v);
+        else if (best.type === 'ow') this.ow.use(best);
       }
     } else if (this.interT > 0) { this.interT = 0; this.hud.progress(null); this.audio.stopLoop('use'); }
   }
   takeItem(c, idx) {
+    if (c.stash) { this.ow.stashTake(c, idx); return false; }
     const p = this.player, it = c.items[idx]; if (!it) return false; const def = ITEMS[it.id];
     if (it.id === 'note') { c.items.splice(idx, 1); const have = this.app.save.data.pages; const pen = !!this.mission.pen; const pool = PAGES.map((_, i) => i).filter((i) => !have.includes(i) && !this.notes.includes(i) && (PAGES[i][2] === 'pen') === pen); if (this.coop) this.coop.sendLoot(c); if (pool.length) { const k = pool[Math.floor(Math.random() * pool.length)]; this.notes.push(k); if (this.coop) this.coop.send('page', { k }); this.hud.showPage(PAGES[k]); this.audio.sting('sting_discover', 0.7); } else this.toast('A page, too burnt to read'); return true; }
     if (def.cat === 'weapon' && p.weapons.length < 2) { c.items.splice(idx, 1); const w = { id: def.weapon, def: WEAPONS[def.weapon], mag: 0 }; p.weapons.push(w); if (this.coop) this.coop.sendLoot(c); if (p.weapons.length === 1) { p.wi = 0; p.h.setWeapon(w.id); } this.audio.play('item_equip'); this.toast(def.n + ' equipped'); p.flags.tookItem = true; this.hud.dirty = true; if (bagCount(p.bag, w.def.ammo) && p.weapon === w) p.reload(); return true; }
@@ -303,10 +312,10 @@ export class Raid {
     const w = p.weapon; if (w && w.mag === 0 && it.id === w.def.ammo && p.reloadT <= 0) p.reload();
     return true;
   }
-  dropItem(idx, c) { const p = this.player, s = p.bag[idx]; if (!s) return; if (ITEMS[s.id].cat === 'quest') { this.toast('You are not leaving that behind'); return; } p.bag.splice(idx, 1); if (c) { c.items.push(s); if (this.coop) this.coop.sendLoot(c); } else this.dropLoot(p.pos.x + Math.sin(p.camYaw) * 0.8, p.pos.z + Math.cos(p.camYaw) * 0.8, 'body', [s], 'Dropped pack', { mine: true, opened: true }); this.audio.play('item_drop'); this.hud.dirty = true; this._checkSteps(); }
+  dropItem(idx, c) { if (c && c.stash) { this.ow.stashPut(idx); return; } const p = this.player, s = p.bag[idx]; if (!s) return; if (ITEMS[s.id].cat === 'quest') { this.toast('You are not leaving that behind'); return; } p.bag.splice(idx, 1); if (c) { c.items.push(s); if (this.coop) this.coop.sendLoot(c); } else this.dropLoot(p.pos.x + Math.sin(p.camYaw) * 0.8, p.pos.z + Math.cos(p.camYaw) * 0.8, 'body', [s], 'Dropped pack', { mine: true, opened: true }); this.audio.play('item_drop'); this.hud.dirty = true; this._checkSteps(); }
 
   extract(finale) {
-    if (this.over) return; this.over = true; this.x.leave(); if (this.coop) this.coop.leave('extract'); this.input.setEnabled(false); this.hud.closePanels(); this.player.flags.extracted = true; this.audio.stopAllLoops(); this.audio.play('hatch_open'); this.audio.setMusic(null, 1.5); this.audio.sting('sting_extracted');
+    if (this.over) return; if (this.ow) return this.ow.extract(); this.over = true; this.x.leave(); if (this.coop) this.coop.leave('extract'); this.input.setEnabled(false); this.hud.closePanels(); this.player.flags.extracted = true; this.audio.stopAllLoops(); this.audio.play('hatch_open'); this.audio.setMusic(null, 1.5); this.audio.sting('sting_extracted');
     setTimeout(() => this.app.endRaid({ ok: true, complete: this.done || (this.tutorial && this.tut.i >= TUTORIAL.length - 1), raid: this, finale }), finale ? 1500 : 1800);
   }
 
@@ -335,16 +344,16 @@ export class Raid {
       for (const T of this.tripods) T.update(dt);
       for (const D of this.drones) D.update(dt);
       for (const r of this.rivals) r.update(dt);
-      this._gadgets(dt); this._interact(dt); this.x.update(dt);
+      this._gadgets(dt); this._interact(dt); this.x.update(dt); if (this.ow) this.ow.update(dt);
       if (this.tut) this._tutorial(dt);
       if (this.input.consume('bag')) { if (this.uiOpen) this.hud.closePanels(); else this.hud.openLoot(null); }
       if (this.input.consume('pause')) this.app.pause();
       const st = this.currentStep(); if (st && st.type === 'reach') this._checkSteps();
       // raid clock
       if (this.timeTotal) { const before = this.timeLeft; this.timeLeft = Math.max(0, this.timeLeft - dt);
-        if (before > 180 && this.timeLeft <= 180) { this.hud.warn('THE SWEEP BEGINS IN 3:00', 4); this.radio([['wren', 'Runner — they\'re forming up for a sweep. Three minutes. Be underground before then.']]); }
-        if (before > 0 && this.timeLeft <= 0 && !this.sweep) { this.sweep = true; this.hud.warn('THE SWEEP', 5); this.audio.play('tripod_hymn', { vol: 1 }); }
-        if (this.sweep && !this.isGuest) { this.sweepT = (this.sweepT || 0) - dt; if (this.sweepT <= 0) { this.sweepT = 6; for (const T of this.tripods) if (T.state !== 'dead' && T.state !== 'hunt' && T.state !== 'stunned') { T.lastKnown.copy(p.pos); T.target = p; T.suspicion = 1; T.setState('hunt'); } } }
+        if (before > 180 && this.timeLeft <= 180) { this.hud.warn('THE SWEEP BEGINS IN 3:00', 4); this.radio([['wren', this.ow ? 'All crews — they\'re forming up for a sweep. Three minutes. Be inside your walls with your haul before then, or it stays out there with you.' : 'Runner — they\'re forming up for a sweep. Three minutes. Be underground before then.']]); }
+        if ((before > 0 || this.ow) && this.timeLeft <= 0 && !this.sweep) { this.sweep = true; this.hud.warn('THE SWEEP', 5); this.audio.play('tripod_hymn', { vol: 1 }); }
+        if (this.sweep && !this.isGuest) { this.sweepT = (this.sweepT || 0) - dt; if (this.sweepT <= 0) { this.sweepT = 6; for (const T of this.tripods) if (T.state !== 'dead' && T.state !== 'hunt' && T.state !== 'stunned') { const tg = this.ow ? this.nearestPlayer(T.pos) : p; if (tg.concealed || tg.dead) continue; T.lastKnown.copy(tg.pos); T.target = tg; T.suspicion = 1; T.setState('hunt'); } } }
       }
       // temp fires burn
       for (let i = this.tempFires.length - 1; i >= 0; i--) { const f = this.tempFires[i]; f.t -= dt; if (f.t <= 0) { f.on = false; this.tempFires.splice(i, 1); const k = this.world.fires.indexOf(f); if (k >= 0) this.world.fires.splice(k, 1); continue; } if (Math.hypot(f.x - p.pos.x, f.z - p.pos.z) < 1.2) p.takeDamage(14 * dt, { type: 'heat' }); }
@@ -381,7 +390,7 @@ export class Raid {
     return { bag, weapons: p.weapons.map((w) => w.def.item), value: bagValue(bag) };
   }
   dispose() {
-    if (this.coop && !this.over) this.coop.leave('left'); if (this.coop) this.coop.disposeAll();
+    if (this.coop && !this.over) this.coop.leave('left'); if (this.coop) this.coop.disposeAll(); if (this.ow) this.ow.dispose();
     this.disposed = true; this.hud.end(); this.audio.stopAllLoops(); this.gfx.onThunder = null;
     for (const t of this.tripods) t.dispose(); for (const d of this.drones) d.dispose(); for (const r of this.rivals) r.dispose(); for (const g of this.gadgets) this.gfx.scene.remove(g.mesh); for (const g of this.dynamic) this.gfx.scene.remove(g);
     this.x.dispose(); if (this.player) this.player.dispose(); if (this.world) this.world.dispose(); this.fx.clear();

@@ -67,6 +67,7 @@ export class Human {
   kick() { this.fireKick = 1; if (this.has('fire') && false) this.play('fire', 0.05); }
   flinch() { this.hitFlinch = 1; }
   die() { if (this.dead) return; this.dead = true; if (this.has('death')) this.play('death', 0.12); else if (this.fallback) this.fallback.rotation.x = -Math.PI / 2, this.fallback.position.y = 0.3; }
+  revive() { if (!this.dead) return; this.dead = false; this.downed = false; this.anim = ''; if (this.fallback) { this.fallback.rotation.x = 0; this.fallback.position.y = 0; } }
   update(dt) {
     this.root.rotation.y = this.yaw;
     if (this.mixer) {

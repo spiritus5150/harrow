@@ -78,7 +78,7 @@ export class Input {
     document.addEventListener('touchmove', (e) => { if (this.enabled) e.preventDefault(); }, { passive: false });
   }
   _bindKeys() {
-    const map = { KeyE: 'interact', KeyR: 'reload', KeyQ: 'heal', KeyC: 'crouch', Tab: 'bag', KeyG: 'gadget', KeyF: 'swap', Digit1: 'w1', Digit2: 'w2', Escape: 'pause', KeyX: 'gsel', KeyV: 'hide', KeyM: 'bag' };
+    const map = { KeyE: 'interact', KeyR: 'reload', KeyQ: 'heal', KeyC: 'crouch', Tab: 'bag', KeyG: 'gadget', KeyF: 'swap', Digit1: 'w1', Digit2: 'w2', Escape: 'pause', KeyX: 'gsel', KeyV: 'hide', KeyM: 'bag', KeyT: 'ping', KeyH: 'hail' };
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Tab') e.preventDefault();
       if (!this.enabled && e.code !== 'Escape' && e.code !== 'Tab') return;

@@ -12,6 +12,7 @@
   },
   "devDependencies": {
     "esbuild": "*",
-    "peer": "^1.0.2"
+    "peer": "^1.0.2",
+    "wrangler": "^4.173.1"
   }
 }

@@ -1,0 +1,143 @@
+// HARROW open-world server. One Worker, two Durable Object classes:
+//   Hub   - accounts, squads, the shared HQ stash and upgrades, daily HQ rotation, matchmaking, leaderboard (HTTP JSON)
+//   Match - one raid: admits players, relays their state and events over WebSockets, arbitrates player-vs-player damage
+// The AI (Scavengers, Tripods) is simulated on one connected player's device, chosen by the match; see README.
+import { DurableObject } from 'cloudflare:workers';
+import { ITEMS, RECIPES } from '../src/game/data.js';
+import { OPEN_MAPS, SQUAD_MAX, MATCH_SQUADS, MATCH_TIME, JOIN_CUTOFF, HQ_UP, ROOM, contractsFor, ptDay, seasonOf } from '../src/game/opendata.js';
+
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Max-Age': '86400' };
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', ...CORS } });
+const ID = /^[a-z0-9]{8,24}$/, CODE = /^[A-HJ-NP-Z]{4}$/, ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const clean = (s, n) => String(s || '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, n);
+const rid = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map((b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); };
+const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const value = (id, n) => (ITEMS[id] ? (ITEMS[id].v || 0) * n : 0);
+const pairs = (a) => { const out = []; if (Array.isArray(a)) for (const x of a.slice(0, 60)) { if (!Array.isArray(x)) continue; const id = String(x[0]), n = Math.floor(+x[1]); if (ITEMS[id] && ITEMS[id].cat !== 'quest' && n > 0 && n <= 999) out.push([id, n]); } return out; };
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (url.pathname === '/') return json({ ok: true, name: 'harrow', day: ptDay() });
+    if (url.pathname === '/api' && req.method === 'POST') return env.HUB.get(env.HUB.idFromName('hub')).fetch(req);
+    const m = /^\/match\/([a-z0-9]{6,20})$/.exec(url.pathname);
+    if (m) { if (req.headers.get('Upgrade') !== 'websocket') return json({ err: 'websocket' }, 426); return env.MATCH.get(env.MATCH.idFromName(m[1])).fetch(req); }
+    return json({ err: 'not found' }, 404);
+  },
+};
+
+// ---------------------------------------------------------------------------------------------- Hub
+export class Hub extends DurableObject {
+  constructor(ctx, env) { super(ctx, env); this.S = ctx.storage; this.matches = null; }
+  async player(id) { return (await this.S.get('p:' + id)) || null; }
+  async squad(id) { if (!id) return null; const s = await this.S.get('s:' + id); if (!s) return null; const sea = seasonOf(ptDay()); if (s.season !== sea) { s.season = sea; s.stash = {}; s.up = {}; s.pts = 0; s.kills = 0; s.banked = 0; s.claimed = {}; await this.S.put('s:' + id, s); } return s; }
+  async save(s) { await this.S.put('s:' + s.id, s); }
+  // today's HQ for a squad: fixed until midnight Pacific, never the same one two days running, spread evenly over the four
+  async hqFor(s) {
+    const day = ptDay(); if (s.hq && s.hq.day === day) return s.hq.slot;
+    const use = (await this.S.get('hq:' + day)) || [0, 0, 0, 0]; const prev = s.hq ? s.hq.slot : -1; let best = -1;
+    for (let k = 0; k < 4; k++) { const i = (k + hash(s.id + day)) % 4; if (i === prev) continue; if (best < 0 || use[i] < use[best]) best = i; }
+    use[best]++; await this.S.put('hq:' + day, use); s.hq = { day, slot: best }; await this.save(s); return best;
+  }
+  view(s, P) { if (!s) return null; return { id: s.id, code: s.code, name: s.name, members: s.members, stash: s.stash, up: s.up, pts: s.pts || 0, kills: s.kills || 0, banked: s.banked || 0, hq: s.hq || null, rooms: s.rooms || {}, cap: HQ_UP.vault.cap[(s.up && s.up.vault) || 0], season: s.season, leader: s.members[0] && s.members[0].id === P.id }; }
+  async newSquad(P, name) { let code; for (let i = 0; i < 30; i++) { code = Array.from({ length: 4 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join(''); if (!(await this.S.get('code:' + code))) break; }
+    const s = { id: rid(10), code, name: clean(name, 20) || P.name + '\'s crew', members: [{ id: P.id, name: P.name }], stash: {}, up: {}, pts: 0, kills: 0, banked: 0, claimed: {}, rooms: {}, season: seasonOf(ptDay()), made: Date.now() };
+    await this.S.put('code:' + code, s.id); await this.save(s); P.squad = s.id; await this.S.put('p:' + P.id, P); return s; }
+  async leave(P) { const s = await this.squad(P.squad); P.squad = null; await this.S.put('p:' + P.id, P); if (!s) return; s.members = s.members.filter((m) => m.id !== P.id); if (!s.members.length) { await this.S.delete('s:' + s.id); await this.S.delete('code:' + s.code); } else await this.save(s); }
+  async loadMatches() { if (!this.matches) this.matches = (await this.S.get('matches')) || []; const now = Date.now(); const n = this.matches.length; this.matches = this.matches.filter((m) => m.ends > now); if (this.matches.length !== n) await this.S.put('matches', this.matches); return this.matches; }
+
+  async fetch(req) {
+    let b; try { b = await req.json(); } catch (e) { return json({ err: 'bad json' }, 400); }
+    const op = String(b.op || '');
+    // match -> hub (internal calls carry the shared secret the hub handed that match)
+    if (op === 'm_stat') { const ms = await this.loadMatches(); const m = ms.find((x) => x.id === b.match && x.secret === b.secret); if (!m) return json({ err: 'match' }, 403);
+      if (b.kill) { const s = await this.squad(b.kill.sid); if (s) { s.kills = (s.kills || 0) + 1; s.pts = (s.pts || 0) + (b.kill.bounty ? 180 : 60); await this.save(s); } const p = await this.player(b.kill.pid); if (p) { p.kills = (p.kills || 0) + 1; await this.S.put('p:' + p.id, p); } }
+      if (b.left) { m.live = Math.max(0, b.live | 0); await this.S.put('matches', ms); }
+      return json({ ok: true }); }
+    if (!ID.test(String(b.id || '')) || !ID.test(String(b.key || ''))) return json({ err: 'id' }, 400);
+    let P = await this.player(b.id);
+    if (op === 'hello') { if (!P) { P = { id: b.id, key: b.key, name: clean(b.name, 16) || 'Runner', squad: null, kills: 0, made: Date.now() }; } else if (P.key !== b.key) return json({ err: 'key' }, 403); if (b.name) P.name = clean(b.name, 16) || P.name; await this.S.put('p:' + P.id, P); }
+    if (!P || P.key !== b.key) return json({ err: 'key' }, 403);
+    let s = await this.squad(P.squad); if (P.squad && !s) { P.squad = null; await this.S.put('p:' + P.id, P); }
+    if (s) { const me = s.members.find((m) => m.id === P.id); if (!me) { s = null; P.squad = null; await this.S.put('p:' + P.id, P); } else if (me.name !== P.name) { me.name = P.name; await this.save(s); } }
+    const out = (x = {}) => json({ ok: true, me: { id: P.id, name: P.name, kills: P.kills || 0, room: P.room || null, scavAt: P.scavAt || 0 }, squad: this.view(s, P), day: ptDay(), now: Date.now(), ...x });
+    const need = () => { if (!s) throw new Error('no squad'); };
+    try {
+      switch (op) {
+        case 'hello': case 'state': return out();
+        case 'squad_new': if (s) await this.leave(P); s = await this.newSquad(P, b.name); return out();
+        case 'squad_join': { const code = String(b.code || '').toUpperCase(); if (!CODE.test(code)) return json({ err: 'A squad code is four letters.' }); const sid = await this.S.get('code:' + code); const t = await this.squad(sid); if (!t) return json({ err: 'No squad with that code.' }); if (t.id === P.squad) return out(); if (t.members.length >= SQUAD_MAX) return json({ err: 'That squad is full.' });
+          if (s) await this.leave(P); t.members.push({ id: P.id, name: P.name }); await this.save(t); P.squad = t.id; await this.S.put('p:' + P.id, P); s = t; return out(); }
+        case 'squad_leave': if (s) await this.leave(P); s = null; return out();
+        case 'squad_name': need(); s.name = clean(b.name, 20) || s.name; await this.save(s); return out();
+        case 'room': { const r = b.room || {}; P.room = { banner: Math.max(0, Math.min(ROOM.banner.length - 1, r.banner | 0)), light: Math.max(0, Math.min(ROOM.light.length - 1, r.light | 0)), kit: Math.max(0, Math.min(ROOM.kit.length - 1, r.kit | 0)), motto: clean(r.motto, 40) }; await this.S.put('p:' + P.id, P); if (s) { s.rooms = s.rooms || {}; s.rooms[P.id] = P.room; await this.save(s); } return out(); }
+        // the shared stash: put things in, take things out. Net value banked is the squad's score.
+        case 'stash': { need(); const put = pairs(b.put), take = pairs(b.take); const st = s.stash; const cap = HQ_UP.vault.cap[s.up.vault || 0]; let dv = 0; const got = [], kept = [];
+          for (const [id, n] of take) { const k = Math.min(n, st[id] || 0); if (k > 0) { st[id] -= k; if (!st[id]) delete st[id]; dv -= value(id, k); got.push([id, k]); } }
+          for (const [id, n] of put) { if (!(id in st) && Object.keys(st).length >= cap) continue; st[id] = Math.min(9999, (st[id] || 0) + n); dv += value(id, n); kept.push([id, n]); }
+          s.banked = Math.max(0, (s.banked || 0) + dv); if (dv > 0) s.pts = (s.pts || 0) + Math.round(dv / 4); await this.save(s); return out({ got, kept, dv }); }
+        case 'up': { need(); const k = String(b.k); const U = HQ_UP[k]; if (!U) return json({ err: 'upgrade' }); const lv = s.up[k] || 0; const cost = U.cost[lv]; if (!cost) return json({ err: 'Already complete.' }); for (const c in cost) if ((s.stash[c] || 0) < cost[c]) return json({ err: 'The stash is short of materials.' });
+          for (const c in cost) { s.stash[c] -= cost[c]; if (!s.stash[c]) delete s.stash[c]; } s.up[k] = lv + 1; await this.save(s); return out(); }
+        case 'craft': { need(); const r = RECIPES.find((x) => x.id === b.r); if (!r || r.tier > (s.up.workshop || 0)) return json({ err: 'The workshop cannot make that yet.' }); for (const c in r.cost) if ((s.stash[c] || 0) < r.cost[c]) return json({ err: 'The stash is short of materials.' });
+          for (const c in r.cost) { s.stash[c] -= r.cost[c]; if (!s.stash[c]) delete s.stash[c]; } s.stash[r.out] = (s.stash[r.out] || 0) + r.n; await this.save(s); return out(); }
+        case 'claim': { need(); const ms = await this.loadMatches(); const m = ms.find((x) => x.id === b.match); const slot = m ? Object.keys(m.slots).find((k) => m.slots[k] === s.id) : undefined; if (!m || slot === undefined) return json({ err: 'match' }); const i = b.i | 0; const c = contractsFor(m.seed, +slot)[i]; const key = m.id + ':' + i; if (!c || s.claimed[key]) return json({ err: 'Already paid.' });
+          s.claimed[key] = 1; const ks = Object.keys(s.claimed); if (ks.length > 40) for (const k of ks.slice(0, ks.length - 40)) delete s.claimed[k]; for (const id in c.reward) s.stash[id] = (s.stash[id] || 0) + c.reward[id]; s.pts = (s.pts || 0) + c.pts; await this.save(s); return out({ paid: c.reward, pts: c.pts }); }
+        case 'scav': { const now = Date.now(); if (now - (P.scavAt || 0) < 15 * 60000) return json({ err: 'The Scavengers will not take you again so soon.', wait: 15 * 60000 - (now - P.scavAt) }); P.scavAt = now; await this.S.put('p:' + P.id, P); return out(); }
+        case 'lb': { const list = await this.S.list({ prefix: 's:', limit: 500 }); const sea = seasonOf(ptDay()); const rows = []; for (const [, q] of list) if (q.season === sea && (q.pts || 0) > 0) rows.push({ name: q.name, pts: q.pts || 0, kills: q.kills || 0, banked: q.banked || 0, n: q.members.length, mine: !!s && q.id === s.id }); rows.sort((a, c) => c.pts - a.pts); return out({ season: sea, top: rows.slice(0, 20) }); }
+        // find a raid: a match has one squad per HQ; yours is fixed for the day
+        case 'find': { if (!s) s = await this.newSquad(P, ''); const map = OPEN_MAPS[b.map] && OPEN_MAPS[b.map].live ? b.map : 'suburb'; const slot = await this.hqFor(s); const ms = await this.loadMatches(); const now = Date.now();
+          let m = ms.find((x) => x.map === map && x.slots[slot] === s.id && x.ends - now > 60000) || ms.find((x) => x.map === map && x.slots[slot] === undefined && x.ends - now > JOIN_CUTOFF * 1000 && Object.keys(x.slots).length < MATCH_SQUADS);
+          if (!m) { m = { id: rid(10), secret: rid(16), map, seed: Math.floor(Math.random() * 1e6), made: now, ends: now + MATCH_TIME * 1000, slots: {}, live: 0 }; ms.push(m); }
+          m.slots[slot] = s.id; await this.S.put('matches', ms);
+          const ticket = rid(16); const r = await this.env.MATCH.get(this.env.MATCH.idFromName(m.id)).fetch('https://match/admit', { method: 'POST', body: JSON.stringify({ match: m.id, secret: m.secret, map, seed: m.seed, ends: m.ends, pid: P.id, name: P.name, sid: s.id, sname: s.name, slot, ticket, scav: b.scav ? 1 : 0 }) });
+          if (!r.ok) return json({ err: 'The raid would not take you. Try again.' });
+          return out({ match: { id: m.id, map, seed: m.seed, ends: m.ends, slot, ticket, squads: Object.keys(m.slots).length } }); }
+      }
+    } catch (e) { return json({ err: e.message || 'failed' }); }
+    return json({ err: 'op' }, 400);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- Match
+export class Match extends DurableObject {
+  constructor(ctx, env) { super(ctx, env); this.info = null; this.adm = new Map(); this.socks = new Map(); this.pres = new Map(); this.kills = {}; this.pk = {}; this.joinN = 0; }
+  async meta() { if (!this.info) this.info = (await this.ctx.storage.get('info')) || null; return this.info; }
+  hub(body) { const I = this.info; return this.env.HUB.get(this.env.HUB.idFromName('hub')).fetch('https://hub/api', { method: 'POST', body: JSON.stringify({ ...body, match: I.id, secret: I.secret }) }).catch(() => {}); }
+  tx(ws, m) { try { ws.send(JSON.stringify(m)); } catch (e) { /* closing */ } }
+  all(m, except) { const s = JSON.stringify(m); for (const [id, c] of this.socks) if (id !== except) { try { c.ws.send(s); } catch (e) { /* closing */ } } }
+  roster() { return [...this.socks.values()].map((c) => ({ id: c.id, name: c.name, sid: c.sid, slot: c.slot, sname: c.sname, scav: c.scav })); }
+  host() { let h = null; for (const c of this.socks.values()) { const g = (this.pres.get(c.id) || {}).g; if (g && g.host && (!h || c.n < h.n)) h = c; } return h; }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === '/admit') { const b = await req.json(); let I = await this.meta(); if (!I) { I = this.info = { id: b.match, secret: b.secret, map: b.map, seed: b.seed, ends: b.ends }; await this.ctx.storage.put('info', I); await this.ctx.storage.setAlarm(b.ends + 45000); } if (I.secret !== b.secret) return json({ err: 'secret' }, 403);
+      if (this.socks.size + this.adm.size >= 16 && !this.adm.has(b.pid) && !this.socks.has(b.pid)) return json({ err: 'full' }, 409);
+      this.adm.set(b.pid, { id: b.pid, name: b.name, sid: b.sid, sname: b.sname, slot: b.slot, ticket: b.ticket, scav: b.scav ? 1 : 0, at: Date.now() }); return json({ ok: true }); }
+    const I = await this.meta(); const pid = url.searchParams.get('id'), ticket = url.searchParams.get('t'); const a = this.adm.get(pid);
+    if (!I || !a || a.ticket !== ticket || Date.now() > I.ends) return json({ err: 'not admitted' }, 403);
+    const pair = new WebSocketPair(); const ws = pair[1]; ws.accept(); this.adm.delete(pid);
+    const old = this.socks.get(pid); if (old) { try { old.ws.close(4000, 'replaced'); } catch (e) { /* gone */ } }
+    const c = { ...a, ws, n: this.joinN++, pvpT: 0, pvpN: 0 }; this.socks.set(pid, c); this.pres.set(pid, {});
+    const h = this.host();
+    this.tx(ws, { k: 'hi', me: pid, host: h ? h.id : null, left: Math.max(0, Math.round((I.ends - Date.now()) / 1000)), seed: I.seed, map: I.map, match: I.id, slot: c.slot, sid: c.sid, roster: this.roster(), kills: this.kills, pk: this.pk });
+    for (const [id, pres] of this.pres) if (id !== pid && this.socks.has(id)) this.tx(ws, { k: 'p', from: id, patch: pres });
+    this.all({ k: 'roster', roster: this.roster() }, pid);
+    ws.addEventListener('message', (ev) => this.onMsg(c, ev.data));
+    const gone = () => { if (this.socks.get(pid) !== c) return; this.socks.delete(pid); this.pres.delete(pid); this.all({ k: 'bye', from: pid }); this.all({ k: 'roster', roster: this.roster() }); this.hub({ op: 'm_stat', left: 1, live: this.socks.size }); };
+    ws.addEventListener('close', gone); ws.addEventListener('error', gone);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+  onMsg(c, raw) {
+    if (typeof raw !== 'string' || raw.length > 20000) return; let m; try { m = JSON.parse(raw); } catch (e) { return; } if (!m || typeof m !== 'object') return;
+    if (m.k === 'p' && m.patch && typeof m.patch === 'object') { const pres = this.pres.get(c.id) || {}; const out = {}; for (const k of ['g', 'p', 'w']) if (k in m.patch) { out[k] = m.patch[k]; if (m.patch[k] === null) delete pres[k]; else pres[k] = m.patch[k]; } this.pres.set(c.id, pres); this.all({ k: 'p', from: c.id, patch: out }, c.id); }
+    else if (m.k === 'e' && m.data && typeof m.data === 'object') { const d = m.data, to = typeof d.to === 'string' ? d.to : null;
+      if (d.t === 'pvp') { // one player's bullet on another: only across squads, and only at a believable rate
+        const v = to && this.socks.get(to); if (!v || v.sid === c.sid) return; const now = Date.now(); if (now - c.pvpT > 1000) { c.pvpT = now; c.pvpN = 0; } if (++c.pvpN > 40) return; const x = d.d || {}; x.d = Math.max(0, Math.min(160, +x.d || 0)); this.tx(v.ws, { k: 'e', from: c.id, data: { t: 'pvp', d: x } }); return; }
+      if (d.t === 'died') { const by = d.d && typeof d.d.by === 'string' ? this.socks.get(d.d.by) : null; const now = Date.now(); if (now - (c.diedT || 0) < 4000) return; c.diedT = now; // one death at a time
+        if (by && by.sid !== c.sid) { const bounty = (this.pk[c.id] || 0) >= 2 ? 1 : 0; this.kills[by.sid] = (this.kills[by.sid] || 0) + 1; this.pk[by.id] = (this.pk[by.id] || 0) + 1; this.hub({ op: 'm_stat', kill: { sid: by.sid, pid: by.id, bounty } }); this.pk[c.id] = 0; this.all({ k: 'kills', kills: this.kills, pk: this.pk, by: by.id, of: c.id, bounty }); } else { this.pk[c.id] = 0; this.all({ k: 'kills', kills: this.kills, pk: this.pk, by: null, of: c.id }); } return; }
+      if (to) { const v = this.socks.get(to); if (v) this.tx(v.ws, { k: 'e', from: c.id, data: d }); } else this.all({ k: 'e', from: c.id, data: d }, c.id); }
+    else if (m.k === 'h') this.tx(c.ws, { k: 'h', left: this.info ? Math.max(0, Math.round((this.info.ends - Date.now()) / 1000)) : 0 });
+  }
+  async alarm() { this.all({ k: 'over' }); for (const c of this.socks.values()) { try { c.ws.close(1000, 'over'); } catch (e) { /* gone */ } } this.socks.clear(); await this.ctx.storage.deleteAll(); }
+}

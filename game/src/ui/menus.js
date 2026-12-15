@@ -17,10 +17,10 @@ export class Menus {
   // ------------------------------------------------------------ title
   title() {
     const S = this.S; const el = this.mount('title', `<h1>${TITLE}</h1><div class="tag">${esc(TAGLINE)}</div><div class="menu">
-      ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="set">SETTINGS</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
+      ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="ow">OPEN WORLD</button><button class="x" data-a="set">SETTINGS</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
     this.click(el, '[data-a]', (b) => { const a = b.dataset.a; this.app.goFullscreen();
       if (a === 'cont') this.app.toHub(); else if (a === 'new') { if (S.started) this.confirm('Start over? The Burrow, your stash and all progress will be lost.', () => { this.app.save.reset(); this.app.newGame(); }, () => this.title()); else this.app.newGame(); }
-      else if (a === 'set') this.settings(() => this.title()); else this.credits(); });
+      else if (a === 'ow') this.app.toLobby(); else if (a === 'set') this.settings(() => this.title()); else this.credits(); });
   }
   confirm(text, yes, no) { const el = this.mount('panel glass', `<div class="dlg"><p class="line">${esc(text)}</p><div class="foot"><button class="x" data-a="n">CANCEL</button><button class="x pri" data-a="y">CONFIRM</button></div></div>`); this.click(el, '[data-a]', (b) => (b.dataset.a === 'y' ? yes() : no())); }
   credits() { const el = this.mount('panel glass', `<div class="p-head"><h2>CREDITS</h2><span class="sub"></span><button class="x">BACK</button></div><div class="list" style="margin-top:12px"><div class="brief" id="cr">Loading…</div></div>`); this.click(el, '.x', () => this.title(), 'ui_back'); fetch('credits.txt').then((r) => r.text()).then((t) => { const c = el.querySelector('#cr'); if (c) c.textContent = t; }).catch(() => {}); }
@@ -132,9 +132,9 @@ export class Menus {
   // ------------------------------------------------------------ result
   result(r, done) {
     const good = r.ok; const rows = (r.list || []).map((s) => itemRow(s, '')).join('');
-    const el = this.mount('panel hub result', `<div class="p-head"><h2 class="${good ? 'good' : 'bad'}">${good ? (r.complete ? 'MISSION COMPLETE' : 'EXTRACTED') : r.taken ? 'TAKEN' : 'LOST ON THE SURFACE'}</h2><span class="sub">${esc(r.sub || '')}</span></div>
-      <div class="cols"><div class="col"><h3><span>${good ? 'BROUGHT HOME' : r.taken ? 'STILL IN YOUR HANDS' : 'SAVED IN YOUR SECURE POUCH'}</span><span>${r.value ? r.value + ' R VALUE' : ''}</span></h3><div class="list">${rows || `<div class="empty">${good ? 'You came back with empty hands. But you came back.' : 'Nothing. It all stayed up there.'}</div>`}</div></div>
-      <div class="col"><div class="list"><div class="brief">${esc(r.text)}</div></div></div></div><div class="foot"><button class="x pri">${good ? 'GO BELOW' : r.taken ? 'OPEN YOUR EYES' : 'WAKE IN THE BURROW'}</button></div>`);
+    const el = this.mount('panel hub result', `<div class="p-head"><h2 class="${good ? 'good' : 'bad'}">${r.head || (good ? (r.complete ? 'MISSION COMPLETE' : 'EXTRACTED') : r.taken ? 'TAKEN' : 'LOST ON THE SURFACE')}</h2><span class="sub">${esc(r.sub || '')}</span></div>
+      <div class="cols"><div class="col"><h3><span>${r.col || (good ? 'BROUGHT HOME' : r.taken ? 'STILL IN YOUR HANDS' : 'SAVED IN YOUR SECURE POUCH')}</span><span>${r.value ? r.value + ' R VALUE' : ''}</span></h3><div class="list">${rows || `<div class="empty">${good ? 'You came back with empty hands. But you came back.' : 'Nothing. It all stayed up there.'}</div>`}</div></div>
+      <div class="col"><div class="list"><div class="brief">${esc(r.text)}</div></div></div></div><div class="foot"><button class="x pri">${r.btn || (good ? 'GO BELOW' : r.taken ? 'OPEN YOUR EYES' : 'WAKE IN THE BURROW')}</button></div>`);
     this.click(el, '.x', done);
   }
   pause(resume, abandon) {

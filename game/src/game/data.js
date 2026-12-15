@@ -22,6 +22,7 @@ export const ITEMS = {
   fuel: { n: 'Fuel Can', cat: 'mat', stack: 3, w: 2.0, v: 30, d: 'Diesel. The generator eats it and keeps the lights on.' },
   tools: { n: 'Tool Set', cat: 'mat', stack: 2, w: 1.2, v: 40, d: 'Proper tools. Rare now.' },
   // ---- valuables
+  strongbox: { n: 'Sealed Strongbox', cat: 'val', stack: 1, w: 6, v: 400, d: 'Bank it. Every crew on the map heard it was found.' },
   watch: { n: 'Wristwatch', cat: 'val', stack: 5, w: 0.1, v: 35, d: 'Mechanical. Still ticking. The Quartermaster pays for these.' },
   meds_rx: { n: 'Antibiotics', cat: 'val', stack: 4, w: 0.1, v: 80, d: 'Worth more than gold. Worth more than you.' },
   battery: { n: 'Car Battery', cat: 'val', stack: 2, w: 4.0, v: 55, d: 'Heavy. Powers the radio room for a week.' },
@@ -140,6 +141,8 @@ export const FACTIONS = {
     barks: { wary: ['It hears you.', 'Kneel, and be gathered.', 'You carry too much.'], hostile: ['Give them to the Tall!', 'Sing them in!', 'Hold them for the light!'], flee: ['Not yet — not us —'], loot: ['An offering.'], truce: ['Walk, then. The Tall will find you without us.', 'Peace. For an hour.'], thanks: ['It had me. It had me and you took me back.'], aid: ['Not this one! Not yet!'] } },
 };
 
+FACTIONS.scav = { n: 'Scavengers', color: 0x4a4f3a, tint: [0.4, 0.44, 0.3], hostile: 0.8, greed: 1, skill: 0.5,
+  barks: { wary: ['Walk away.', 'That pack looks heavy.', 'Wrong street.'], hostile: ['Take the pack!', 'Drop them — strip them!', 'Fresh one! On them!', 'Circle round!'], flee: ['Machine! Scatter!', 'Leave it — RUN!'], loot: ['Check the pockets.', 'Still warm. Good boots.', 'Mine.'], truce: ['Fine. Keep walking.'], thanks: ['Did not expect that. Go.'], aid: [] } };
 export const RIVAL_NAMES = ['Wick', 'Petra', 'Colm', 'Ines', 'Brandt', 'Yusuf', 'Marit', 'Oskar', 'Lena', 'Rook', 'Tamsin', 'Varga', 'Iben', 'Cato', 'Sorrel', 'Hale', 'Niko', 'Brea'];
 
 export function itemName(id) { return ITEMS[id] ? ITEMS[id].n : id; }

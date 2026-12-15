@@ -40,6 +40,10 @@ class TitleScene {
 }
 
 import { Net } from './core/net.js';
+import { Api, WsNet } from './core/wsnet.js';
+import { Lobby } from './ui/lobby.js';
+import { OPEN_MAPS, FREE_KITS, MATCH_TIME, HQ_NAMES } from './game/opendata.js';
+import { scavKit } from './game/open.js';
 class App {
   constructor() {
     this.save = new Save(); this.gfx = new Gfx($('view')); this.audio = new AudioEngine(); this.input = new Input(); this.mode = 'boot'; this.net = new Net(); this.raid = null; this.title = null; this.frame = 0;
@@ -51,7 +55,7 @@ class App {
 
   async start() {
     this.boot(0.05, 'Waking the Burrow');
-    buildMaterials(this.gfx.renderer); this.fx = new FX(this.gfx); this.hud = new Hud(this); this.menus = new Menus(this);
+    buildMaterials(this.gfx.renderer); this.fx = new FX(this.gfx); this.hud = new Hud(this); this.menus = new Menus(this); this.api = new Api(this.save.data.open); this.lobby = new Lobby(this);
     await Assets.loadManifests(); this.boot(0.3, 'Counting heads');
     await Promise.all([Assets.loadScene('survivor'), this.gfx.setEnv('dusk')]); this.boot(0.8, 'Listening for the Hymn');
     this.applySettings(); this.fx.setEnv(this.gfx.env);
@@ -123,7 +127,38 @@ class App {
     if (raid.joinFailed) raid.toast('Could not reach the raid — you are on your own. They may need to share the page with you as “can interact”.'); else if (raid.coop && !raid.coop.isHost) raid.toast('You are topside with your crew');
     if (CHAPTERS[mission.chapter] && !mission.free && !mission.pen && !mission.daily && !S.done[mission.id]) this.audio.sting('sting_chapter', 0.8);
   }
-  pause() { if (this.mode !== 'raid' || this.raid.over) return; this.mode = 'paused'; this.input.setEnabled(false); this.hud.closePanels(); this.input.setEnabled(false); this.audio.duck(0.6); this.menus.pause(() => { this.mode = 'raid'; this.input.setEnabled(true); this.audio.duck(0); this.last = performance.now(); }, () => { this.mode = 'raid'; this.audio.duck(0); this.raid.over = true; this.endRaid({ ok: false, cause: 'You turned back and left it all behind', raid: this.raid, abandoned: true }); }); }
+  // ---- open world: lobby -> server finds a raid -> connect -> build the map -> play -> back to the lobby
+  async toLobby() { this.setMode('lobby'); await this.ensureTitle(); this.audio.setMusic('theme_main'); this.api.store = this.save.data.open; this.lobby.open(); }
+  async deployOpen(mapKey, scav) {
+    const L = this.lobby, api = this.api; if (L.busy) return; this.goFullscreen(); L.busy = scav ? 'Finding a way in with the Scavengers…' : 'Finding a raid…'; L.msg = ''; L.render();
+    const fail = (m) => { L.busy = ''; L.msg = m; L.render(); this.audio.play('ui_error'); };
+    if (scav) { const r = await api.call('scav'); if (r.err) return fail(r.err); }
+    const f = await api.call('find', { map: mapKey, scav: scav ? 1 : 0 }); if (f.err || !f.match) return fail(f.err || 'No raid would take you.');
+    const net = new WsNet(); let hi; try { hi = await net.connect(api.url, f.match, api.ident().id); } catch (e) { net.close(); return fail('Found a raid but could not get on its wire. Try again.'); }
+    L.busy = ''; L.close(); const M = OPEN_MAPS[f.match.map] || OPEN_MAPS.suburb; const up = (f.squad && f.squad.up) || {};
+    const mission = { id: 'ow', name: M.n, level: M.level, chapter: 3, time: MATCH_TIME, steps: [], free: true, open: true, noTomas: true };
+    this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.showBoot(true, M.n.toUpperCase()); this.boot(0.02, scav ? 'Pulling a dead man\'s coat on' : 'Reporting to ' + HQ_NAMES[f.match.slot]); this.audio.setMusic(null, 1.5);
+    await new Promise((r) => setTimeout(r, 450)); if (this.title) { this.title.dispose(); this.title = null; }
+    const kit = scav ? scavKit() : FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)]; const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, 12);
+    const loadout = { weapons: kit.w.slice(), armor: null, slots: 12, bag, secure: scav ? 0 : 2 + (up.lockers | 0), maxHp: 100 + 10 * (up.infirmary | 0), bleedMul: 1 };
+    const raid = new Raid(this, mission, loadout, { seed: f.match.seed, open: { api, net, match: f.match, hi, squad: f.squad, scav } });
+    try { await raid.load((p, m) => this.boot(p, m)); } catch (e) { console.error(e); net.close(); this.boot(1, 'Something went wrong at the gate: ' + e.message); setTimeout(() => { this.showBoot(false); this.toLobby(); }, 2500); return; }
+    this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
+    raid.hud.banner(scav ? 'SCAVENGER RUN' : HQ_NAMES[f.match.slot].toUpperCase(), scav ? 'One life. Find a tunnel hatch before the sweep.' : 'Your squad\'s walls until midnight Pacific', false);
+  }
+  endOpen(res) {
+    const raid = res.raid, ow = res.ow; const fade = $('fade'); fade.classList.add('on'); this.mode = 'result';
+    setTimeout(() => {
+      const lines = []; const out = { ok: res.ok, complete: false, list: res.list || [], value: res.value || 0, text: '', btn: 'BACK TO THE LOBBY', head: res.ok ? 'BANKED' : 'LOST OUTSIDE THE WALLS', col: 'INTO THE SQUAD STASH', sub: `${raid.def.name} · ${ow.scav ? 'Scavenger run' : HQ_NAMES[ow.slot]}` };
+      if (res.ok) lines.push((res.line || 'You are out') + '.', out.list.length ? 'Everything you carried is in the squad stash.' : 'You carried nothing out this time.'); else lines.push(res.cause + '.');
+      if (res.note) lines.push(res.note);
+      lines.push(`This raid: ${ow.banked} rations of goods banked · ${ow.pkills} runner${ow.pkills === 1 ? '' : 's'} killed · ${ow.deaths} death${ow.deaths === 1 ? '' : 's'}.`);
+      const paid = ow.contracts.filter((c) => c.paid).length; if (paid) lines.push(paid === 1 ? 'One contract was paid into the stash.' : paid + ' contracts were paid into the stash.');
+      out.text = lines.join('\n\n'); raid.dispose(); this.raid = null; this.audio.stopAllLoops();
+      this.ensureTitle().then(() => { fade.classList.remove('on'); this.audio.setMusic('theme_main'); this.menus.result(out, () => this.toLobby()); });
+    }, 900);
+  }
+  pause() { if (this.mode !== 'raid' || this.raid.over) return; this.mode = 'paused'; this.input.setEnabled(false); this.hud.closePanels(); this.input.setEnabled(false); this.audio.duck(0.6); this.menus.pause(() => { this.mode = 'raid'; this.input.setEnabled(true); this.audio.duck(0); this.last = performance.now(); }, () => { this.mode = 'raid'; this.audio.duck(0); if (this.raid.ow) { this.raid.ow.finish({ ok: false, cause: 'You walked off the map and left it all behind' }); return; } this.raid.over = true; this.endRaid({ ok: false, cause: 'You turned back and left it all behind', raid: this.raid, abandoned: true }); }); }
 
   endRaid(res) {
     const raid = res.raid, m = raid.mission, S = this.save.data, eq = S.equip; const fade = $('fade'); fade.classList.add('on'); this.mode = 'result';

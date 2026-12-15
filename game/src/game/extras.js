@@ -66,7 +66,7 @@ export class Extras {
   _escalate(k) {
     const R = this.raid, W = R.world, host = !R.isGuest; R.hud.warn(TIER_NAMES[k], 3.2); R.audio.play('detected_sting', { vol: 0.45, rate: 0.8 + k * 0.08 });
     if (k === 1 && !this.fired.radio && !R.mission.silent) { this.fired.radio = true; R.radio([['wren', 'Runner, the band is filling up. Every shot, every sprint, they hear it and they talk about it. Keep it quiet or the whole district wakes.']]); }
-    if (!host) return; const at = this.loudSet ? this.lastLoud : R.player.pos;
+    if (!host || (R.ow && k >= 3)) return; const at = this.loudSet ? this.lastLoud : R.player.pos; // (the open world brings its own machines and its own clock)
     if (k === 1 && !this.fired[1]) { this.fired[1] = true; let D = null, bd = 1e9; for (const d of R.drones) { if (d.dead || d.state === 'alert') continue; const dd = Math.hypot(d.pos.x - at.x, d.pos.z - at.z); if (dd < bd) { bd = dd; D = d; } }
       if (D) { D.dest = { x: at.x, z: at.z }; D.suspicion = Math.max(D.suspicion, 0.5); } else if (R.drones.filter((d) => !d.dead).length < (R.def.drones || 0) + 2) { const n = this._edgeNode(at); const nd = new Drone(R, n.x, n.z, R.drones.reduce((a, d) => Math.max(a, d.id), -1) + 1); nd.dest = { x: at.x, z: at.z }; R.drones.push(nd); if (R.coop) R.coop.sendLate(nd, 'd'); } }
     if (k === 2 && this.convergeCd <= 0) { this.convergeCd = 50; for (const T of R.tripods) if (T.state === 'patrol' || T.state === 'search' || T.state === 'investigate') { T.lastKnown.copy(at); T.suspicion = Math.max(T.suspicion, 0.5); T.setState('investigate'); T.t = 22; } }

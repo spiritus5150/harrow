@@ -21,6 +21,13 @@ export const SPEAKERS = {
 
 // ---------------------------------------------------------------- levels
 export const LEVELS = {
+  ow_suburb: {
+    name: 'Ashgrove', sub: 'Open world · four crews, one sweep', biome: 'suburb', size: 480, seed: 77031, env: 'dusk',
+    roads: { step: [78, 72], width: 10 }, music: 'raid_dusk', amb: 'amb_city_dead_loop',
+    buildings: { house_a: 6, house_b: 6, house_ruin: 3, shed: 3, shop_row: 1.3, church: 0.4, gas_station: 0.6, apartment_a: 0.9, warehouse: 0.35 },
+    landmarks: ['church', 'gas_station', 'shop_row', 'water_tower', 'radio_tower', 'tripod_wreck', 'gas_station', 'church'], density: 0.8,
+    tripods: 0, drones: 3, rivals: [], campList: ['scav_a', 'scav_b', 'scav_c', 'scav_d'], lootMul: 1.15, bloom: 0.08, extracts: 4, hqs: true,
+  },
   alder: {
     name: 'Alder Close', sub: 'Marlow, north side', biome: 'suburb', size: 150, seed: 11, env: 'night',
     roads: { step: [70, 70], width: 9 }, music: 'raid_dusk', amb: 'amb_wind_loop',
