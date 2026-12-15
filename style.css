@@ -203,3 +203,6 @@ body.tv { --sat: 20px; --sab: 18px; --sal: 26px; --sar: 26px; }
 body.tv #objective { font-size: 15px; } body.tv #timer { font-size: 19px; } body.tv #ammo { font-size: 30px; } body.tv #ammo small { font-size: 16px; } body.tv #wname { font-size: 13px; }
 body.tv #prompt { font-size: 14px; padding: 8px 16px; } body.tv #toast { font-size: 16px; } body.tv #radio { font-size: 15px; width: min(380px, 38vw); } body.tv .bark { font-size: 14px; } body.tv #hud { font-size: 15px; }
 body.tv .panel .it, body.tv .panel .x { font-size: 14px; } body.tv .rm-row { font-size: 14px; }
+
+.rm-def { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 6px; font-size: 12px; } .rm-def b { color: var(--amber); font-weight: 600; margin-right: 4px; } body.tv .rm-def { font-size: 14px; }
+.panel.wrap .it .n span { white-space: normal; overflow: visible; line-height: 1.35; } .panel.wrap .it .a { white-space: nowrap; }
