@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Assets, Mats } from '../core/assets.js';
 import { makeLightCone, makeBeam } from './fx.js';
 import { buildPyre, buildGleaner, Chain, footMesh, clawMesh, probeMesh } from './tripodmodel.js';
+import { BOSSES } from './opendata.js';
 
 const UP = new THREE.Vector3(0, 1, 0), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _e = new THREE.Vector3(), _col = new THREE.Color(), _white = new THREE.Color(0xffffff);
 const HIP_DEF = [[0, -1.2, 2.6], [-2.25, -1.2, -1.3], [2.25, -1.2, -1.3]];
@@ -37,9 +38,11 @@ class Tentacle {
 
 export class Tripod {
   constructor(raid, node, o = {}) {
-    this.raid = raid; this.boss = !!o.boss; const k = this.k = o.boss ? 1.3 : 1;
+    // a raid boss is a variant of one of the castes (opendata BOSSES): bigger, tougher, its own colours, its own drop
+    const BV = typeof o.boss === 'string' ? BOSSES[o.boss] : null; this.variant = BV ? o.boss : null; this.bossName = BV ? BV.n : ''; this.radK = (BV && BV.rad) || 1; this.spdK = this.variant === 'reaper' ? 1.25 : 1; this.patrolCol = BV ? BV.eye : 0;
+    this.raid = raid; this.boss = !!o.boss; const k = this.k = BV ? BV.k : o.boss ? 1.3 : 1;
     this.U = 11 * k; this.L = 13 * k; this.standH = 17.5 * k; this.restR = 8.6 * k;
-    this.hp = this.maxHp = o.boss ? 5200 : 2000; this.state = 'patrol'; this.t = 0; this.id = o.id || 0;
+    this.hp = this.maxHp = BV ? BV.hp : o.boss ? 5200 : 2000; this.state = 'patrol'; this.t = 0; this.id = o.id || 0;
     this.pos = new THREE.Vector3(node.x, this.standH, node.z); this.yaw = Math.random() * 6.28; this.vel = new THREE.Vector3();
     this.node = node; this.prevNode = null; this.nextNode = null; this.speed = 0; this.hold = o.hold || null;
     this.eyeYaw = 0; this.eyePitch = -0.6; this.sweepT = Math.random() * 10; this.suspicion = 0; this.target = null; this.lastKnown = new THREE.Vector3(); this.lostT = 0;
@@ -47,8 +50,9 @@ export class Tripod {
     this.group = new THREE.Group(); raid.gfx.scene.add(this.group);
     this.emit = Mats.emit_cyan.clone(); this.emit.emissive.setHex(STATE_COL.patrol); this.emitCol = new THREE.Color(STATE_COL.patrol);
     // caste: 'pyre' hunts and burns, 'gleaner' collects
-    this.type = o.type === 'gleaner' ? 'gleaner' : 'pyre'; const M = this.model = this.type === 'gleaner' ? buildGleaner(this.emit) : buildPyre(this.emit);
+    this.type = (BV ? BV.type : o.type) === 'gleaner' ? 'gleaner' : 'pyre'; const M = this.model = this.type === 'gleaner' ? buildGleaner(this.emit) : buildPyre(this.emit);
     this.hull = M.hull; this.eye = M.eye; this.emitter = M.emitter; this.emitTip = M.emitTip; this.hips = M.hips; this.hull.scale.setScalar(k);
+    if (BV) { const tm = new Map(); this.hull.traverse((n) => { if (!n.isMesh || n.material === this.emit || (n.material.emissive && n.material.emissive.getHex() !== 0)) return; let m = tm.get(n.material); if (!m) { m = n.material.clone(); m.onBeforeCompile = n.material.onBeforeCompile; m.customProgramCacheKey = n.material.customProgramCacheKey; m.userData = n.material.userData; m.color.lerp(new THREE.Color(BV.tint), 0.72); tm.set(n.material, m); } n.material = m; }); this.tintMats = [...tm.values()]; }
     this.legs = []; for (let i = 0; i < 3; i++) { const ch = new Chain(this.group, 16, Mats.alien_hull, true), ft = footMesh(); ft.scale.setScalar(k); this.group.add(ft); this.legs.push({ ch, ft, knee: new THREE.Vector3() }); }
     this.group.add(this.hull);
     for (let i = 0; i < 3; i++) { const L = this.legs[i]; L.rest = new THREE.Vector3(this.hips[i].x, 0, this.hips[i].z).normalize().multiplyScalar(this.restR); L.foot = new THREE.Vector3(); L.from = new THREE.Vector3(); L.to = new THREE.Vector3(); L.stepT = -1; L.out = new THREE.Vector3(this.hips[i].x, 0, this.hips[i].z).normalize(); this._ideal(i, L.foot); }
@@ -160,7 +164,7 @@ export class Tripod {
       if (Math.hypot(this.lastKnown.x - this.pos.x, this.lastKnown.z - this.pos.z) > 24) moveTo = this.lastKnown; speed = 3.6 * this.k;
       if (this.t <= 0) { this.setState('patrol'); this.nextNode = world.nearestNode(this.pos.x, this.pos.z); }
     } else if (this.state === 'hunt') {
-      const tg = this.target; speed = 4.6 * this.k;
+      const tg = this.target; speed = 4.6 * this.k * this.spdK;
       if (!tg || tg.dead || tg.downed) { this.target = null; this.suspicion = 0.4; this.setState('search'); this.t = 10; }
       else {
         const vis = this._see(tg, dt); if (vis > 0) { this.lostT = 0; this.lastKnown.copy(tg.pos); } else this.lostT += dt;
@@ -214,7 +218,7 @@ export class Tripod {
     // sounds
     A.loop('servo' + this.id, 'tripod_servo_loop', 0.35 + Math.min(0.5, this.speed * 0.12), this.pos, 150, 0.85 + this.speed * 0.05);
     // emissive colour
-    const tc = this.state === 'hunt' && this.attack === 'charge' ? 0xffffff : this.type === 'gleaner' && this.state === 'patrol' ? 0xb48cff : this.grab && this.grab.mode === 'windup' ? 0xffffff : STATE_COL[this.state]; this.emitCol.lerp(_col.setHex(tc), Math.min(1, dt * 4)); this.emit.emissive.copy(this.emitCol);
+    const tc = this.state === 'hunt' && this.attack === 'charge' ? 0xffffff : this.patrolCol && this.state === 'patrol' ? this.patrolCol : this.type === 'gleaner' && this.state === 'patrol' ? 0xb48cff : this.grab && this.grab.mode === 'windup' ? 0xffffff : STATE_COL[this.state]; this.emitCol.lerp(_col.setHex(tc), Math.min(1, dt * 4)); this.emit.emissive.copy(this.emitCol);
     this.emit.emissiveIntensity = this.state === 'stunned' ? 0.4 + Math.random() * 1.5 * (Math.random() < 0.2 ? 1 : 0) : (this.attack === 'charge' ? 4 + this.attackP * 14 : 4.5);
     this.cone.material.uniforms.col.value.copy(this.emitCol).lerp(_white, 0.45); this.spot.color.copy(this.cone.material.uniforms.col.value);
     const on = this.state !== 'stunned'; this.cone.material.uniforms.power.value = on ? 1 : 0; this.spot.intensity = on ? 3200 * this.k : 0;

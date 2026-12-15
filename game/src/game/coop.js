@@ -5,6 +5,7 @@ import { Human } from './character.js';
 import { Tripod, Drone } from './tripod.js';
 import { Rival } from './rivals.js';
 import { WEAPONS, ITEMS } from './data.js';
+import { BOSSES } from './opendata.js';
 import { bagCount } from './inv.js';
 
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
@@ -81,7 +82,7 @@ export class Coop {
     if (!rp) { rp = this._ensure(from); if (!rp) return; if (!R.ow) { R.toast('Another runner has joined you'); R.audio.play('radio_blip', { vol: 0.8 }); } }
     const to = (t, x) => this.send(t, x, from);
     to('init', { step: R.stepI, uses: R.useSites.map((u) => (u.done ? 1 : 0)), t: r1(R.timeLeft), nT: R.tripods.length, nR: R.rivals.length, nD: R.drones.length, sp: [r1(R.player.pos.x), r1(R.player.pos.z)], n: this.partners.size });
-    for (const T of R.tripods) to('ent', { k: 't', id: T.id, x: r1(T.pos.x), z: r1(T.pos.z), boss: T.boss ? 1 : 0, hold: T.hold ? 1 : 0, g: T.type === 'gleaner' ? 1 : 0 });
+    for (const T of R.tripods) to('ent', { k: 't', id: T.id, x: r1(T.pos.x), z: r1(T.pos.z), boss: T.boss && !T.variant ? 1 : 0, b: T.variant || undefined, hold: T.hold ? 1 : 0, g: T.type === 'gleaner' ? 1 : 0 });
     for (const D of R.drones) to('ent', { k: 'd', id: D.id, x: r1(D.pos.x), z: r1(D.pos.z), dead: D.dead ? 1 : 0 });
     R.rivals.forEach((v, i) => to('ent', { k: 'r', id: i, f: v.faction, w: v.weaponId, x: r1(v.pos.x), z: r1(v.pos.z), sq: v.squad.id, dead: v.dead ? 1 : 0 }));
     R.world.loot.forEach((c) => { if (c.dropped) to('lootnew', this._lootNewMsg(c)); else if (c.dirty) to('loot', this._lootMsg(c)); });
@@ -90,13 +91,13 @@ export class Coop {
   }
   _onInit(d, from) { if (this.isHost || from !== this.hostPeer) return; const R = this.raid; this.initInfo = d; if (typeof d.t === 'number') R.timeLeft = d.t; this._applyStep(d.step | 0, d.uses); }
   // a machine that arrived after the raid began (reinforcements)
-  sendLate(e, k) { if (!this.list.length) return; this.send('late', { k, id: e.id, x: r1(e.pos.x), z: r1(e.pos.z), g: e.type === 'gleaner' ? 1 : 0 }); }
+  sendLate(e, k) { if (!this.list.length) return; this.send('late', { k, id: e.id, x: r1(e.pos.x), z: r1(e.pos.z), g: e.type === 'gleaner' ? 1 : 0, b: e.variant || undefined }); }
   _onEnt(d, from) {
     if (this.isHost || this.ready || from !== this.hostPeer) return; this._mkEnt(d);
   }
   _mkEnt(d) {
     const R = this.raid, W = R.world;
-    if (d.k === 't') { if (R.tripods.some((t) => t.id === (d.id | 0))) return; const T = new Tripod(R, { x: +d.x || 0, z: +d.z || 0, links: [] }, { id: d.id | 0, boss: !!d.boss, hold: null, type: d.g ? 'gleaner' : 'pyre' }); T.puppet = true; if (d.boss) { T.isMatriarch = true; R.boss = T; } R.tripods.push(T); }
+    if (d.k === 't') { if (R.tripods.some((t) => t.id === (d.id | 0))) return; const T = new Tripod(R, { x: +d.x || 0, z: +d.z || 0, links: [] }, { id: d.id | 0, boss: BOSSES[d.b] ? String(d.b) : !!d.boss, hold: null, type: d.g ? 'gleaner' : 'pyre' }); T.puppet = true; if (d.boss) { T.isMatriarch = true; R.boss = T; } R.tripods.push(T); }
     else if (d.k === 'd') { if (R.drones.some((x) => x.id === (d.id | 0))) return; const D = new Drone(R, +d.x || 0, +d.z || 0, d.id | 0); D.puppet = true; if (d.dead) { D.dead = true; R.gfx.scene.remove(D.group); } R.drones.push(D); }
     else if (d.k === 'r') { if ((d.id | 0) !== R.rivals.length) return; const f = ['magpie', 'reaver', 'choir', 'scav'].includes(d.f) ? d.f : 'magpie'; let sq = R.squads.find((s) => s.id === (d.sq | 0)); if (!sq) { sq = { id: d.sq | 0, faction: f, members: [] }; R.squads.push(sq); } const v = new Rival(R, f, +d.x || 0, +d.z || 0, sq, R.rivals.length, WEAPONS[d.w] ? d.w : 'pistol'); v.puppet = true; if (d.dead) { v.dead = true; v.h.die(); } sq.members.push(v); R.rivals.push(v); }
     else if (d.k === 'end') { const I = this.initInfo; if (!I || R.tripods.length !== (I.nT | 0) || R.rivals.length !== (I.nR | 0) || R.drones.length !== (I.nD | 0)) return; // something was lost on the way: the next join request resends it

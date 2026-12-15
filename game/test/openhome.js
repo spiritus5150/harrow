@@ -13,7 +13,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   const E = (p, f, a) => p.evaluate(f, a);
   const toDay = (p, idx) => E(p, (idx) => { const D = window.__dbg, H = new D.Home(null, {}); let n = 0; while (H.dayIndex() !== idx && n++ < 8) D.homeClock.off += 86400000; const r = window.__app.raid; if (r && r.ow && r.ow.def) r.ow.def.changed(); return H.dayIndex(); }, idx);
   const lobby = async (p, name) => { await p.tap('[data-a="open"]'); await W(p, () => document.querySelector('.lobby .lob-maps') && !window.__app.lobby.busy); await p.evaluate((nm) => { const a = window.__app; a.save.data.open.name = nm; return a.api.call('hello', { name: nm }); }, name); };
-  const deploy = async (p) => { await p.evaluate(() => { window.__app.deployOpen('suburb', false); }); await W(p, () => window.__app.mode === 'raid' || !!window.__app.lobby.msg, null, 400000); return p.evaluate(() => (window.__app.mode === 'raid' ? null : window.__app.lobby.msg)); };
+  const deploy = async (p) => { await p.evaluate(() => { window.__app.deployOpen('reach', false); }); await W(p, () => window.__app.mode === 'raid' || !!window.__app.lobby.msg, null, 400000); return p.evaluate(() => (window.__app.mode === 'raid' ? null : window.__app.lobby.msg)); };
   const row = (p, re) => E(p, (re) => { const x = [...document.querySelectorAll('.panel .it')].find((y) => new RegExp(re).test(y.textContent)); return x ? x.textContent : null; }, re);
   const tap = (p, re) => E(p, (re) => { const x = [...document.querySelectorAll('.panel .it')].find((y) => new RegExp(re).test(y.textContent)); x.click(); }, re);
   const A = await mk('a'), B = await mk('b'), C = await mk('c'); const all = [A, B, C];

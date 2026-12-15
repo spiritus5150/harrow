@@ -5,6 +5,7 @@ import { Player } from './player.js';
 import { Tripod, Drone } from './tripod.js';
 import { Rival } from './rivals.js';
 import { ITEMS, WEAPONS, LOOT_NAMES, FACTIONS } from './data.js';
+import { BOSSES } from './opendata.js';
 import { LEVELS, TUTORIAL, PAGES } from './story.js';
 import { bagAdd, bagCount, bagRemove, bagValue } from './inv.js';
 import { mulberry32 } from './world.js';
@@ -47,6 +48,7 @@ export class Raid {
     await this.world.build(this.mission, (p) => onProgress(0.15 + p * 0.7, 'Building the street'));
     const W = this.world; this.x.initSpots(); if (this.ow) this.ow.afterWorld();
     this.player = new Player(this, this.loadout, W.playerSpawn);
+    if (this.ow) this.ow.applyTech(); // alien tech already built into the HQ counts from the first step
     const opts = this.opts, net = this.ow ? this.ow.net : this.app.net; if (this.ow) opts.coop = this.ow.coopOpts(); const guest = !!(opts.coop && opts.coop.role === 'guest');
     if (net && net.ok && !this.tutorial && (guest || opts.coop)) this.coop = new Coop(this, net, opts.coop);
     if (!guest || !this.coop) this._spawnEnemies();
@@ -128,7 +130,10 @@ export class Raid {
     const p = o.net ? [x, z] : (this.world.nearestFree(x, z) || [x, z]); const c = { id: this.world.loot.length, kind, x: p[0], y: 0, z: p[1], yaw: o.yaw !== undefined ? o.yaw : Math.random() * 6, items, opened: !!o.opened, label, dropped: true, mark: !!o.mark };
     if (o.pb) c.pb = true; if (o.markLabel) c.markLabel = o.markLabel; this.world.loot.push(c); if (this.coop && !o.net) this.coop.sendLootNew(c); this._addProp(kind === 'core' ? 'loot_alien_core' : kind === 'weapon' ? 'loot_military' : kind === 'crate' ? 'loot_crate' : 'loot_backpack', c.x, c.z, c.yaw); return c;
   }
-  spawnCore(tripod) { this.dropLoot(tripod.pos.x + 4, tripod.pos.z + 4, 'core', [{ id: 'core', n: 1 }, { id: 'shard', n: 2 + Math.floor(Math.random() * 3) }], 'Tripod Core Cradle', { mark: true }); }
+  spawnCore(tripod) {
+    const BV = tripod.variant && BOSSES[tripod.variant]; // a raid boss leaves its alien tech, and a good deal else, in the wreck
+    if (BV) return this.dropLoot(tripod.pos.x + 4, tripod.pos.z + 4, 'core', [{ id: BV.drop, n: 1 }, { id: 'core', n: 1 }, { id: 'shard', n: 5 + Math.floor(Math.random() * 3) }, { id: 'a50', n: 6 }, { id: 'medkit', n: 2 }, { id: 'emp', n: 1 }], BV.n + ' — wreck', { mark: true, markLabel: BV.n + ' wreck' });
+    this.dropLoot(tripod.pos.x + 4, tripod.pos.z + 4, 'core', [{ id: 'core', n: 1 }, { id: 'shard', n: 2 + Math.floor(Math.random() * 3) }], 'Tripod Core Cradle', { mark: true }); }
   addFire(x, z, dur) { const f = { x, y: 0.2, z, on: true, t: dur, temp: true }; this.world.fires.push(f); this.tempFires.push(f); }
   pickLootFor(r) { let best = null, bd = 80; for (const c of this.world.loot) { if (c.pb ? (c.rifled || c.claimed || !c.items.length) : (c.opened || c.rifled || c.claimed || c.kind === 'core' || c.kind === 'alien' || c.dropped)) continue; if (this.ow && this.world.hqAt(c.x, c.z, 3)) continue; const d = Math.hypot(c.x - r.pos.x, c.z - r.pos.z); if (d < bd && Math.random() < 0.6) { bd = d; best = c; } } if (best) { best.claimed = true; setTimeout(() => { best.claimed = false; }, 40000); } return best; }
   pushFromActors(pl) { for (const r of this.rivals) { if (r.dead) continue; const dx = pl.pos.x - r.pos.x, dz = pl.pos.z - r.pos.z; const d = Math.hypot(dx, dz); if (d < 0.75 && d > 0.001) { const k = (0.75 - d) / d; pl.pos.x += dx * k; pl.pos.z += dz * k; } } }
@@ -184,7 +189,7 @@ export class Raid {
   repChange() { const e = this.repEv; if (e.dace) return -10; return -Math.min(4, e.kills * 2) - e.broke + Math.min(1, e.trade) + Math.min(4, e.freed * 2) + (this.mission.id === 'm9' && this.done ? 1 : 0); }
   onDroneAlert(D) { this.toast('Lantern probe is calling a Tripod'); this.audio.play('detected_sting', { vol: 0.5, rate: 1.3 }); }
   onDroneDeath(D) { if (!this.isGuest) { this.kills.drone = (this.kills.drone || 0) + 1; if (this.ow) this.ow.credit('drone', this.nearestPlayer(D.pos)); } this.player.flags.droneKilled = true; if (Math.random() < 0.5) this.dropLoot(D.pos.x, D.pos.z, 'alien', [{ id: 'elec', n: 1 + Math.floor(Math.random() * 2) }, ...(Math.random() < 0.4 ? [{ id: 'shard', n: 1 }] : [])], 'Lantern wreckage'); }
-  onTripodDeath(T) { if (!this.isGuest) { if (this.ow) this.ow.credit('tripod', this.nearestPlayer(T.pos)); this.kills.tripod = (this.kills.tripod || 0) + 1; if (T.isMatriarch) this.kills.matriarch = 1; } this.hud.banner(T.isMatriarch ? 'THE MATRIARCH FALLS' : 'TRIPOD DOWN', T.isMatriarch ? '' : 'Its core is exposed', false); this.audio.sting('sting_discover'); this._checkSteps(); }
+  onTripodDeath(T) { if (!this.isGuest) { if (this.ow) this.ow.credit('tripod', this.nearestPlayer(T.pos)); this.kills.tripod = (this.kills.tripod || 0) + 1; if (T.isMatriarch) this.kills.matriarch = 1; } if (!this.isGuest && this.ow && T.variant) this.ow.creditBoss(); this.hud.banner(T.isMatriarch ? 'THE MATRIARCH FALLS' : T.variant ? T.bossName.toUpperCase() + ' FALLS' : 'TRIPOD DOWN', T.isMatriarch ? '' : T.variant ? 'Alien tech lies in the wreck: carry the ' + ITEMS[BOSSES[T.variant].drop].n + ' home' : 'Its core is exposed', false); this.audio.sting('sting_discover'); this._checkSteps(); }
   onRivalDeath(r, info) { this.kills[r.faction] = (this.kills[r.faction] || 0) + 1; if (this.ow && info && info.from && info.from.isPlayer) this.ow.credit('scav', info.from); if (info && info.from === this.player) { this.player.stats.kills++; this.hud.hitmarker(true); } if (info && info.from && info.from.isPlayer && r.faction === 'magpie' && r.squad.wronged) { this.repEv.kills++; if (r.leader) { this.repEv.dace = true; this.toast('Dace goes down. The Magpies will not forget it.'); } } this._checkSteps(); }
   onPlayerDeath(info) {
     if (this.over) return; if (this.ow && this.ow.onDeath(info)) return; this.over = true; if (this.coop) this.coop.leave('dead'); this.x.leave(); this.input.setEnabled(false); this.hud.closePanels(); this.audio.stopAllLoops(); this.audio.setMusic(null, 1); this.audio.sting('sting_death');
@@ -213,7 +218,7 @@ export class Raid {
     if (kind === 'human' && target.remote && shooter === this.player) { const head = this._hy > 0.86; this.ow.pvpHit(target, wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1), head, hp); this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), 'flesh'); this.audio.play('impact_flesh', { pos: hp, max: 80 }); this.hud.hitmarker(false, head); this.combatT = 10; return; }
     if (this.isGuest && shooter.isPlayer && target) { const head = kind === 'human' && this._hy > 0.86; const dmg = kind === 'human' ? wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1) : wdef.dmg * fall; this.coop.reportHit(kind, target, dmg, hp, head, wdef); this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), kind === 'human' ? 'flesh' : 'alien'); this.audio.play(kind === 'human' ? 'impact_flesh' : 'impact_alien', { pos: hp, max: 80 }); this.hud.hitmarker(false, head); this.combatT = 10; return; }
     if (kind === 'human') { const head = this._hy > 0.86; let dmg = wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1); if (!shooter.isPlayer && target.isPlayer) dmg *= 0.8; this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), 'flesh'); this.audio.play('impact_flesh', { pos: hp, max: 40 }); const was = target.dead; target.takeDamage(dmg, { type: 'bullet', from: shooter, head }); if (shooter.isPlayer) { this.hud.hitmarker(target.dead && !was, head); this.combatT = 10; } else if (target.isPlayer) { this.hud.damageFrom(shooter.pos); this.combatT = 10; } }
-    else if (kind === 'tripod') { target.hit(hp, wdef.dmg * fall, wdef); this.hud.hitmarker(false); }
+    else if (kind === 'tripod') { target.hit(hp, wdef.dmg * fall * (shooter.machMul || 1), wdef); this.hud.hitmarker(false); }
     else if (kind === 'drone') { target.hit(hp, wdef.dmg * fall); this.hud.hitmarker(target.dead); }
     else if (kind) { this.fx.impact(hp, _n, 'concrete'); if (Math.random() < 0.7) this.audio.play(_hit.col && _hit.col.flag === 0 && Math.random() < 0.5 ? 'impact_metal' : 'impact_concrete', { pos: hp, max: 60, vol: 0.7 }); }
     // near miss on the player
@@ -402,8 +407,8 @@ export class Raid {
     const nf = (this.fx.near || []).find((e) => e.fire); if (nf) this.audio.loop('fire', 'fire_loop', 0.8, nf.f, 26); else this.audio.stopLoop('fire', 0.6);
     this.ambT -= dt; if (this.ambT <= 0) { this.ambT = 14 + Math.random() * 26; const a = Math.random() * 6.28; _a.set(p.pos.x + Math.cos(a) * 80, 2, p.pos.z + Math.sin(a) * 80); this.audio.play(Math.random() < 0.55 ? 'distant_gunfire' : 'metal_stress', { pos: _a, max: 260, vol: 0.7 }); }
     // radiation: the ground under a walking machine, and close around it, cooks whoever stands there (a stunned machine is dark)
-    { let rad = 0; if (!p.dead && !p.held && !p.grabbed) for (const t of this.tripods) { if (t.state === 'dead' || t.state === 'stunned') continue; const R = RAD_R * (t.k || 1), d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d < R) rad = Math.max(rad, 1 - d / R); }
-      this.rad = rad; if (rad > 0) { p.takeDamage((RAD_MIN + (RAD_MAX - RAD_MIN) * rad) * dt, { type: 'rad' }); if (!p.safe) this.hud.warn('RADIATION', 0.4); this.radT = (this.radT || 0) - dt; if (this.radT <= 0) { this.radT = 0.22 - rad * 0.16; this.audio.play('geiger_tick', { vol: 0.5 + rad * 0.4, jitter: 0.03 }); } } }
+    { let rad = 0; if (!p.dead && !p.held && !p.grabbed) for (const t of this.tripods) { if (t.state === 'dead' || t.state === 'stunned') continue; const R = RAD_R * (t.k || 1) * (t.radK || 1), d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d < R) rad = Math.max(rad, 1 - d / R); }
+      this.rad = rad; if (rad > 0) { p.takeDamage((RAD_MIN + (RAD_MAX - RAD_MIN) * rad) * dt * (p.radMul ?? 1), { type: 'rad' }); if (!p.safe) this.hud.warn('RADIATION', 0.4); this.radT = (this.radT || 0) - dt; if (this.radT <= 0) { this.radT = 0.22 - rad * 0.16; this.audio.play('geiger_tick', { vol: 0.5 + rad * 0.4, jitter: 0.03 }); } } }
     // detection ticker
     if (p.detect > 0.12 && p.detect < 1) { this.tickT = (this.tickT || 0) - dt; if (this.tickT <= 0) { this.tickT = 0.5 - p.detect * 0.42; this.audio.play('geiger_tick', { vol: 0.35 + p.detect * 0.4, jitter: 0.02 }); } }
   }

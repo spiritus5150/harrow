@@ -1,11 +1,13 @@
 // Open-world mode: plain data shared by the client and the game server (no rendering imports here).
+// One map: the town in the middle, the pines to the west, the ridge to the east. (The table stays a table so the
+// lobby, the server and old saves all keep working off a map key.)
+export const MAP0 = 'reach';
 export const OPEN_MAPS = {
-  suburb: { n: 'Ashgrove', sub: 'Suburb · half a kilometre of dead streets', level: 'ow_suburb', live: true, rank: 1, xp: 1 },
-  forest: { n: 'Hollow Pines', sub: 'Forest · logging roads under the trees', level: 'ow_forest', live: true, rank: 3, xp: 1.25 },
-  mountain: { n: 'Kestrel Ridge', sub: 'Mountain · a quarry town above the snow line', level: 'ow_mountain', live: true, rank: 6, xp: 1.5 },
+  reach: { n: 'The Harrow Reach', sub: 'Ashgrove town · Hollow Pines to the west · Kestrel Ridge to the east', level: 'ow_reach', live: true, rank: 1, xp: 1 },
 };
+export const DISTRICTS = { suburb: 'Ashgrove', forest: 'Hollow Pines', mountain: 'Kestrel Ridge' };
 export const HQ_NAMES = ['North Gate', 'East Yard', 'South Works', 'West Depot'];
-export const SQUAD_MAX = 4, MATCH_SQUADS = 4, MATCH_TIME = 25 * 60, JOIN_CUTOFF = 7 * 60;
+export const SQUAD_MAX = 4, MATCH_SQUADS = 4, MATCH_TIME = 45 * 60, JOIN_CUTOFF = 12 * 60;
 export const SQUAD_TINTS = [[0.42, 0.6, 0.78], [0.8, 0.56, 0.3], [0.5, 0.72, 0.42], [0.74, 0.44, 0.62]];
 export const SQUAD_COL = ['#6fa8dc', '#e6a15a', '#8fca72', '#d07fb0'];
 // HQ upgrades: bought with materials out of the squad stash, shared by the squad, wiped with the season.
@@ -16,6 +18,10 @@ export const HQ_UP = {
   workshop: { n: 'Workshop', max: 3, d: ['A vice and a file: basic recipes.', 'Tier 1 recipes.', 'Tier 2 recipes.', 'Tier 3 recipes.'], cost: [{ scrap: 10 }, { scrap: 18, elec: 8 }, { scrap: 28, elec: 14, chem: 8 }] },
   watch: { n: 'Watchtower', max: 2, d: ['Nobody is watching.', 'Events and the high-value cache are marked on your compass.', 'Gunfire within 150 m is marked on your compass.'], cost: [{ elec: 8, scrap: 6 }, { elec: 18, scrap: 12 }] },
   quarters: { n: 'Quartermaster', max: 2, d: ['Free kit: a pistol and two magazines.', 'Free kit adds bandages and a Rattler.', 'Free kit is an SMG, bandages, a Rattler and a smoke canister.'], cost: [{ cloth: 8, scrap: 8 }, { cloth: 16, scrap: 16, elec: 8 }] },
+  // alien tech: built from what the raid bosses drop
+  lance: { n: 'Heat Lance', alien: true, max: 2, d: ['Lead and luck.', 'Rounds tipped with lens glass: +20% damage to machines.', '+40% damage to machines.'], cost: [{ lens: 1, elec: 8 }, { lens: 2, shard: 6, elec: 14 }] },
+  shroud: { n: 'Lattice Shroud', alien: true, max: 2, d: ['Nothing between you and the glow.', 'Woven into every coat: machine radiation does 35% less.', '70% less.'], cost: [{ heart: 1, cloth: 10 }, { heart: 2, shard: 6, cloth: 18 }] },
+  harness: { n: 'Grav Harness', alien: true, max: 2, d: ['Your own two legs.', 'A coil on the pack frame: +3 pack slots.', '+6 pack slots.'], cost: [{ coil: 1, scrap: 12 }, { coil: 2, shard: 6, scrap: 24 }] },
 };
 // Personal bunk: cosmetic, kept across seasons, seen by anyone standing in your HQ.
 export const ROOM = {
@@ -41,3 +47,11 @@ export const FREE_KITS = [
 // Pacific-time day and season keys (the HQ rotation turns over at midnight PT)
 export function ptDay(now = Date.now()) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now)); } catch (e) { return new Date(now - 8 * 3600000).toISOString().slice(0, 10); } }
 export const seasonOf = (day) => day.slice(0, 7);
+
+// Raid bosses: Tripod variants that walk in late, are marked for everyone, and drop alien tech for the HQ.
+export const BOSSES = {
+  colossus: { n: 'The Colossus', type: 'pyre', k: 1.5, hp: 7000, drop: 'lens', tint: 0x9a3a22, eye: 0xff5a2a, line: 'A Pyre half again the size. Its ray burns wider and longer.' },
+  reaper: { n: 'The Reaper', type: 'gleaner', k: 1.3, hp: 5600, drop: 'coil', tint: 0x3d2a66, eye: 0xb48cff, line: 'A collector that does not tire. It reaches further and grips harder.' },
+  stormwalker: { n: 'The Stormwalker', type: 'pyre', k: 1.25, hp: 6000, drop: 'heart', tint: 0x1f5a4a, eye: 0x58ffb0, rad: 2.4, line: 'It glows. The ground is poison for thirty metres around it.' },
+};
+export const BOSS_KEYS = Object.keys(BOSSES);

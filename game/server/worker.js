@@ -5,7 +5,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { ITEMS, RECIPES } from '../src/game/data.js';
 import { Home, DEF_CAP, ptsFor, addDays, clock as homeClock } from '../src/game/home.js';
-import { OPEN_MAPS, SQUAD_MAX, MATCH_SQUADS, MATCH_TIME, JOIN_CUTOFF, HQ_UP, ROOM, contractsFor, ptDay, seasonOf } from '../src/game/opendata.js';
+import { OPEN_MAPS, MAP0, SQUAD_MAX, MATCH_SQUADS, MATCH_TIME, JOIN_CUTOFF, HQ_UP, ROOM, contractsFor, ptDay, seasonOf } from '../src/game/opendata.js';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Max-Age': '86400' };
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', ...CORS } });
@@ -107,7 +107,7 @@ export class Hub extends DurableObject {
         case 'scav': { const now = Date.now(); if (now - (P.scavAt || 0) < 15 * 60000) return json({ err: 'The Scavengers will not take you again so soon.', wait: 15 * 60000 - (now - P.scavAt) }); P.scavAt = now; await this.S.put('p:' + P.id, P); return out(); }
         case 'lb': { const list = await this.S.list({ prefix: 's:', limit: 500 }); const sea = seasonOf(ptDay()); const rows = []; for (const [, q] of list) if (q.season === sea && (q.pts || 0) > 0) rows.push({ name: q.name, pts: q.pts || 0, kills: q.kills || 0, banked: q.banked || 0, n: q.members.length, mine: !!s && q.id === s.id }); rows.sort((a, c) => c.pts - a.pts); return out({ season: sea, top: rows.slice(0, 20) }); }
         // find a raid: a match has one squad per HQ; yours is fixed for the day
-        case 'find': { if (!s) s = await this.newSquad(P, ''); const map = OPEN_MAPS[b.map] && OPEN_MAPS[b.map].live ? b.map : 'suburb'; const slot = await this.hqFor(s); const ms = await this.loadMatches(); const now = Date.now();
+        case 'find': { if (!s) s = await this.newSquad(P, ''); const map = OPEN_MAPS[b.map] && OPEN_MAPS[b.map].live ? b.map : MAP0; const slot = await this.hqFor(s); const ms = await this.loadMatches(); const now = Date.now();
           let m = ms.find((x) => x.map === map && x.slots[slot] === s.id && x.ends - now > 60000) || ms.find((x) => x.map === map && x.slots[slot] === undefined && x.ends - now > JOIN_CUTOFF * 1000 && Object.keys(x.slots).length < MATCH_SQUADS);
           if (!m) { m = { id: rid(10), secret: rid(16), map, seed: Math.floor(Math.random() * 1e6), made: now, ends: now + MATCH_TIME * 1000, slots: {}, live: 0 }; ms.push(m); }
           m.slots[slot] = s.id; await this.S.put('matches', ms);

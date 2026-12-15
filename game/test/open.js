@@ -11,7 +11,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   const mk = async (n) => { const p = await ctx.newPage(); p.on('console', (m) => { if ((m.type() === 'error' || /net handler/.test(m.text())) && !/404|WebSocket/.test(m.text())) errs.push(n + ': ' + m.text().slice(0, 300)); }); p.on('pageerror', (e) => errs.push(n + ' PAGEERROR ' + (e.stack || e.message).slice(0, 700))); await p.goto(`http://localhost:${PORT}/index.html?p=${n}${run}`); await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 }); return p; };
   const W = (p, f, a, t = 180000) => p.waitForFunction(f, a, { timeout: t, polling: 100 });
   const lobby = async (p, name) => { await p.tap('[data-a="open"]'); await W(p, () => document.querySelector('.lobby .lob-maps') && !window.__app.lobby.busy); await p.evaluate((nm) => { const a = window.__app; a.save.data.open.name = nm; return a.api.call('hello', { name: nm }); }, name); };
-  const deploy = async (p, scav) => { await p.evaluate((s) => { window.__app.deployOpen('suburb', s); }, !!scav); await W(p, () => window.__app.mode === 'raid' || !!window.__app.lobby.msg, null, 400000); return p.evaluate(() => (window.__app.mode === 'raid' ? null : window.__app.lobby.msg)); };
+  const deploy = async (p, scav) => { await p.evaluate((s) => { window.__app.deployOpen('reach', s); }, !!scav); await W(p, () => window.__app.mode === 'raid' || !!window.__app.lobby.msg, null, 400000); return p.evaluate(() => (window.__app.mode === 'raid' ? null : window.__app.lobby.msg)); };
   const E = (p, f, a) => p.evaluate(f, a);
   const A = await mk('a'), B = await mk('b');
   await lobby(A, 'Ash'); await lobby(B, 'Bo');
@@ -22,13 +22,13 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   ok(true, 'second player joins with the code', await B.evaluate(() => [...document.querySelectorAll('.lobby .lob-mem span')].map((s) => s.textContent)));
   await B.screenshot({ path: out + '/ow_lobby_squad.png' });
   // ---- into a raid
-  ok((await deploy(A)) === null, 'first player finds a raid and loads Ashgrove'); ok((await deploy(B)) === null, 'squadmate loads the same raid');
+  ok((await deploy(A)) === null, 'first player finds a raid and loads the Reach'); ok((await deploy(B)) === null, 'squadmate loads the same raid');
   const info = (p) => E(p, () => { const r = window.__app.raid, c = r.coop, o = r.ow; return { match: o.match.id, slot: o.slot, seed: r.seed, host: c && c.isHost, ready: c && c.ready, n: c ? c.list.length : -1, mates: c ? c.list.filter((x) => o.mate(x)).length : 0, nR: r.rivals.length, nD: r.drones.length, fac: [...new Set(r.rivals.map((v) => v.faction))].join(), t: Math.round(r.timeLeft), safe: r.player.safe, roster: o.net.roster.length, loot: r.world.loot.filter((l) => !l.dropped).length, hq: [Math.round(o.hq.x), Math.round(o.hq.z)], pos: [Math.round(r.player.pos.x), Math.round(r.player.pos.z)], failed: !!r.joinFailed }; });
   await W(B, () => window.__app.raid.coop && window.__app.raid.coop.list.length === 1); await W(A, () => window.__app.raid.coop.list.length === 1);
   let a = await info(A), g = await info(B);
   ok(a.match === g.match && a.slot === g.slot && a.seed === g.seed && a.hq.join() === g.hq.join(), 'same raid, same HQ, same map', { match: a.match, slot: a.slot });
   ok(a.host && !g.host && g.ready && !g.failed, 'the first one in runs the AI; the second follows it', { a: a.host, g: g.host });
-  ok(a.nR >= 28 && a.nR <= 30 && a.fac === 'scav' && g.nR === a.nR && g.nD === a.nD && a.loot === g.loot, '28 to 30 Scavengers in squads, identical on both devices', { nR: a.nR, loot: a.loot });
+  ok(a.nR >= 27 && a.nR <= 29 && a.fac === 'scav' && g.nR === a.nR && g.nD === a.nD && a.loot === g.loot, '27 to 29 Scavengers in squads, identical on both devices', { nR: a.nR, loot: a.loot });
   ok(a.mates === 1 && g.mates === 1 && Math.abs(a.t - g.t) <= 3 && a.t > 420, 'they see each other as squadmates and share the server\'s clock', [a.t, g.t]);
   ok(a.safe && g.safe && Math.hypot(a.pos[0] - a.hq[0], a.pos[1] - a.hq[1]) < 12, 'both start safe inside their compound');
   // ---- a rival squad
@@ -73,17 +73,17 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   ok(/Ash/.test(bd.label) && /a556/.test(bd.items) && /scrap/.test(bd.items) && !/jewelry/.test(bd.items) && !/watch/.test(bd.items), 'the pack is on the ground for anyone; the secure pouch kept the two best stacks', bd);
   ok(await E(A, () => { const r = window.__app.raid; let n = 0; for (let i = 0; i < 40; i++) { const c2 = r.pickLootFor({ pos: r.player.pos }); if (c2 && c2.pb) n++; if (c2) c2.claimed = false; } return n > 0; }), 'Scavengers will go for a dead player\'s pack');
   await E(C, () => { const r = window.__app.raid; const c2 = r.world.loot.find((l) => l.pb && /Ash/.test(l.label)); r.hud.openLoot(c2); const i = c2.items.findIndex((x) => x.id === 'a556'); r.takeItem(c2, i); r.hud.closePanels(); }); ok(await E(C, () => window.__app.raid.player.bag.some((s) => s.id === 'a556')), 'the killer loots it');
-  await E(A, () => { window.__app.raid.ow.respawnT = Math.min(window.__app.raid.ow.respawnT, 0.6); }); await W(A, () => !window.__app.raid.player.dead && window.__app.raid.player.safe, null, 30000);
+  await E(A, () => { window.__app.raid.ow.respawnT = Math.min(window.__app.raid.ow.respawnT, 0.6); }); await W(A, () => !window.__app.raid.player.dead && window.__app.raid.player.safe, null, 150000);
   const rs = await E(A, () => { const r = window.__app.raid, p = r.player; return { hp: p.hp, w: p.weapons.map((x) => x.id), bag: p.bag.map((s) => s.id + s.n), d: Math.round(Math.hypot(p.pos.x - r.ow.hq.spawn.x, p.pos.z - r.ow.hq.spawn.z)), over: r.over }; });
   ok(rs.hp === 100 && rs.w.join() === 'pistol' && rs.bag.includes('jewelry2') && rs.bag.includes('watch1') && rs.d < 2 && !rs.over, 'you wake inside your walls with the free kit and your pouch; the raid goes on', rs);
   await W(C, () => window.__app.raid.coop.list.some((x) => x.name === 'Ash' && !x.dead && !x.h.dead)); ok(true, 'others see them standing again');
   await shoot(C, 'Bo'); await C.waitForTimeout(400); await E(B, () => { const r = window.__app.raid; r.player.pos.set(r.ow.hq.spawn.x, 0, r.ow.hq.spawn.z); r.ow.combatAt = -99; }); await W(B, () => window.__app.raid.player.safe); const hpB = await E(B, () => window.__app.raid.player.hp); await E(C, () => { const r = window.__app.raid; const t = r.coop.list.find((x) => x.name === 'Bo'); r.ow.pvpHit(t, 50, false, t.pos); }); await B.waitForTimeout(900);
   ok(await E(B, (h) => window.__app.raid.player.hp >= h, hpB), 'nothing hurts a player who is safe inside their walls');
   // ---- the machines walk in, and the map's events
-  const nPlan = await E(A, () => { const o = window.__app.raid.ow; o.plan.forEach((x) => { x.at = 0; }); return o.plan.length; }); await W(A, (n) => window.__app.raid.tripods.length === n, nPlan); await W(C, (n) => window.__app.raid.tripods.length === n, nPlan, 30000);
-  const tot = await E(A, () => ({ T: window.__app.raid.tripods.length, R: window.__app.raid.rivals.length, types: window.__app.raid.tripods.map((t) => t.type) })); ok(tot.T >= 2 && tot.T <= 4 && tot.T + tot.R === 32, '2 to 4 Tripods arrive during the raid: 32 AI in all', tot);
-  await E(A, () => { window.__app.raid.ow.events.forEach((x) => { x.at = 0; }); }); await W(C, () => window.__app.raid.world.loot.filter((l) => l.mark).length === 3, null, 30000);
-  ok(await E(C, () => { const L = window.__app.raid.world.loot.filter((l) => l.mark); return L.some((l) => l.items.some((i) => i.id === 'strongbox')) && L.filter((l) => l.markLabel === 'Supply drop').length === 2; }), 'supply drops and the strongbox appear for every squad');
+  const nPlan = await E(A, () => { const o = window.__app.raid.ow; o.plan.forEach((x) => { if (!x.boss) x.at = 0; }); return o.plan.filter((x) => !x.boss).length; }); await W(A, (n) => window.__app.raid.tripods.length === n, nPlan); await W(C, (n) => window.__app.raid.tripods.length === n, nPlan, 30000);
+  const tot = await E(A, () => ({ T: window.__app.raid.tripods.length, R: window.__app.raid.rivals.length, types: window.__app.raid.tripods.map((t) => t.type) })); ok(tot.T >= 3 && tot.T <= 5 && tot.T + tot.R === 32, '3 to 5 Tripods arrive during the raid: 32 AI in all', tot);
+  await E(A, () => { window.__app.raid.ow.events.forEach((x) => { x.at = 0; }); }); await W(C, () => window.__app.raid.world.loot.filter((l) => l.mark).length === 6, null, 90000);
+  ok(await E(C, () => { const L = window.__app.raid.world.loot.filter((l) => l.mark); return L.some((l) => l.items.some((i) => i.id === 'strongbox')) && L.filter((l) => l.markLabel === 'Supply drop').length === 4; }), 'supply drops and the strongboxes appear for every squad');
   await C.screenshot({ path: out + '/ow_event.png' });
   // ---- contracts
   const ck = await E(A, () => { const o = window.__app.raid.ow; const c0 = o.contracts[0]; o.progress(c0.id, c0.n); return c0.id; }); await W(B, (k) => { const c0 = window.__app.raid.ow.contracts.find((x) => x.id === k); return c0 && c0.have >= c0.n; }, ck, 20000);

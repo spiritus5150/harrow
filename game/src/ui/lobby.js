@@ -1,12 +1,12 @@
 // Open-world lobby: callsign, squad (create / join by code), today's HQ, map choice, find a raid, scavenger run, standings.
 // Names and squad names come from other players: they only ever reach the page through textContent.
-import { OPEN_MAPS, HQ_NAMES, SQUAD_COL, SQUAD_MAX, HQ_UP } from '../game/opendata.js';
+import { OPEN_MAPS, MAP0, HQ_NAMES, SQUAD_COL, SQUAD_MAX, HQ_UP } from '../game/opendata.js';
 import { ITEMS } from '../game/data.js';
 import { Home, DEFS, DEF_KEYS } from '../game/home.js';
 
 const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
 export class Lobby {
-  constructor(app) { this.app = app; this.api = app.api; this.map = 'suburb'; this.msg = ''; this.lb = null; this.timer = null; this.el = null; this.busy = ''; }
+  constructor(app) { this.app = app; this.api = app.api; this.map = MAP0; this.msg = ''; this.lb = null; this.timer = null; this.el = null; this.busy = ''; }
   get S() { return this.app.save.data.open; }
   close() { clearInterval(this.timer); this.timer = null; this.el = null; }
   async open() {
@@ -21,11 +21,11 @@ export class Lobby {
   render() {
     const el = this.el; if (!el || !el.isConnected) return; const app = this.app, A = app.audio, st = this.api.state, sq = st && st.squad; el.textContent = '';
     const click = (b, fn) => { b.onclick = () => { A.unlock(); A.play('ui_click', { vol: 0.7 }); fn(); }; return b; };
-    const head = mk('div', 'p-head'); head.appendChild(mk('h2', '', 'OPEN WORLD')); head.appendChild(mk('span', 'sub', 'Sixteen runners · four crews · thirty-two of them · one sweep')); head.appendChild(click(mk('button', 'x', 'BACK'), () => { this.close(); app.toTitle(); })); el.appendChild(head);
+    const head = mk('div', 'p-head'); head.appendChild(mk('h2', '', 'RAID')); head.appendChild(mk('span', 'sub', 'Sixteen runners · four crews · one great map · raid bosses · one sweep')); head.appendChild(click(mk('button', 'x', 'BACK'), () => { this.close(); app.toTitle(); })); el.appendChild(head);
     const cols = mk('div', 'cols'); el.appendChild(cols); const L = mk('div', 'col'), R = mk('div', 'col'); cols.appendChild(L); cols.appendChild(R);
     const box = (parent, title) => { const b = mk('div', 'brief'); if (title) b.appendChild(mk('h4', '', title)); parent.appendChild(b); return b; };
     const input = (ph, val, max, up) => { const i = mk('input', 'room-in'); i.type = 'text'; i.placeholder = ph; i.value = val || ''; i.maxLength = max; i.autocomplete = 'off'; i.spellcheck = false; i.setAttribute('autocorrect', 'off'); if (up) i.autocapitalize = 'characters'; i.onkeydown = (e) => e.stopPropagation(); i.onkeyup = (e) => e.stopPropagation(); return i; };
-    if (!this.api.ok) { const b = box(L, 'Not online yet'); b.appendChild(mk('div', 'meta', window.claude ? 'The open world needs a game server, and a page shared this way cannot reach one. Open the web app version of HARROW to play it.' : 'The open-world server has not been switched on yet. The story and four-player co-op are unaffected.')); return; }
+    if (!this.api.ok) { const b = box(L, 'Not online yet'); b.appendChild(mk('div', 'meta', window.claude ? 'Raid needs a game server, and a page shared this way cannot reach one. Open the web app version of HARROW to play it.' : 'The Raid server has not been switched on yet. The story and four-player co-op are unaffected.')); return; }
     if (this.busy || this.msg) { const m = mk('div', 'lob-msg' + (this.busy ? '' : ' bad'), this.busy || this.msg); el.insertBefore(m, cols); }
     // ---- who you are
     { const b = box(L, 'Callsign'); const row = mk('div', 'room-row'); const i = input('Your name', this.S.name, 16); row.appendChild(i); row.appendChild(click(mk('button', 'x', 'SET'), () => { this.S.name = i.value.trim(); app.save.save(); this.act('Writing your name on the board…', 'hello', { name: this.S.name }, (r) => { this.S.name = r.me.name; app.save.save(); }); })); b.appendChild(row); }
@@ -40,7 +40,7 @@ export class Lobby {
       else { b.appendChild(mk('div', 'meta', 'Go in alone, or run with up to three friends. A squad shares an HQ, a stash and a score.')); const row = mk('div', 'room-row'); row.appendChild(click(mk('button', 'x pri', 'CREATE A SQUAD'), () => this.act('Founding a squad…', 'squad_new', { name: '' }))); const i = input('CODE', '', 4, true); row.appendChild(i); row.appendChild(click(mk('button', 'x', 'JOIN'), () => this.act('Knocking…', 'squad_join', { code: i.value }))); b.appendChild(row); } }
     // ---- where
     { const b = box(R, 'Map'); const row = mk('div', 'lob-maps'); for (const k in OPEN_MAPS) { const M = OPEN_MAPS[k]; const c = mk('button', 'lob-map' + (this.map === k ? ' on' : '') + (M.live ? '' : ' soon')); c.appendChild(mk('b', '', M.n)); c.appendChild(mk('span', '', M.live ? M.sub : M.sub.split(' · ')[0] + ' · not open yet')); click(c, () => { if (M.live) { this.map = k; this.render(); } else { this.msg = M.n + ' is still being built.'; this.render(); } }); row.appendChild(c); } b.appendChild(row); }
-    { const b = box(R, 'Deploy'); b.appendChild(mk('div', 'meta', 'Twenty-five minutes. Loot the town, fight or avoid the other crews, the Scavengers and the machines, and bank what you find inside your own walls. Die and your pack stays where you fell; you wake at your HQ with the free kit. When the sweep comes, anything not banked is gone.'));
+    { const b = box(R, 'Deploy'); b.appendChild(mk('div', 'meta', 'Forty-five minutes on one great map: Ashgrove town in the middle, Hollow Pines to the west, Kestrel Ridge to the east. Loot it, fight or avoid the other crews, the Scavengers and the machines, and bank what you find inside your own walls. Raid bosses walk in as the clock runs: bring one down and its alien tech can be built into your HQ. Die and your pack stays where you fell; you wake at your HQ with the free kit. When the sweep comes, anything not banked is gone.'));
       const row = mk('div', 'room-row'); row.appendChild(click(mk('button', 'x pri', 'FIND A RAID'), () => app.deployOpen(this.map, false)));
       const wait = st ? Math.max(0, 15 * 60000 - (st.now - (st.me.scavAt || 0))) : 0; const sb = mk('button', 'x' + (wait ? ' lock' : ''), wait ? 'SCAVENGER RUN · ' + Math.ceil(wait / 60000) + ' min' : 'SCAVENGER RUN'); row.appendChild(click(sb, () => { if (wait) { this.msg = 'The Scavengers will not take you again so soon.'; this.render(); } else app.deployOpen(this.map, true); })); b.appendChild(row);
       b.appendChild(mk('div', 'meta', 'Scavenger run: go in with a random gun, dressed as one of them. The Scavengers leave you alone until you shoot one. One life, no HQ; slip out through a tunnel hatch and whatever you carry goes to your squad\'s stash.')); }

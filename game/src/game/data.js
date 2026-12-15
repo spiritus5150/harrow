@@ -32,6 +32,9 @@ export const ITEMS = {
   jewelry: { n: 'Jewellery', cat: 'val', stack: 5, w: 0.05, v: 45, d: 'Someone wore this to dinner once.' },
   // ---- alien
   shard: { n: 'Lattice Shard', cat: 'alien', stack: 6, w: 0.3, v: 70, d: 'A splinter of the Bloom. It hums in a key you feel in your teeth.' },
+  lens: { n: 'Colossus Lens', cat: 'alien', stack: 2, w: 3.0, v: 900, d: 'The eye of a heat ray, still warm. Alien tech: the HQ can build with it.' },
+  coil: { n: 'Reaper Coil', cat: 'alien', stack: 2, w: 3.0, v: 900, d: 'A tendon that lifts what it holds. Alien tech: the HQ can build with it.' },
+  heart: { n: 'Storm Heart', cat: 'alien', stack: 2, w: 3.0, v: 900, d: 'It ticks on any counter you bring near. Alien tech: the HQ can build with it.' },
   core: { n: 'Tripod Core', cat: 'alien', stack: 1, w: 5.0, v: 600, d: 'Warm. Heavy. It turns to face north, always.' },
   // ---- gear
   emp: { n: 'EMP Charge', cat: 'gear', stack: 2, w: 2.5, v: 220, use: 'emp', d: 'Throw it at a Tripod. Twelve seconds of silence. Make them count.' },

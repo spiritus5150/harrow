@@ -7,11 +7,11 @@ import { ptDay } from './opendata.js';
 export const clock = { off: 0 }; // (tests move the calendar with this)
 export const now = () => Date.now() + clock.off;
 export const DEFS = {
-  wall: { n: 'Ramparts', d: 'How much the walls can take.', eff: ['100 integrity', '160 integrity', '220 integrity', '280 integrity'], take: { rebar: 6, scrap: 1, tools: 8, timber: 2, alloy: 2 } },
-  brace: { n: 'Bracing crews', d: 'Hands that shore the walls up under fire.', eff: ['no repairs under fire', 'repairs 0.4 a second', 'repairs 0.8 a second', 'repairs 1.2 a second'], take: { timber: 6, cloth: 1, tools: 8, water: 2, rebar: 2 } },
-  turret: { n: 'Heat-ray turret', d: 'A salvaged lens on a mast. It shoots back.', eff: ['no turret', 'burns a machine every 5 s', 'burns harder', 'burns hardest'], take: { alloy: 6, core: 60, shard: 12, battery: 8, elec: 3 } },
-  lights: { n: 'Floodlights', d: 'Glare in their lenses: every machine hits the walls less hard.', eff: ['dark', 'machines do 12% less', '24% less', '36% less'], take: { battery: 10, fuel: 6, elec: 3, alloy: 2 } },
-  mines: { n: 'Pulse mines', d: 'Buried on the approach. Each one stops a machine dead for twelve seconds.', eff: ['none laid', '1 mine', '2 mines', '3 mines'], take: { emp: 30, fuel: 4, chem: 3, elec: 2 } },
+  wall: { n: 'Ramparts', d: 'How much the walls can take.', eff: ['100 integrity', '160 integrity', '220 integrity', '280 integrity'], take: { rebar: 6, scrap: 1, tools: 8, timber: 2, alloy: 2, heart: 70 } },
+  brace: { n: 'Bracing crews', d: 'Hands that shore the walls up under fire.', eff: ['no repairs under fire', 'repairs 0.4 a second', 'repairs 0.8 a second', 'repairs 1.2 a second'], take: { timber: 6, cloth: 1, tools: 8, water: 2, rebar: 2, coil: 70 } },
+  turret: { n: 'Heat-ray turret', d: 'A salvaged lens on a mast. It shoots back.', eff: ['no turret', 'burns a machine every 5 s', 'burns harder', 'burns hardest'], take: { alloy: 6, core: 60, lens: 110, shard: 12, battery: 8, elec: 3 } },
+  lights: { n: 'Floodlights', d: 'Glare in their lenses: every machine hits the walls less hard.', eff: ['dark', 'machines do 12% less', '24% less', '36% less'], take: { battery: 10, fuel: 6, elec: 3, alloy: 2, heart: 70 } },
+  mines: { n: 'Pulse mines', d: 'Buried on the approach. Each one stops a machine dead for twelve seconds.', eff: ['none laid', '1 mine', '2 mines', '3 mines'], take: { emp: 30, coil: 110, fuel: 4, chem: 3, elec: 2 } },
 };
 export const DEF_KEYS = Object.keys(DEFS);
 export const LEVELS = [30, 90, 200], DEF_CAP = 260; // points for level 1, 2, 3; a little can be banked past the top against sabotage

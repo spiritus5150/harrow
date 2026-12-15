@@ -160,8 +160,11 @@ export class Gfx {
     this.resize();
   }
 
+  // A district of a larger map has its own air: fog and sky drift towards that environment's as the player walks in.
+  district(name) { const e = ENVS[name]; if (!e || !this.env) return; this.mood = { fog: new THREE.Color(e.fog), top: new THREE.Color(e.top), hor: new THREE.Color(e.fog).lerp(new THREE.Color(e.hor), 0.55), hemi: new THREE.Color(e.hor), dens: e.dens / this.env.dens, k: this.moodK === undefined ? 1 : 0 }; if (this.moodK === undefined) this.moodK = 1; }
+  _mood(dt) { const m = this.mood; if (!m) return; const k = m.k ? 1 : Math.min(1, dt * 0.4); m.k = 0; const u = this.skyMat.uniforms; this.fog.color.lerp(m.fog, k); u.top.value.lerp(m.top, k); u.hor.value.lerp(m.hor, k); this.hemi.color.lerp(m.hemi, k); const was = this.moodK; this.moodK += (m.dens - was) * k; this.fog.density *= this.moodK / was; this.baseFog *= this.moodK / was; }
   async setEnv(name) {
-    const e = this.env = ENVS[name] || ENVS.dusk; this.envName = name; this.shadowDirty = true;
+    this.mood = null; this.moodK = undefined; const e = this.env = ENVS[name] || ENVS.dusk; this.envName = name; this.shadowDirty = true;
     this.fog.color.setHex(e.fog); this.fog.density = e.dens; this.baseFog = e.dens;
     const u = this.skyMat.uniforms;
     u.top.value.setHex(e.top); u.hor.value.setHex(e.fog).lerp(new THREE.Color(e.hor), 0.55); u.cloud.value = e.cloud; u.stars.value = e.stars;
@@ -183,7 +186,7 @@ export class Gfx {
   addShake(a) { this.shake = Math.min(1.6, this.shake + a); }
 
   render(dt, focus) {
-    this.time += dt;
+    this.time += dt; if (this.mood) this._mood(dt);
     const u = this.fu; u.time.value = this.time;
     this.skyMat.uniforms.time.value = this.time;
     this.sky.position.copy(this.camera.position);

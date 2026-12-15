@@ -42,7 +42,7 @@ class TitleScene {
 import { Net } from './core/net.js';
 import { Api, WsNet } from './core/wsnet.js';
 import { Lobby } from './ui/lobby.js';
-import { OPEN_MAPS, FREE_KITS, MATCH_TIME, HQ_NAMES } from './game/opendata.js';
+import { OPEN_MAPS, MAP0, FREE_KITS, MATCH_TIME, HQ_NAMES } from './game/opendata.js';
 import { scavKit } from './game/open.js';
 import { Pad } from './core/gamepad.js';
 import { clock as homeClock, Home } from './game/home.js';
@@ -93,7 +93,7 @@ class App {
     const N = this.net; const show = (N.ok || N.p2p) && (this.mode === 'hub' || this.mode === 'title'); el.classList.toggle('hidden', !show); if (!show) { this.roomPanel(true); return; }
     const o = this.coopOffer(), n = this.net.peers().length; el.classList.toggle('go', !!o);
     el.classList.toggle('tap', N.p2p && !o); if (N.p2p && !N.linked && !o) { el.textContent = N.code ? 'ROOM ' + N.code + ' · waiting for your crew' : 'CO-OP · host or join a room'; el.dataset.m = this.mode; return; }
-    el.textContent = o ? (o.m.roam ? 'JOIN FREE ROAM · ' + o.m.name : 'JOIN THE RAID · ' + (o.m.free ? 'Free Raid' : o.m.name)) : N.p2p && N.hosting ? 'ROOM ' + N.code + ' · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : n ? 'CO-OP · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : 'CO-OP · nobody else here yet'; el.dataset.m = this.mode;
+    el.textContent = o ? (o.m.roam ? 'JOIN HQ DEFENSE · ' + o.m.name : 'JOIN THE RAID · ' + (o.m.free ? 'Free Raid' : o.m.name)) : N.p2p && N.hosting ? 'ROOM ' + N.code + ' · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : n ? 'CO-OP · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : 'CO-OP · nobody else here yet'; el.dataset.m = this.mode;
   }
   // peer-to-peer room panel (plain web host only): host a room and read out its code, or type a partner's code
   roomPanel(refresh) {
@@ -146,7 +146,7 @@ class App {
     if (scav) { const r = await api.call('scav'); if (r.err) return fail(r.err); }
     const f = await api.call('find', { map: mapKey, scav: scav ? 1 : 0 }); if (f.err || !f.match) return fail(f.err || 'No raid would take you.');
     const net = new WsNet(); let hi; try { hi = await net.connect(api.url, f.match, api.ident().id); } catch (e) { net.close(); return fail('Found a raid but could not get on its wire. Try again.'); }
-    L.busy = ''; L.close(); const M = OPEN_MAPS[f.match.map] || OPEN_MAPS.suburb; const up = (f.squad && f.squad.up) || {};
+    L.busy = ''; L.close(); const M = OPEN_MAPS[f.match.map] || OPEN_MAPS[MAP0]; const up = (f.squad && f.squad.up) || {};
     const mission = { id: 'ow', name: M.n, level: M.level, chapter: 3, time: MATCH_TIME, steps: [], free: true, open: true, noTomas: true };
     this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.showBoot(true, M.n.toUpperCase()); this.boot(0.02, scav ? 'Pulling a dead man\'s coat on' : 'Reporting to ' + HQ_NAMES[f.match.slot]); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450)); if (this.title) { this.title.dispose(); this.title = null; }
@@ -161,9 +161,9 @@ class App {
   async toRoam() { this.setMode('title'); await this.ensureTitle(); this.audio.setMusic('theme_main'); this.menus.roam(); }
   async deployRoam(o = {}) {
     this.goFullscreen(); const S = this.save.data; const api = new LocalApi(this.save, () => this.net.me || 'me'); const up = S.roam.up; const prog = new Progress(this.save), pk = prog.perks; this.save.save();
-    if (!o.coop && !prog.mapOpen(o.map || 'suburb')) o.map = 'suburb'; // (joining a friend's outing is always allowed)
+    if (!o.coop && !prog.mapOpen(o.map || MAP0)) o.map = MAP0; // (joining a friend's outing is always allowed)
     const coop = o.coop || (this.net.ok ? { role: 'host', rid: Math.random().toString(36).slice(2, 10) } : null); const seed = Number.isFinite(o.seed) ? o.seed : Math.floor(Math.random() * 1e9), slot = roamSlot();
-    const match = { id: (coop && coop.rid) || Math.random().toString(36).slice(2, 10), seed, slot, map: OPEN_MAPS[o.map] ? o.map : 'suburb' }; api.match = match; const mission = roamMission(match.map);
+    const match = { id: (coop && coop.rid) || Math.random().toString(36).slice(2, 10), seed, slot, map: OPEN_MAPS[o.map] ? o.map : MAP0 }; api.match = match; const mission = roamMission(match.map);
     this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.net.busy(); this.showBoot(true, mission.name.toUpperCase()); this.boot(0.02, 'Reporting to ' + HQ_NAMES[slot]); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450)); if (this.title) { this.title.dispose(); this.title = null; }
     const kit = rankKit(FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)], pk); const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, pk.slots);

@@ -41,16 +41,27 @@ tutorial); the others see a `JOIN THE RAID` button on the title screen and in th
 - `game/test/coop.js` (two tabs) and `game/test/crew.js` (three tabs) — end-to-end tests (`node coop.js`, with
   `game/public` served on port 8099).
 
-## Open world (16 players)
+## Raid (16 players) and HQ Defense (up to four)
 
-**OPEN WORLD** on the title screen (plain web host only) opens the lobby: set a callsign, create or join a squad
-by code, pick a map and FIND A RAID. Accounts, squads, stashes and matchmaking live on the game server
+The two open modes, formerly Open World and Free Roam, are played on one map, **the Harrow Reach**: 840 m across,
+with Ashgrove town in the middle (rebar), Hollow Pines forest to the west (cut timber) and snowbound Kestrel Ridge
+to the east (quarry steel, the richest loot). A Raid lasts 45 minutes.
+
+**Raid bosses** are Tripod variants, announced to everyone and marked on every compass: the Colossus (a giant Pyre),
+the Reaper (a larger, faster Gleaner) and the Stormwalker (a Pyre whose radiation reaches about thirty metres). Each
+leaves a marked wreck with its own alien part. Parts are built into the HQ at the workbench (Heat Lance: more damage
+to machines; Lattice Shroud: less radiation; Grav Harness: more pack slots) or given at the defence flag, where one
+is worth more than a whole level. Two bosses walk in per Raid; in HQ Defense one comes about every twenty minutes.
+Test: `game/test/boss.js`.
+
+**RAID** on the title screen (plain web host only) opens the lobby: set a callsign, create or join a squad
+by code and FIND A RAID. Accounts, squads, stashes and matchmaking live on the game server
 (`game/server/`, a Cloudflare Worker with two Durable Objects) at `https://harrow-server.spiritus5150.workers.dev`;
 the address is `SERVER_URL` in `game/src/core/wsnet.js`. On `localhost` the game talks to a local
 `npx wrangler dev --port 8787` instead. Deploy the server with `cd game/server && npx wrangler deploy`.
 
-**Home defence in the open world.** The flag in a squad's HQ works as it does in free roam (same five defences,
-levels, map materials, scouting, Wednesday and Friday sabotage, drills, and the Sunday siege), with these differences:
+**Home defence in a Raid.** The flag in a squad's HQ works as it does in HQ Defense (same five defences,
+levels, district materials, scouting, Wednesday and Friday sabotage, drills, and the Sunday siege), with these differences:
 
 - The ledger is the squad's and lives on the game server (`home` op in `game/server/worker.js`; the rules are the
   shared `src/game/home.js`). Materials can be given from the pack or out of the squad stash, and the lobby shows

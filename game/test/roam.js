@@ -9,16 +9,16 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   const A = await mk('a'), B = await mk('b'); const E = (p, f, a) => p.evaluate(f, a);
   const W = (p, f, a, t = 120000) => p.waitForFunction(f, a, { timeout: t, polling: 100 });
   try {
-  ok(await E(A, () => /FREE ROAM/.test(document.body.textContent) && /OPEN WORLD/.test(document.body.textContent)), 'the title offers FREE ROAM and OPEN WORLD');
+  ok(await E(A, () => /HQ DEFENSE/.test(document.body.textContent) && /RAID/.test(document.body.textContent)), 'the title offers HQ DEFENSE and RAID');
   await A.tap('[data-a="ow"]'); await W(A, () => document.querySelector('.lobby [data-a="go"]')); await A.screenshot({ path: out + '/roam_menu.png' });
   const m0 = await E(A, () => ({ head: document.querySelector('.lobby h4').textContent, locked: [...document.querySelectorAll('.lob-map.lock')].map((b) => b.dataset.map).join(), txt: document.querySelector('.lobby').textContent }));
-  ok(/Rank 1 · Stray/.test(m0.head) && m0.locked === 'forest,mountain' && /Opens at rank 3/.test(m0.txt) && /Opens at rank 6/.test(m0.txt) && /FEATS/.test(m0.txt), 'the free-roam screen shows rank 1, two locked maps, ranks and feats', m0.head + ' | ' + m0.locked);
-  await A.tap('[data-map="forest"]'); ok(await E(A, () => document.querySelector('.lob-map.on').dataset.map === 'suburb'), 'a locked map cannot be picked');
+  ok(/Rank 1 · Stray/.test(m0.head) && m0.locked === '' && /The Harrow Reach/.test(m0.txt) && /0 of 3 districts/.test(m0.txt) && /FEATS/.test(m0.txt), 'the HQ Defense screen shows rank 1, the one map, ranks and feats', m0.head + ' | ' + m0.locked);
+  ok(await E(A, () => document.querySelectorAll('.lob-map').length === 1 && document.querySelector('.lob-map.on').dataset.map === 'reach'), 'there is one map to pick');
   await A.tap('.lobby [data-a="go"]'); await W(A, () => window.__app.mode === 'raid', null, 300000);
-  const a0 = await E(A, () => { const r = window.__app.raid, o = r.ow; return { roam: o.roam, host: !!r.coop && r.coop.isHost, R: r.rivals.length, plan: o.plan.length, hqs: r.world.hqs.length, safe: r.player.safe, timer: document.querySelector('#hud').textContent.match(/\d+:\d\d/) ? 1 : 0, w: r.player.weapons.length, ctr: o.contracts.length, pvp: r.coop ? r.coop.max : 0 }; });
-  ok(a0.roam && a0.host && a0.R + a0.plan === 32 && a0.hqs === 4 && a0.safe && a0.w === 1 && a0.ctr === 2, 'it loads with no server: 32 AI planned, safe in the HQ with the free kit and two contracts', a0);
+  const a0 = await E(A, () => { const r = window.__app.raid, o = r.ow; return { roam: o.roam, host: !!r.coop && r.coop.isHost, R: r.rivals.length, plan: o.plan.length, bosses: o.plan.filter((q) => q.boss).length, hqs: r.world.hqs.length, safe: r.player.safe, timer: document.querySelector('#hud').textContent.match(/\d+:\d\d/) ? 1 : 0, w: r.player.weapons.length, ctr: o.contracts.length, pvp: r.coop ? r.coop.max : 0 }; });
+  ok(a0.roam && a0.host && a0.R + a0.plan - a0.bosses === 32 && a0.hqs === 4 && a0.safe && a0.w === 1 && a0.ctr === 2, 'it loads with no server: 32 AI planned, safe in the HQ with the free kit and two contracts', a0);
   ok(a0.pvp === 4, 'the crew is capped at four', a0.pvp);
-  await W(B, () => document.getElementById('coop').classList.contains('go')); ok(/FREE ROAM/.test(await E(B, () => document.getElementById('coop').textContent)), 'a friend in the room gets a JOIN FREE ROAM button', await E(B, () => document.getElementById('coop').textContent));
+  await W(B, () => document.getElementById('coop').classList.contains('go')); ok(/HQ DEFENSE/.test(await E(B, () => document.getElementById('coop').textContent)), 'a friend in the room gets a JOIN HQ DEFENSE button', await E(B, () => document.getElementById('coop').textContent));
   await B.tap('#coop'); await W(B, () => window.__app.mode === 'raid', null, 300000); await W(B, () => window.__app.raid.coop && window.__app.raid.coop.ready && window.__app.raid.rivals.length > 20, null, 60000);
   const b0 = await E(B, () => { const r = window.__app.raid; return { guest: !r.coop.isHost, R: r.rivals.length, slot: r.ow.slot, seed: r.seed, d: Math.round(Math.hypot(r.player.pos.x - r.ow.hq.spawn.x, r.player.pos.z - r.ow.hq.spawn.z)), mates: r.coop.list.filter((x) => r.ow.mate(x)).length }; });
   const a1 = await E(A, () => { const r = window.__app.raid; return { R: r.rivals.length, slot: r.ow.slot, seed: r.seed }; });
@@ -30,7 +30,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   // personal stash, kept in the save
   await E(A, () => { const p = window.__app.raid.player; p.bag.push({ id: 'scrap', n: 30 }, { id: 'cloth', n: 12 }); window.__app.raid.ow.openStash(); }); await W(A, () => document.querySelector('#dep')); await A.screenshot({ path: out + '/roam_stash.png' }); await A.tap('#dep');
   await W(A, () => window.__app.save.data.roam.stash.scrap === 30);
-  const x1 = await E(A, () => { const d = window.__app.save.data.roam; return { xp: d.xp, feat: !!d.feats.bank1, streak: d.streak, map: !!d.maps.suburb, bandage: d.stash.bandage || 0 }; }); ok(x1.xp > 60 && x1.feat && x1.streak === 1 && x1.map && x1.bandage === 2, 'banking found loot pays XP, the first feat and its supplies, and starts the daily streak', x1);
+  const x1 = await E(A, () => { const d = window.__app.save.data.roam; return { xp: d.xp, feat: !!d.feats.bank1, streak: d.streak, map: Object.keys(d.maps).length >= 1, bandage: d.stash.bandage || 0 }; }); ok(x1.xp > 60 && x1.feat && x1.streak === 1 && x1.map && x1.bandage === 2, 'banking found loot pays XP, the first feat and its supplies, and starts the daily streak', x1);
   await E(A, async () => { const o = window.__app.raid.ow; const c = o.stashC; const i = c.items.findIndex((x) => x.id === 'scrap'); await o.stashTake(c, i); await o.storeAll(); }); await A.waitForTimeout(300);
   ok(await E(A, () => window.__app.save.data.roam.xp) === x1.xp, 'taking things out of the stash and putting them back earns nothing');
   await E(A, () => { const r = window.__app.raid; r.ow.credit('scav', r.player); }); ok(await E(A, () => window.__app.save.data.roam.xp) === x1.xp + 15 && await E(A, () => window.__app.save.data.roam.stats.scav) === 1, 'a Scavenger kill pays 15 XP');
@@ -59,15 +59,15 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   ok(await E(A, () => /BANKED/.test(document.querySelector('.result h2').textContent) && window.__app.save.data.roam.stash.chem === 5), 'leaving by the hatch banks what you carry');
   await W(B, () => window.__app.raid.coop.isHost && window.__app.raid.rivals.every((v) => !v.puppet), null, 60000); ok(true, 'the friend left behind takes over running the world');
   ok(await E(A, () => /XP this outing\. Rank 3 · Pathfinder \(up from 1\)/.test(document.querySelector('.result').textContent)), 'the result screen reports XP and the new rank');
-  await A.tap('.result .x'); await W(A, () => document.querySelector('.lobby [data-a="go"]'), null, 60000); ok(await E(A, () => [...document.querySelectorAll('.lob-map.lock')].map((b) => b.dataset.map).join() === 'mountain'), 'back on the free-roam screen, Hollow Pines is now open');
+  await A.tap('.result .x'); await W(A, () => document.querySelector('.lobby [data-a="go"]'), null, 60000); ok(await E(A, () => !!document.querySelector('.lob-map.on')), 'back on the HQ Defense screen');
   await W(A, () => document.getElementById('coop').classList.contains('go'), null, 30000); ok(true, 'from where they can rejoin');
   // a higher-rank host takes a rank-1 friend to a map the friend has not unlocked
   await E(B, () => { window.__app.raid.ow.finish({ ok: false, cause: 'test' }); }); await W(B, () => document.querySelector('.result'), null, 60000); await B.tap('.result .x'); await W(B, () => document.querySelector('.lobby [data-a="go"]'), null, 60000);
   await E(B, () => { const d = window.__app.save.data.roam; d.xp = 0; window.__app.menus.title(); });
-  await E(A, () => { window.__app.save.data.roam.xp = 3600; window.__app.menus.roam(); }); await A.tap('[data-map="mountain"]'); await A.screenshot({ path: out + '/roam_menu_r6.png' }); await A.tap('.lobby [data-a="go"]'); await W(A, () => window.__app.mode === 'raid', null, 300000);
-  const mt = await E(A, () => { const r = window.__app.raid; return { n: r.def.name, ctr: r.ow.contracts.length, mul: r.ow.mapMul, ai: r.rivals.length + r.ow.plan.length }; }); ok(mt.n === 'Kestrel Ridge' && mt.ctr === 3 && mt.mul === 1.5 && mt.ai === 32, 'rank 6 opens Kestrel Ridge with a third contract and +50% XP', mt);
+  await E(A, () => { window.__app.save.data.roam.xp = 3600; window.__app.menus.roam(); }); await A.screenshot({ path: out + '/roam_menu_r6.png' }); await A.tap('.lobby [data-a="go"]'); await W(A, () => window.__app.mode === 'raid', null, 300000);
+  const mt = await E(A, () => { const r = window.__app.raid; return { n: r.def.name, ctr: r.ow.contracts.length, mul: r.ow.mapMul, ai: r.rivals.length + r.ow.plan.filter((q) => !q.boss).length }; }); ok(mt.n === 'The Harrow Reach' && mt.ctr === 3 && mt.mul === 1 && mt.ai === 32, 'a rank-6 runner gets a third contract on the Reach', mt);
   await W(B, () => document.getElementById('coop').classList.contains('go'), null, 30000); await B.tap('#coop'); await W(B, () => window.__app.mode === 'raid', null, 300000); await W(B, () => window.__app.raid.coop && window.__app.raid.coop.ready && window.__app.raid.rivals.length > 20, null, 60000);
-  ok(await E(B, () => window.__app.raid.def.name === 'Kestrel Ridge' && window.__app.raid.ow.contracts.length === 2), 'a rank-1 friend can join them there (with their own two contracts)');
+  ok(await E(B, () => window.__app.raid.def.name === 'The Harrow Reach' && window.__app.raid.ow.contracts.length === 2), 'a rank-1 friend can join them there (with their own two contracts)');
   } catch (e) { console.log('TEST CRASH', e.stack || e); fails++; }
   console.log('errors:', errs.length ? errs : 'none'); if (errs.length) fails++;
   console.log(fails ? fails + ' FAILED' : 'ALL PASS'); await b.close(); process.exit(fails ? 1 : 0);

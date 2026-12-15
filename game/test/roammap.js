@@ -1,6 +1,6 @@
 // Smoke test + screenshots of a free-roam map. Usage: MAP=forest node roammap.js
 const { chromium, devices } = require('playwright');
-const PORT = process.env.PORT || 8099, out = process.env.OUT || '/tmp', MAP = process.env.MAP || 'forest';
+const PORT = process.env.PORT || 8099, out = process.env.OUT || '/tmp', MAP = process.env.MAP || 'reach';
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const ctx = await b.newContext({ viewport: { width: 852, height: 393 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, userAgent: devices['iPhone 15 Pro'].userAgent });
@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 8099, out = process.env.OUT || '/tmp', MAP = pr
   const info = await p.evaluate(() => { const r = window.__app.raid, W = r.world, g = r.gfx.renderer.info; const stuck = r.rivals.filter((v) => !W.nearestFree || false).length; return { map: r.def.name, load: 0, rivals: r.rivals.length, squads: r.squads.length, plan: r.ow.plan.length, drones: r.drones.length, loot: W.loot.length, hqs: W.hqs.length, extracts: W.extracts.length, camps: Object.keys(W.camps).length, places: W.places.length, sectors: W.sectorMeshes.length, safe: r.player.safe }; });
   info.load = Date.now() - t0; console.log(JSON.stringify(info));
   await p.waitForTimeout(1500); await p.screenshot({ path: `${out}/map_${MAP}_hq.png` });
-  const shots = [[0, 0, 0.6], [120, -60, 2.2], [-150, 100, 4], [200, 215, 3.6]];
+  const shots = [[0, 0, 0.6], [120, -60, 2.2], [-300, 100, 4], [-200, -250, 1], [300, 60, 3.6], [330, 300, 5.2], [10, 300, 0]];
   for (let i = 0; i < shots.length; i++) { const [x, z, yaw] = shots[i]; await p.evaluate(([x, z, yaw]) => { const r = window.__app.raid, W = r.world; const f = W.nearestFree(x, z) || [x, z]; r.player.pos.set(f[0], 0, f[1]); r.player.camYaw = yaw; r.player.safe = true; r.player.hp = 100; for (const v of r.rivals) v.puppet = true; }, [x, z, yaw]); await p.waitForTimeout(1800); await p.screenshot({ path: `${out}/map_${MAP}_${i}.png` }); }
   const perf = await p.evaluate(() => { const r = window.__app.raid, i = r.gfx.renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }); console.log(JSON.stringify(perf));
   // AI walks: let it run and count Scavengers that moved

@@ -5,7 +5,7 @@ import { itemRow } from './hud.js';
 import { RESIDENTS, residents, nextResident, perks, SIDE, rep, repWord, dailyMission, dailyDone } from '../game/people.js';
 import { LocalApi, Progress, UNLOCKS, FEATS, MAX_RANK } from '../game/roam.js';
 import { Home, DEFS, DEF_KEYS, siegeTitle } from '../game/home.js';
-import { OPEN_MAPS, ptDay } from '../game/opendata.js';
+import { OPEN_MAPS, MAP0, DISTRICTS, ptDay } from '../game/opendata.js';
 import { PAD_HELP } from '../core/gamepad.js';
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -21,7 +21,7 @@ export class Menus {
   // ------------------------------------------------------------ title
   title() {
     const S = this.S; const el = this.mount('title', `<h1>${TITLE}</h1><div class="tag">${esc(TAGLINE)}</div><div class="menu">
-      ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="ow">FREE ROAM</button>${this.app.api && this.app.api.ok ? '<button class="x" data-a="open">OPEN WORLD</button>' : ''}<button class="x" data-a="set">SETTINGS</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
+      ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="ow">HQ DEFENSE</button>${this.app.api && this.app.api.ok ? '<button class="x" data-a="open">RAID</button>' : ''}<button class="x" data-a="set">SETTINGS</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
     this.click(el, '[data-a]', (b) => { const a = b.dataset.a; this.app.goFullscreen();
       if (a === 'cont') this.app.toHub(); else if (a === 'new') { if (S.started) this.confirm('Start over? The Burrow, your stash and all progress will be lost.', () => { this.app.save.reset(); this.app.newGame(); }, () => this.title()); else this.app.newGame(); }
       else if (a === 'ow') this.roam(); else if (a === 'open') this.app.toLobby(); else if (a === 'set') this.settings(() => this.title()); else this.credits(); });
@@ -31,11 +31,11 @@ export class Menus {
   roam(sel) {
     const app = this.app, S = this.S; new LocalApi(app.save, () => 'me'); const P = new Progress(app.save), H = new Home(app.save), news = H.settle(P), HS = H.state(), holds = P.d.stats.siege | 0, B = P.bar(), d = P.d, streak = P.streakNow();
     const newsTxt = news.map((e) => (e.held ? `The walls held: +${e.xp} XP and supplies in your stash.` : `The compound fell: the defences are in ruins and ${e.lost} things are gone from your stash.`)).join(' ');
-    if (!OPEN_MAPS[sel] || !P.mapOpen(sel)) sel = OPEN_MAPS[S.roamMap] && P.mapOpen(S.roamMap) ? S.roamMap : 'suburb';
-    const maps = Object.keys(OPEN_MAPS).map((k) => { const M = OPEN_MAPS[k], open = P.mapOpen(k); return `<button class="lob-map${k === sel ? ' on' : ''}${open ? '' : ' lock'}" data-map="${k}"><b>${esc(M.n)}</b><span>${esc(M.sub)}</span><span>${open ? (M.xp > 1 ? '+' + Math.round((M.xp - 1) * 100) + '% XP · ' : '') + (d.maps[k] ? 'you have banked here' : 'nothing banked here yet') : 'Opens at rank ' + M.rank}</span></button>`; }).join('');
+    if (!OPEN_MAPS[sel] || !P.mapOpen(sel)) sel = OPEN_MAPS[S.roamMap] && P.mapOpen(S.roamMap) ? S.roamMap : MAP0;
+    const maps = Object.keys(OPEN_MAPS).map((k) => { const M = OPEN_MAPS[k], open = P.mapOpen(k); return `<button class="lob-map${k === sel ? ' on' : ''}${open ? '' : ' lock'}" data-map="${k}"><b>${esc(M.n)}</b><span>${esc(M.sub)}</span><span>${open ? (M.xp > 1 ? '+' + Math.round((M.xp - 1) * 100) + '% XP · ' : '') + Object.keys(d.maps).filter((q) => DISTRICTS[q]).length + ' of 3 districts walked' : 'Opens at rank ' + M.rank}</span></button>`; }).join('');
     const unl = UNLOCKS.map((u) => `<div class="rm-row${B.rank >= u[0] ? ' done' : ''}"><span class="k">${u[0]}</span><span class="n">${esc(u[1])}</span></div>`).join('');
     const feats = FEATS.map((f) => { const have = Math.min(f.need, Math.floor(d.stats[f.stat] || 0)), done = !!d.feats[f.id]; return `<div class="rm-row${done ? ' done' : ''}"><span class="k">${done ? '✓' : ''}</span><span class="n"><b>${esc(f.n)}</b> — ${esc(f.d)}${done ? '' : f.need > 1 ? ' (' + have + '/' + f.need + ')' : ''}</span><span class="v">+${f.xp} XP</span></div>`; }).join('');
-    const el = this.mount('panel glass lobby rm', `<div class="p-head"><h2>FREE ROAM</h2><span class="sub"></span><button class="x pri" data-a="go">DEPLOY · ${esc(OPEN_MAPS[sel].n)}</button><button class="x" data-a="back">BACK</button></div>
+    const el = this.mount('panel glass lobby rm', `<div class="p-head"><h2>HQ DEFENSE</h2><span class="sub"></span><button class="x pri" data-a="go">DEPLOY · ${esc(OPEN_MAPS[sel].n)}</button><button class="x" data-a="back">BACK</button></div>
       <div class="cols" style="margin-top:12px"><div class="col">
         <div class="brief"><h4>Rank ${B.rank} · ${esc(B.title)}</h4><div class="rm-bar"><i style="width:${B.max ? 100 : Math.round(B.into / B.span * 100)}%"></i></div>
           <div class="meta">${B.max ? 'Top rank · ' + B.xp + ' XP' : B.into + ' / ' + B.span + ' XP to rank ' + (B.rank + 1)}${B.next ? ' · rank ' + B.next[0] + ' brings: ' + esc(B.next[1]) : ''}</div>
