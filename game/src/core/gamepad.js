@@ -18,7 +18,7 @@ export class Pad {
   }
   get() { let l = []; try { l = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { return null; } let best = null; for (const g of l) { if (!g || g.connected === false || !g.buttons || g.buttons.length < 10) continue; if (g.mapping === 'standard') return g; best = best || g; } return best; }
   // 'auto' (default): TV mode whenever the controller is the thing in use
-  applyTv() { const s = this.app.save.data.settings.tv || 0; const tv = s === 1 || (s === 0 && this.active); if (tv !== this.tv) { this.tv = tv; document.body.classList.toggle('tv', tv); if (this.app.hud) this.app.hud.dirty = true; } }
+  applyTv() { const s = this.app.save.data.settings.tv || 0; const tv = s === 1 || (s === 0 && this.active); this.app.gfx.setTv(tv ? this.app.save.data.settings.tvRes | 0 : 0); if (tv !== this.tv) { this.tv = tv; document.body.classList.toggle('tv', tv); if (this.app.hud) this.app.hud.dirty = true; } }
   setActive(v) { if (v === this.active) return; this.active = v; document.body.classList.toggle('pad', v); this.app.input.padActive = v; if (!v) { this.setFocus(null); this.app.input.padAim = false; this.app.input.padMove = null; } this.applyTv(); if (this.app.hud) { this.app.hud._pr = null; this.app.hud.dirty = true; } }
   rumble(strong, ms) { if (!this.active) return; const g = this.get(), a = g && g.vibrationActuator; if (a && a.playEffect) { try { const p = a.playEffect('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strong), weakMagnitude: Math.min(1, strong * 0.6) }); if (p && p.catch) p.catch(() => {}); } catch (e) { /* not supported */ } } }
   // a controller means nobody is touching the glass: keep the screen from sleeping while it is in use

@@ -9,6 +9,7 @@ import { mulberry32 } from './world.js';
 import { bagAdd, bagCount, bagRemove, bagValue } from './inv.js';
 import { XP, UNLOCKS, UP_RANK, COSMETIC, RANK_TITLES, FEATS, rankKit, roamContracts } from './roam.js';
 import { OPEN_MAPS } from './opendata.js';
+import { Defence } from './siege.js';
 import { HQ_NAMES, SQUAD_TINTS, SQUAD_COL, HQ_UP, ROOM, FREE_KITS, MATCH_TIME, contractsFor } from './opendata.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -32,8 +33,9 @@ export class Open {
     N.on('pvp', (d, from) => this.onPvp(d, from)); N.on('owev', (d, from) => this.onEvent(d, from)); N.on('ctr', (d, from) => { if (this.isMate(from)) this.progress(String(d.k), Math.max(0, Math.min(2000, +d.n || 0)), true); });
     N.on('kc', (d, from) => { if (raid.coop && from === raid.coop.hostPeer) { const k = String(d.k), n = Math.max(1, Math.min(6, d.n | 0)); this.progress(k, n); if (k !== 'tripod') this.award(k, n); } });
     N.on('xpk', (d, from) => { if (raid.coop && from === raid.coop.hostPeer) this.award('tripod', 1); });
-    N.on('nm', (d, from) => { this.names[from] = String((d && d.n) || 'Runner').replace(/[^\w '-]/g, '').slice(0, 16) || 'Runner'; const rp = raid.coop && raid.coop.partners.get(from); if (rp) this.dress(rp); });
+    N.on('nm', (d, from) => { this.names[from] = String((d && d.n) || 'Runner').replace(/[^\w '-]/g, '').slice(0, 16) || 'Runner'; this.stars[from] = Math.max(0, Math.min(99, (d && d.h) | 0)); const rp = raid.coop && raid.coop.partners.get(from); if (rp) this.dress(rp); });
     N.on('ping', (d, from) => { if (this.isMate(from)) this.addPing(+d.x || 0, +d.z || 0, this.nameOf(from)); });
+    this.stars = {}; this.def = this.roam && this.prog ? new Defence(this) : null; // home defence: free roam only
     N.on('hail', (d, from) => { const rp = raid.coop && raid.coop.partners.get(from); if (rp && !rp.dead && Math.hypot(rp.pos.x - raid.player.pos.x, rp.pos.z - raid.player.pos.z) < 45) { raid.hud.bark(rp, ['Don\'t shoot!', 'Friendly — passing through.', 'Truce? There is a machine about.'][(d.i | 0) % 3]); raid.audio.play('radio_blip', { pos: rp.pos, max: 50, vol: 0.5 }); } });
   }
   // ------------------------------------------------------------ who is who
@@ -43,7 +45,7 @@ export class Open {
   mate(rp) { return this.isMate(rp.peer); }
   nameOf(id) { const w = this.who(id); return w ? String(w.name || 'Runner').slice(0, 16) : 'Someone'; }
   tintOf(id) { const w = this.who(id); return w && w.scav ? FACTIONS.scav.tint : SQUAD_TINTS[(w ? w.slot : 0) % 4]; }
-  dress(rp) { const w = this.who(rp.peer); rp.name = this.nameOf(rp.peer); rp.F = { n: w ? String(w.sname || 'crew').slice(0, 20) : 'crew' }; rp.scavRun = !!(w && w.scav); }
+  dress(rp) { const w = this.who(rp.peer); rp.name = this.nameOf(rp.peer) + (this.stars && this.stars[rp.peer] ? ' ★' + this.stars[rp.peer] : ''); rp.F = { n: w ? String(w.sname || 'crew').slice(0, 20) : 'crew' }; rp.scavRun = !!(w && w.scav); }
   up(k) { return (this.squad.up && this.squad.up[k]) | 0; }
   elapsed() { return (this.raid.timeTotal || MATCH_TIME) - this.raid.timeLeft; }
   coopOpts() { if (this.roam) return this.coopIn; let host = null; for (const p of this.net.peers()) { const g = p.pres && p.pres.g; if (g && typeof g === 'object' && g.s === 'raid' && g.host && g.rid === this.match.id && (!host || p.id < host)) host = p.id; } return host ? { role: 'guest', host, rid: this.match.id, max: 16 } : { role: 'host', rid: this.match.id, max: 16 }; }
@@ -57,6 +59,7 @@ export class Open {
     for (const h of W.hqs) { const g = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 11, 6), new THREE.MeshLambertMaterial({ color: 0x55585a })); pole.position.y = 5.5; g.add(pole);
       const flag = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.8), new THREE.MeshBasicMaterial({ color: SQUAD_COL[h.i], side: THREE.DoubleSide })); flag.position.set(1.65, 9.9, 0); g.add(flag); g.position.set(h.flag.x, 0, h.flag.z); g.rotation.y = h.i * 0.7; R.gfx.scene.add(g); R.dynamic.push(g); }
     if (!this.scav) this.dressBunks();
+    if (this.def) this.def.build();
   }
   // each squad member's bunk shows what they picked in the lobby
   dressBunks() {
@@ -135,7 +138,7 @@ export class Open {
     // safe inside your own walls, once the fight has been left behind for a few seconds
     if (!p.downed) this.downBuf = 40; // a downed runner takes a little finishing
     const here = W.hqAt(p.pos.x, p.pos.z); const mine = !!here && here === this.hq && !this.scav; if (p.lit || p.hurtT > 0.3) this.combatAt = Math.max(this.combatAt, R.time - 1);
-    const safe = mine && R.time - this.combatAt > 5 && !p.dead; if (safe !== p.safe) { p.safe = safe; if (safe && R.time > 3) R.toast('Inside the walls. Nothing reaches you here.'); R.hud.dirty = true; }
+    const safe = mine && R.time - this.combatAt > 5 && !p.dead && !(this.def && this.def.sg); /* nothing is safe while the walls are under siege */ if (safe !== p.safe) { p.safe = safe; if (safe && R.time > 3) R.toast('Inside the walls. Nothing reaches you here.'); R.hud.dirty = true; }
     if (!mine && !p.dead && this.keepOut(p)) { this.warnT -= dt; if (this.warnT <= 0) { this.warnT = 4; R.toast(this.scav ? 'No Scavenger walks into a crew\'s compound.' : 'Not your walls.'); } }
     if (safe) { this.healT += dt; if (this.healT > 1) { this.healT = 0; if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 4); p.bleed = 0; } }
     // respawn
@@ -144,7 +147,8 @@ export class Open {
     const inp = R.input; if (inp.consume('ping') && !p.dead) this.ping(); if (inp.consume('hail') && !p.dead) this.hail();
     for (let i = this.pings.length - 1; i >= 0; i--) { this.pings[i].t -= dt; if (this.pings[i].t <= 0) this.pings.splice(i, 1); }
     // the host runs arrivals and events
-    this.evT -= dt; if (this.evT <= 0) { this.evT = 1; if (!R.isGuest) this.hostTick(); this.checkContracts(); if (this.roam && R.coop && (this.nmT = (this.nmT || 0) - 1) <= 0) { this.nmT = 8; this.net.send('nm', { n: this.myName }); } }
+    this.evT -= dt; if (this.evT <= 0) { this.evT = 1; if (!R.isGuest) this.hostTick(); this.checkContracts(); if (this.roam && R.coop && (this.nmT = (this.nmT || 0) - 1) <= 0) { this.nmT = 8; this.net.send('nm', { n: this.myName, h: this.prog ? this.prog.d.stats.siege | 0 : 0 }); } if (this.def) this.def.tick(); }
+    if (this.def) this.def.update(dt);
   }
   hostTick() {
     const R = this.raid, W = R.world, el = this.elapsed(); if (!this.plan) { this.makePlan(); for (const e of this.events) if (e.at < el - 15) this.fired[e.i] = true; } // took over as host: what has already walked in is on the map
@@ -181,7 +185,7 @@ export class Open {
   checkContracts() { this.contracts.forEach((c, i) => { if (c.paid || c.asked || c.have < c.n) return; c.asked = true; this.api.call('claim', { match: this.match.id, i }).then((r) => { c.paid = true; this.raid.hud.dirty = true; if (r && r.ok && !this.raid.disposed) { this.setSquad(r.squad); this.award('contract', c.pts); this.raid.hud.banner('CONTRACT PAID', Object.keys(r.paid || {}).map((k) => r.paid[k] + ' ' + (ITEMS[k] ? ITEMS[k].n : k)).join(', ') + (this.roam ? ' — in your stash' : ' — in the squad stash'), false); this.raid.audio.sting('sting_discover', 0.7); } }); }); }
   objective() {
     const p = this.raid.player; const head = this.scav ? 'Scavenger run — fill your pack and <b>slip away at a hatch</b>' : p.safe ? '<b>' + HQ_NAMES[this.slot] + '</b> — safe inside the walls' : (this.pk[this.net.me] || 0) >= 2 ? '<b>WANTED</b> — every crew can see you' : (this.roam ? 'Free roam — loot, survive, <b>bank it at ' : 'Loot, survive, <b>bank it at ') + HQ_NAMES[this.slot] + '</b>';
-    return head + this.contracts.map((c) => '<br>' + (c.paid ? '✓ ' : '') + c.text.replace(/[&<>]/g, '') + (c.paid ? '' : ' <b>' + Math.floor(c.have) + '/' + c.n + '</b>')).join('');
+    return head + this.contracts.map((c) => '<br>' + (c.paid ? '✓ ' : '') + c.text.replace(/[&<>]/g, '') + (c.paid ? '' : ' <b>' + Math.floor(c.have) + '/' + c.n + '</b>')).join('') + (this.def ? this.def.objective() : '');
   }
 
   // ------------------------------------------------------------ markers
@@ -190,6 +194,7 @@ export class Open {
     if (co) for (const rp of co.list) { if (rp.dead || !rp.net) continue; if (this.mate(rp)) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.1, label: rp.downed ? rp.name + ' DOWN' : rp.name, c: rp.downed ? 'bad' : 'ex' }); else if ((this.pk[rp.peer] || 0) >= 2 && !rp.safe) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.3, label: 'WANTED · ' + rp.name, c: 'bad' }); }
     for (const g of this.pings) out.push({ x: g.x, z: g.z, y: 1, label: g.n, c: 'obj' });
     if (this.up('watch') >= 1 || (this.perk && this.perk.marks)) for (const c of W.loot) if (c.mark && !c.opened) out.push({ x: c.x, z: c.z, y: 1, label: c.markLabel || 'Cache', c: 'obj' });
+    if (this.def) this.def.targets(out);
     if (!this.scav && W.hqAt(p.pos.x, p.pos.z) !== this.hq) out.push({ x: this.hq.gate.x, z: this.hq.gate.z, y: 2, label: HQ_NAMES[this.slot], c: 'ex' });
     let best = null, bd = 1e9; for (const e of W.extracts) { const d = Math.hypot(e.x - p.pos.x, e.z - p.pos.z); if (d < bd) { bd = d; best = e; } } if (best && (this.scav || bd < 160)) out.push({ x: best.x, z: best.z, y: 1.5, label: this.scav ? 'Way out' : 'Tunnel home', c: 'ex' });
     return out;
@@ -203,11 +208,11 @@ export class Open {
     const R = this.raid; if (best && best.type === 'extract') { best.label = this.scav ? 'SLIP AWAY WITH YOUR HAUL' : 'TAKE THE TUNNEL HOME'; best.time = 5; return best; }
     if (this.scav || !this.hq || R.world.hqAt(p.pos.x, p.pos.z) !== this.hq) return best; const h = this.hq; let st = null, bd = 2.5;
     const me = (this.squad.members || []).findIndex((m) => m.id === this.meId());
-    const S = [['stash', h.stash, this.roam ? 'OPEN YOUR STASH' : 'OPEN THE SQUAD STASH', 0.3], ['bench', h.bench, 'WORKBENCH — UPGRADES AND CRAFTING', 0.3], ['board', h.board, this.roam ? 'RADIO — CONTRACTS AND CREW' : 'RADIO — CONTRACTS AND STANDINGS', 0.3], ['hatch', h.hatch, this.roam ? 'LEAVE ASHGROVE — bank everything you carry' : 'END YOUR RAID — bank everything you carry', 3], ['bunk', h.bunks[Math.max(0, me)], 'YOUR BUNK', 0.3]];
+    const S = [['stash', h.stash, this.roam ? 'OPEN YOUR STASH' : 'OPEN THE SQUAD STASH', 0.3], ['bench', h.bench, 'WORKBENCH — UPGRADES AND CRAFTING', 0.3], ['board', h.board, this.roam ? 'RADIO — CONTRACTS AND CREW' : 'RADIO — CONTRACTS AND STANDINGS', 0.3], ['hatch', h.hatch, this.roam ? 'LEAVE ASHGROVE — bank everything you carry' : 'END YOUR RAID — bank everything you carry', 3], ['bunk', h.bunks[Math.max(0, me)], 'YOUR BUNK', 0.3]]; if (this.def) S.push(['war', h.flag, 'THE FLAG — HOME DEFENCE', 0.3]);
     for (const [k, at, label, time] of S) { if (!at) continue; const d = Math.hypot(at.x - p.pos.x, at.z - p.pos.z); if (d < bd) { bd = d; st = { type: 'ow', key: k, st: k, label, time }; } }
     return st || best;
   }
-  use(b) { if (b.st === 'stash') this.openStash(); else if (b.st === 'bench') this.openBench(); else if (b.st === 'board') this.openBoard(); else if (b.st === 'bunk') this.openBunk(); else if (b.st === 'hatch') this.leave(); }
+  use(b) { if (b.st === 'stash') this.openStash(); else if (b.st === 'bench') this.openBench(); else if (b.st === 'board') this.openBoard(); else if (b.st === 'bunk') this.openBunk(); else if (b.st === 'hatch') { if (this.def && this.def.sg) { this.raid.toast('Not while the walls are under siege'); this.raid.audio.play('ui_error'); } else this.leave(); } else if (b.st === 'war' && this.def) this.def.open(); }
   extract() { // a neutral hatch: Scavenger runners leave the map with what they hold; crews take the tunnel home
     const R = this.raid, p = R.player; R.audio.play('hatch_open');
     if (this.scav) { this.leave('You slipped away down the tunnel'); return; }
@@ -276,5 +281,5 @@ export class Open {
   }
   finish(res) { const R = this.raid; if (this.ended) return; this.ended = true; R.over = true; R.x.leave(); if (R.coop) R.coop.leave(res.ok ? 'extract' : 'dead'); this.net.onSys = null; if (!this.roam) this.net.close(); R.input.setEnabled(false); R.hud.closePanels(); R.audio.stopAllLoops(); R.audio.setMusic(null, 1.5); R.audio.sting(res.ok ? 'sting_extracted' : 'sting_death');
     setTimeout(() => R.app.endOpen({ ...res, raid: R, ow: this }), 1600); }
-  dispose() { const N = this.net; for (const t of ['pvp', 'owev', 'ctr', 'kc', 'ping', 'hail', 'nm']) N.off(t); N.onSys = null; if (!this.roam) N.close(); }
+  dispose() { const N = this.net; if (this.def) this.def.dispose(); for (const t of ['pvp', 'owev', 'ctr', 'kc', 'ping', 'hail', 'nm']) N.off(t); N.onSys = null; if (!this.roam) N.close(); }
 }

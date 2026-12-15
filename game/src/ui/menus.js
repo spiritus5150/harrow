@@ -4,6 +4,7 @@ import { stashAdd, stashTake, canAfford, pay } from '../game/inv.js';
 import { itemRow } from './hud.js';
 import { RESIDENTS, residents, nextResident, perks, SIDE, rep, repWord, dailyMission, dailyDone } from '../game/people.js';
 import { LocalApi, Progress, UNLOCKS, FEATS, MAX_RANK } from '../game/roam.js';
+import { Home, DEFS, DEF_KEYS, siegeTitle } from '../game/home.js';
 import { OPEN_MAPS, ptDay } from '../game/opendata.js';
 import { PAD_HELP } from '../core/gamepad.js';
 
@@ -28,7 +29,8 @@ export class Menus {
   confirm(text, yes, no) { const el = this.mount('panel glass', `<div class="dlg"><p class="line">${esc(text)}</p><div class="foot"><button class="x" data-a="n">CANCEL</button><button class="x pri" data-a="y">CONFIRM</button></div></div>`); this.click(el, '[data-a]', (b) => (b.dataset.a === 'y' ? yes() : no())); }
   // ------------------------------------------------------------ free roam: rank, maps, unlocks, feats
   roam(sel) {
-    const app = this.app, S = this.S; new LocalApi(app.save, () => 'me'); const P = new Progress(app.save), B = P.bar(), d = P.d, streak = P.streakNow();
+    const app = this.app, S = this.S; new LocalApi(app.save, () => 'me'); const P = new Progress(app.save), H = new Home(app.save), news = H.settle(P), HS = H.state(), holds = P.d.stats.siege | 0, B = P.bar(), d = P.d, streak = P.streakNow();
+    const newsTxt = news.map((e) => (e.held ? `The walls held: +${e.xp} XP and supplies in your stash.` : `The compound fell: the defences are in ruins and ${e.lost} things are gone from your stash.`)).join(' ');
     if (!OPEN_MAPS[sel] || !P.mapOpen(sel)) sel = OPEN_MAPS[S.roamMap] && P.mapOpen(S.roamMap) ? S.roamMap : 'suburb';
     const maps = Object.keys(OPEN_MAPS).map((k) => { const M = OPEN_MAPS[k], open = P.mapOpen(k); return `<button class="lob-map${k === sel ? ' on' : ''}${open ? '' : ' lock'}" data-map="${k}"><b>${esc(M.n)}</b><span>${esc(M.sub)}</span><span>${open ? (M.xp > 1 ? '+' + Math.round((M.xp - 1) * 100) + '% XP · ' : '') + (d.maps[k] ? 'you have banked here' : 'nothing banked here yet') : 'Opens at rank ' + M.rank}</span></button>`; }).join('');
     const unl = UNLOCKS.map((u) => `<div class="rm-row${B.rank >= u[0] ? ' done' : ''}"><span class="k">${u[0]}</span><span class="n">${esc(u[1])}</span></div>`).join('');
@@ -38,6 +40,10 @@ export class Menus {
         <div class="brief"><h4>Rank ${B.rank} · ${esc(B.title)}</h4><div class="rm-bar"><i style="width:${B.max ? 100 : Math.round(B.into / B.span * 100)}%"></i></div>
           <div class="meta">${B.max ? 'Top rank · ' + B.xp + ' XP' : B.into + ' / ' + B.span + ' XP to rank ' + (B.rank + 1)}${B.next ? ' · rank ' + B.next[0] + ' brings: ' + esc(B.next[1]) : ''}</div>
           <div class="meta">${streak > 1 ? streak + ' days running: +' + Math.round((P.streakMul(streak) - 1) * 100) + '% XP today. ' : ''}${d.lastDay === ptDay() ? 'Today\'s haul is banked.' : 'Bank a haul today to ' + (streak ? 'keep your streak.' : 'start a streak (up to +25% XP).')}</div></div>
+        <div class="brief"><h4>Home defence${holds ? ' · ' + esc(siegeTitle(holds)) + ' ★' + HS.streak : ''}</h4><div class="meta">${esc(H.when())}</div>
+          <div class="rm-def">${DEF_KEYS.map((k) => `<span><b>${esc(DEFS[k].n)}</b> ${HS.lv[k]}/3</span>`).join('')}</div>
+          <div class="meta">${esc(H.forecast(HS))}</div>${newsTxt ? `<div class="meta" style="color:var(--amber)">${esc(newsTxt)}</div>` : ''}
+          <div class="meta">Give materials at the flag inside your compound; crew ledgers merge whenever you share an outing. Rebar comes from Ashgrove, cut timber from Hollow Pines, quarry steel from Kestrel Ridge.</div></div>
         <div class="brief"><h4>Where</h4><div class="lob-maps">${maps}</div><div class="meta">No clock, no sweep. Up to four: open a co-op room from the title screen first and your crew gets a JOIN button. Stash, upgrades and rank are your own.</div></div>
         <div class="brief"><h4>Callsign</h4><div class="room-row"><input class="room-in" id="rm-name" type="text" maxlength="16" placeholder="Runner" autocomplete="off" spellcheck="false"></div></div>
       </div><div class="col"><h3><span>RANKS</span><span>${B.rank}/${MAX_RANK}</span></h3><div class="list rm-list">${unl}</div>
@@ -168,13 +174,14 @@ export class Menus {
     const s = this.S.settings; const el = this.mount('panel glass', `<div class="p-head"><h2>SETTINGS</h2><span class="sub"></span><button class="x" data-a="b">BACK</button></div><div class="list" style="margin-top:10px;max-width:640px">
       <div class="set"><span>Graphics</span><div class="seg" data-k="quality">${['PERFORMANCE', 'BALANCED', 'CINEMATIC'].map((n, i) => `<button class="${s.quality === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
       <div class="set"><span>TV mode</span><div class="seg" data-k="tv">${['WITH CONTROLLER', 'ALWAYS', 'NEVER'].map((n, i) => `<button class="${(s.tv || 0) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
+      <div class="set"><span>TV picture</span><div class="seg" data-k="tvRes">${['STANDARD', 'SHARP', 'NATIVE'].map((n, i) => `<button class="${(s.tvRes ?? 1) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
       <div class="set"><span>Controller aim assist</span><div class="seg" data-k="assist">${['OFF', 'ON'].map((n, i) => `<button class="${(s.assist === 0 ? 0 : 1) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
       <div class="set"><span>Controller look</span><div class="seg" data-k="invertY">${['NORMAL', 'INVERTED'].map((n, i) => `<button class="${(s.invertY || 0) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
       <div class="set"><span>Look sensitivity</span><input type="range" min="0.4" max="2.2" step="0.05" value="${s.sens}" data-k="sens"></div>
       <div class="set"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.music}" data-k="music"></div>
       <div class="set"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-k="sfx"></div>
       <div class="set"><span style="color:var(--dim);font-size:12px">Controls — left thumb moves, right thumb looks. Hold FIRE and drag to track a target. Push the stick far forward to sprint. Keyboard: WASD, mouse, Shift sprint, C crouch, R reload, E use, Q medical, G throw, X next throwable, V hide (beside a vehicle, bin or locker), F swap, Tab pack.</span></div>
-      <div class="set"><span style="color:var(--dim);font-size:12px">${esc(PAD_HELP)} To play on a TV: mirror the phone's screen (Control Centre → Screen Mirroring) or use a USB-C to HDMI cable, which has less lag, and pair a controller in Bluetooth settings.</span></div></div>`);
+      <div class="set"><span style="color:var(--dim);font-size:12px">${esc(PAD_HELP)} TV picture: Sharp draws more pixels and crisps the edges; Native draws at the screen's full resolution (hotter, and the game lowers it again by itself if the frame rate sags). To play on a TV: mirror the phone's screen (Control Centre → Screen Mirroring) or use a USB-C to HDMI cable, which has less lag, and pair a controller in Bluetooth settings.</span></div></div>`);
     this.click(el, '[data-a=b]', back, 'ui_back');
     this.click(el, '.seg button', (b) => { s[b.parentElement.dataset.k] = +b.dataset.v; this.app.applySettings(); if (this.app.pad) this.app.pad.applyTv(); this.app.save.save(); this.settings(back); });
     el.querySelectorAll('input[type=range]').forEach((inp) => { inp.oninput = () => { s[inp.dataset.k] = parseFloat(inp.value); this.app.applySettings(); }; inp.onchange = () => this.app.save.save(); });

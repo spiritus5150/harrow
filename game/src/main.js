@@ -45,6 +45,7 @@ import { Lobby } from './ui/lobby.js';
 import { OPEN_MAPS, FREE_KITS, MATCH_TIME, HQ_NAMES } from './game/opendata.js';
 import { scavKit } from './game/open.js';
 import { Pad } from './core/gamepad.js';
+import { clock as homeClock, Home } from './game/home.js';
 import { LocalApi, Progress, rankKit, roamMission, roamSlot } from './game/roam.js';
 class App {
   constructor() {
@@ -245,5 +246,5 @@ class App {
   }
 }
 
-const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE, PEN, findMission, dayNumber };
+const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE, PEN, findMission, dayNumber, homeClock, Home };
 app.start().catch((e) => { console.error(e); $('bootmsg').textContent = 'Failed to start: ' + e.message; });

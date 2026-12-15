@@ -6,7 +6,7 @@ const fresh = () => ({
   upgrades: { workshop: 0, infirmary: 0, garden: 0, radio: 0, lockers: 0 },
   done: {}, pages: [], stats: { raids: 0, extracts: 0, deaths: 0, tripods: 0, kills: 0, taken: 0, escapes: 0 }, ended: false,
   open: { name: '', id: '', key: '' }, roam: null, rescued: 0, rep: { magpie: 0 }, captive: null, daily: { id: '', done: false }, seen: {},
-  settings: { quality: 1, sens: 1, music: 0.7, sfx: 0.9, tv: 0, assist: 1, invertY: 0 },
+  settings: { quality: 1, sens: 1, music: 0.7, sfx: 0.9, tv: 0, tvRes: 1, assist: 1, invertY: 0 },
 });
 export class Save {
   constructor() { this.data = fresh(); this.ok = true; this.load(); }

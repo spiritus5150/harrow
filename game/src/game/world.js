@@ -332,6 +332,7 @@ export class World {
       const models = L.model ? [L.model] : (LOOT_MODELS[L.kind] || ['loot_crate']); const model = models[Math.floor(rr() * models.length)];
       const c = { id: id++, kind: L.kind, x: L.x, y: L.y || 0, z: L.z, yaw: L.yaw || 0, model, items: rollLoot(rr, L.kind, def.lootMul), opened: false, site: L.site, camp: L.camp, inside: !!L.inside };
       if (rr() < 0.07 && L.kind !== 'core' && L.kind !== 'alien') c.items.push({ id: 'note', n: 1 });
+      if (def.siegeMat && (L.kind === 'crate' || L.kind === 'tool' || L.kind === 'locker' || L.kind === 'body') && rr() < 0.32) c.items.push({ id: def.siegeMat, n: 1 + Math.floor(rr() * 3) }); // what this map's defence is built from
       this.loot.push(c); this.place(model, L.x, L.z, c.yaw, { y: c.y, scale: L.scale || 1, noLoot: true });
     }
     this.injectQuest(mission);

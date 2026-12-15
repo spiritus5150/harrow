@@ -20,6 +20,9 @@ export const ITEMS = {
   cloth: { n: 'Cloth', cat: 'mat', stack: 10, w: 0.1, v: 3, d: 'Becomes bandages, filters, blankets.' },
   chem: { n: 'Chemicals', cat: 'mat', stack: 6, w: 0.4, v: 14, d: 'Cleaning fluid, fertiliser, powder.' },
   fuel: { n: 'Fuel Can', cat: 'mat', stack: 3, w: 2.0, v: 30, d: 'Diesel. The generator eats it and keeps the lights on.' },
+  rebar: { n: 'Rebar', cat: 'mat', stack: 8, w: 0.8, v: 12, d: 'Steel bar out of Ashgrove\'s broken slabs. The ramparts are built of it.' },
+  timber: { n: 'Cut Timber', cat: 'mat', stack: 6, w: 1.0, v: 12, d: 'Squared pine from the Hollow Pines yards. Bracing for the walls.' },
+  alloy: { n: 'Quarry Steel', cat: 'mat', stack: 6, w: 0.9, v: 20, d: 'Drill-grade alloy from Kestrel Ridge. The turret mast eats it.' },
   tools: { n: 'Tool Set', cat: 'mat', stack: 2, w: 1.2, v: 40, d: 'Proper tools. Rare now.' },
   // ---- valuables
   strongbox: { n: 'Sealed Strongbox', cat: 'val', stack: 1, w: 6, v: 400, d: 'Bank it. Every crew on the map heard it was found.' },

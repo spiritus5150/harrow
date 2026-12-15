@@ -20,19 +20,22 @@ const FinalShader = {
   uniforms: {
     tDiffuse: { value: null }, time: { value: 0 }, exposure: { value: 1 }, sat: { value: 0.85 },
     tint: { value: new THREE.Vector3(1, 1, 1) }, vig: { value: 0.42 }, grain: { value: 0.055 },
-    damage: { value: 0 }, heat: { value: 0 }, low: { value: 0 }, fade: { value: 0 }, scope: { value: 0 }, flash: { value: 0 }, aspect: { value: 1 },
+    damage: { value: 0 }, heat: { value: 0 }, low: { value: 0 }, fade: { value: 0 }, scope: { value: 0 }, flash: { value: 0 }, aspect: { value: 1 }, sharp: { value: 0 }, px: { value: new THREE.Vector2(0.001, 0.001) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }',
   fragmentShader: /* glsl */`
     precision highp float;
     uniform sampler2D tDiffuse; uniform float time, exposure, sat, vig, grain, damage, heat, low, fade, scope, flash, aspect;
-    uniform vec3 tint; varying vec2 vUv;
+    uniform vec3 tint; uniform vec2 px; uniform float sharp; varying vec2 vUv;
     float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
     vec3 aces(vec3 x){ const float a=2.51,b=0.03,c=2.43,d=0.59,e=0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.); }
     void main(){
       vec2 uv=vUv; vec2 c=uv-0.5; float r2=dot(c,c)*2.0;
       float ab=0.0016+0.004*damage+0.003*heat;
       vec3 col; col.r=texture2D(tDiffuse,uv+c*ab).r; col.g=texture2D(tDiffuse,uv).g; col.b=texture2D(tDiffuse,uv-c*ab).b;
+      // TV mode: an unsharp mask, so edges hold up when the picture is stretched over a big screen
+      if(sharp>0.){ vec3 n=texture2D(tDiffuse,uv+vec2(px.x,0.)).rgb+texture2D(tDiffuse,uv-vec2(px.x,0.)).rgb+texture2D(tDiffuse,uv+vec2(0.,px.y)).rgb+texture2D(tDiffuse,uv-vec2(0.,px.y)).rgb;
+        vec3 d=col-n*0.25; col=max(col+clamp(d,-0.25,0.25)*sharp, 0.); }
       col*=exposure;
       col=mix(col, col*vec3(1.5,0.75,0.45), heat*smoothstep(0.02,0.5,r2)*0.8);
       col=aces(col*tint);
@@ -136,7 +139,9 @@ export class Gfx {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, this.mobile ? [1.25, 1.75, 2.2][this.quality] : [1, 1.5, 2][this.quality]) * this.scale;
+    const base = this.mobile ? [1.25, 1.75, 2.2][this.quality] : [1, 1.5, 2][this.quality], tv = this.tvRes | 0; // TV picture: 1 = sharper (more pixels), 2 = the screen's own resolution
+    const dpr = Math.min(window.devicePixelRatio || 1, tv === 2 ? 4 : tv === 1 ? base + 0.6 : base) * this.scale;
+    this.fu.sharp.value = tv === 2 ? 0.45 : tv === 1 ? 0.7 : 0; this.fu.px.value.set(1 / Math.max(1, w * dpr), 1 / Math.max(1, h * dpr)); this.pxW = Math.round(w * dpr); this.pxH = Math.round(h * dpr);
     this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(dpr); this.composer.setSize(w, h);
     this.bloom.resolution.set(w * dpr * 0.5, h * dpr * 0.5);
@@ -144,6 +149,8 @@ export class Gfx {
     this.fu.aspect.value = w / h;
     this.portrait = h > w;
   }
+
+  setTv(level) { level = Math.max(0, Math.min(2, level | 0)); if (level === (this.tvRes | 0)) return; this.tvRes = level; this.scale = 1; this.upHold = 0; this.resize(); }
 
   setQuality(q) {
     this.quality = q; this.scale = 1;

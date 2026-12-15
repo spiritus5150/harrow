@@ -43,7 +43,7 @@ export const MAX_RANK = 20;
 export const xpFor = (rank) => { const r = Math.max(1, Math.min(MAX_RANK, rank)) - 1; return r * 300 + 100 * r * (r - 1); }; // total XP to hold `rank`
 export function rankOf(xp) { let r = 1; while (r < MAX_RANK && xp >= xpFor(r + 1)) r++; return r; }
 export const RANK_TITLES = ['Stray', 'Runner', 'Pathfinder', 'Scrounger', 'Forager', 'Ridge-walker', 'Packmule', 'Quartermaster', 'Old hand', 'Veteran', 'Night-eyes', 'Hauler', 'Tripod-hunter', 'Lamplighter', 'Vault-keeper', 'Gardener', 'Ironside', 'Watcher', 'Warden', 'Harrower'];
-export const XP = { scav: 15, drone: 25, tripod: 250, free: 40, cache: 80 }; // bank: 1 per 3 rations of value; contract: half its points
+export const XP = { scav: 15, drone: 25, tripod: 250, free: 40, cache: 80, give: 0.5, scout: 120, drill: 100 }; // bank: 1 per 3 rations of value; contract: half its points
 export const UNLOCKS = [
   [2, 'Bunk: the white banner'], [3, 'Map: Hollow Pines (forest) — richer loot, +25% XP'], [4, 'HQ upgrades can reach level 2'], [5, 'A third contract every outing'],
   [6, 'Map: Kestrel Ridge (mountain) — richest loot, +50% XP'], [7, 'Pack: +2 slots · bunk: the green lantern'], [8, 'HQ upgrades can reach level 3'], [9, 'Free kit: a spare bandage and half again the ammunition · bunk: Tinkerer kit'],
@@ -75,6 +75,11 @@ export const FEATS = [
   { id: 'maps3', n: 'Three horizons', d: 'Bank a haul on all three maps', stat: 'maps', need: 3, xp: 400, reward: { a308: 30, medkit: 1 } },
   { id: 'streak3', n: 'Back again', d: 'Bank a haul three Pacific days running', stat: 'streak', need: 3, xp: 200, reward: { bandage: 4 } },
   { id: 'streak7', n: 'Every single day', d: 'Bank a haul seven Pacific days running', stat: 'streak', need: 7, xp: 600, reward: { stim: 2, emp: 1 } },
+  { id: 'give100', n: 'Mason', d: 'Give 100 points of materials to the home defences', stat: 'give', need: 100, xp: 150, reward: { bandage: 3 } },
+  { id: 'give1000', n: 'Master builder', d: 'Give 1,000 points of materials to the home defences', stat: 'give', need: 1000, xp: 800, reward: { a50: 8, emp: 1 } },
+  { id: 'scout3', n: 'Eyes on the ridge', d: 'Scout the coming machines three times', stat: 'scout', need: 3, xp: 250, reward: { smoke: 3 } },
+  { id: 'hold1', n: 'The walls held', d: 'Have a hand in a week the compound survives', stat: 'siege', need: 1, xp: 300, reward: { medkit: 2 } },
+  { id: 'hold4', n: 'Bulwark', d: 'Have a hand in four weeks the compound survives', stat: 'siege', need: 4, xp: 1200, reward: { a50: 12, emp: 2, stim: 2 } },
   { id: 'clean', n: 'Not a scratch on the ledger', d: 'Bank 1,000 rations in one outing without dying', stat: 'clean', need: 1, xp: 300, reward: { smoke: 2, decoy: 2 } },
 ];
 const dayBefore = (day) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
