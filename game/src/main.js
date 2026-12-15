@@ -44,6 +44,7 @@ import { Api, WsNet } from './core/wsnet.js';
 import { Lobby } from './ui/lobby.js';
 import { OPEN_MAPS, FREE_KITS, MATCH_TIME, HQ_NAMES } from './game/opendata.js';
 import { scavKit } from './game/open.js';
+import { LocalApi, ROAM_MISSION, roamSlot } from './game/roam.js';
 class App {
   constructor() {
     this.save = new Save(); this.gfx = new Gfx($('view')); this.audio = new AudioEngine(); this.input = new Input(); this.mode = 'boot'; this.net = new Net(); this.raid = null; this.title = null; this.frame = 0;
@@ -73,16 +74,16 @@ class App {
 
   // ---- co-op: a chip on the title and hub screens that shows who is on the wire, and joins a partner's raid
   coopOffer() {
-    for (const p of this.net.peers()) { const g = p.pres && p.pres.g; if (!g || typeof g !== 'object' || g.s !== 'raid' || !g.host || g.full) continue; const id = String(g.mi || ''); const m = findMission(id);
+    for (const p of this.net.peers()) { const g = p.pres && p.pres.g; if (!g || typeof g !== 'object' || g.s !== 'raid' || !g.host || g.full) continue; const id = String(g.mi || ''); const m = id === 'roam' ? ROAM_MISSION : findMission(id);
       const seed = Number(g.seed), rid = String(g.rid || ''); if (m && Number.isFinite(seed) && /^[a-z0-9]{1,12}$/.test(rid)) return { m, seed: Math.floor(seed), host: p.id, rid }; }
     return null;
   }
   coopChip() {
-    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (this.mode !== 'hub' && this.mode !== 'title') return; if (!o) { if (this.net.p2p) { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); this.roomPanel(); } return; } this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } if (S.captive) return; this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host, rid: o.rid } }); }; }
+    let el = $('coop'); if (!el) { el = document.createElement('button'); el.id = 'coop'; document.body.appendChild(el); el.onclick = () => { const o = this.coopOffer(); if (this.mode !== 'hub' && this.mode !== 'title') return; if (!o) { if (this.net.p2p) { this.audio.unlock(); this.audio.play('ui_click', { vol: 0.7 }); this.roomPanel(); } return; } this.audio.unlock(); this.audio.play('ui_confirm', { vol: 0.7 }); this.goFullscreen(); const S = this.save.data; if (!S.started) { S.started = true; this.save.save(); } if (o.m.roam) return this.deployRoam({ seed: o.seed, coop: { role: 'guest', host: o.host, rid: o.rid } }); if (S.captive) return; this.deploy(o.m, { seed: o.seed, coop: { role: 'guest', host: o.host, rid: o.rid } }); }; }
     const N = this.net; const show = (N.ok || N.p2p) && (this.mode === 'hub' || this.mode === 'title'); el.classList.toggle('hidden', !show); if (!show) { this.roomPanel(true); return; }
     const o = this.coopOffer(), n = this.net.peers().length; el.classList.toggle('go', !!o);
     el.classList.toggle('tap', N.p2p && !o); if (N.p2p && !N.linked && !o) { el.textContent = N.code ? 'ROOM ' + N.code + ' · waiting for your crew' : 'CO-OP · host or join a room'; el.dataset.m = this.mode; return; }
-    el.textContent = o ? 'JOIN THE RAID · ' + (o.m.free ? 'Free Raid' : o.m.name) : N.p2p && N.hosting ? 'ROOM ' + N.code + ' · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : n ? 'CO-OP · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : 'CO-OP · nobody else here yet'; el.dataset.m = this.mode;
+    el.textContent = o ? (o.m.roam ? 'JOIN FREE ROAM · ' + o.m.name : 'JOIN THE RAID · ' + (o.m.free ? 'Free Raid' : o.m.name)) : N.p2p && N.hosting ? 'ROOM ' + N.code + ' · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : n ? 'CO-OP · ' + n + ' other survivor' + (n > 1 ? 's' : '') + ' here — start a raid and they can join' : 'CO-OP · nobody else here yet'; el.dataset.m = this.mode;
   }
   // peer-to-peer room panel (plain web host only): host a room and read out its code, or type a partner's code
   roomPanel(refresh) {
@@ -146,16 +147,31 @@ class App {
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
     raid.hud.banner(scav ? 'SCAVENGER RUN' : HQ_NAMES[f.match.slot].toUpperCase(), scav ? 'One life. Find a tunnel hatch before the sweep.' : 'Your squad\'s walls until midnight Pacific', false);
   }
+  // ---- free roam: the open map for one crew of up to four on the ordinary co-op room; no server
+  async deployRoam(o = {}) {
+    this.goFullscreen(); const S = this.save.data; const api = new LocalApi(this.save, () => this.net.me || 'me'); const up = S.roam.up; this.save.save();
+    const coop = o.coop || (this.net.ok ? { role: 'host', rid: Math.random().toString(36).slice(2, 10) } : null); const seed = Number.isFinite(o.seed) ? o.seed : Math.floor(Math.random() * 1e9), slot = roamSlot();
+    const match = { id: (coop && coop.rid) || Math.random().toString(36).slice(2, 10), seed, slot, map: 'suburb' }; api.match = match; const mission = ROAM_MISSION;
+    this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.net.busy(); this.showBoot(true, mission.name.toUpperCase()); this.boot(0.02, 'Reporting to ' + HQ_NAMES[slot]); this.audio.setMusic(null, 1.5);
+    await new Promise((r) => setTimeout(r, 450)); if (this.title) { this.title.dispose(); this.title = null; }
+    const kit = FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)]; const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, 12);
+    const loadout = { weapons: kit.w.slice(), armor: null, slots: 12, bag, secure: 2 + (up.lockers | 0), maxHp: 100 + 10 * (up.infirmary | 0), bleedMul: 1 };
+    const raid = new Raid(this, mission, loadout, { seed, open: { api, net: this.net, match, hi: { sid: 'roam', left: 0 }, squad: api.view(), roam: true, coop, name: S.open.name || 'Runner' } });
+    try { await raid.load((p, m) => this.boot(p, m)); } catch (e) { console.error(e); this.boot(1, 'Something went wrong at the gate: ' + e.message); setTimeout(() => { this.showBoot(false); this.toTitle(); }, 2500); return; }
+    this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
+    if (raid.joinFailed) raid.toast('Could not reach your crew — you are on your own.');
+    raid.hud.banner(HQ_NAMES[slot].toUpperCase(), 'Your walls until midnight Pacific', false);
+  }
   endOpen(res) {
     const raid = res.raid, ow = res.ow; const fade = $('fade'); fade.classList.add('on'); this.mode = 'result';
     setTimeout(() => {
-      const lines = []; const out = { ok: res.ok, complete: false, list: res.list || [], value: res.value || 0, text: '', btn: 'BACK TO THE LOBBY', head: res.ok ? 'BANKED' : 'LOST OUTSIDE THE WALLS', col: 'INTO THE SQUAD STASH', sub: `${raid.def.name} · ${ow.scav ? 'Scavenger run' : HQ_NAMES[ow.slot]}` };
-      if (res.ok) lines.push((res.line || 'You are out') + '.', out.list.length ? 'Everything you carried is in the squad stash.' : 'You carried nothing out this time.'); else lines.push(res.cause + '.');
+      const lines = []; const out = { ok: res.ok, complete: false, list: res.list || [], value: res.value || 0, text: '', btn: ow.roam ? 'BACK' : 'BACK TO THE LOBBY', head: res.ok ? 'BANKED' : 'LOST OUTSIDE THE WALLS', col: ow.roam ? 'INTO YOUR STASH' : 'INTO THE SQUAD STASH', sub: `${raid.def.name} · ${ow.scav ? 'Scavenger run' : HQ_NAMES[ow.slot]}` };
+      if (res.ok) lines.push((res.line || 'You are out') + '.', out.list.length ? (ow.roam ? 'Everything you carried is in your stash.' : 'Everything you carried is in the squad stash.') : 'You carried nothing out this time.'); else lines.push(res.cause + '.');
       if (res.note) lines.push(res.note);
-      lines.push(`This raid: ${ow.banked} rations of goods banked · ${ow.pkills} runner${ow.pkills === 1 ? '' : 's'} killed · ${ow.deaths} death${ow.deaths === 1 ? '' : 's'}.`);
+      lines.push(ow.roam ? `This outing: ${ow.banked} rations of goods banked · ${ow.deaths} death${ow.deaths === 1 ? '' : 's'}.` : `This raid: ${ow.banked} rations of goods banked · ${ow.pkills} runner${ow.pkills === 1 ? '' : 's'} killed · ${ow.deaths} death${ow.deaths === 1 ? '' : 's'}.`);
       const paid = ow.contracts.filter((c) => c.paid).length; if (paid) lines.push(paid === 1 ? 'One contract was paid into the stash.' : paid + ' contracts were paid into the stash.');
       out.text = lines.join('\n\n'); raid.dispose(); this.raid = null; this.audio.stopAllLoops();
-      this.ensureTitle().then(() => { fade.classList.remove('on'); this.audio.setMusic('theme_main'); this.menus.result(out, () => this.toLobby()); });
+      this.ensureTitle().then(() => { fade.classList.remove('on'); this.audio.setMusic('theme_main'); this.menus.result(out, () => (ow.roam ? this.toTitle() : this.toLobby())); });
     }, 900);
   }
   pause() { if (this.mode !== 'raid' || this.raid.over) return; this.mode = 'paused'; this.input.setEnabled(false); this.hud.closePanels(); this.input.setEnabled(false); this.audio.duck(0.6); this.menus.pause(() => { this.mode = 'raid'; this.input.setEnabled(true); this.audio.duck(0); this.last = performance.now(); }, () => { this.mode = 'raid'; this.audio.duck(0); if (this.raid.ow) { this.raid.ow.finish({ ok: false, cause: 'You walked off the map and left it all behind' }); return; } this.raid.over = true; this.endRaid({ ok: false, cause: 'You turned back and left it all behind', raid: this.raid, abandoned: true }); }); }
