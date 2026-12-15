@@ -178,3 +178,13 @@ body.kb .tb:not(#b-pause):not(#b-bag) { display: none; }
 #hidehint { display: none; position: absolute; left: 50%; bottom: calc(var(--sab) + 150px); transform: translateX(-50%); font-size: 11px; letter-spacing: .18em; color: #7fd6e0; text-shadow: 0 1px 3px #000; }
 body.kb #hidehint:not(.hidden) { display: block; }
 .it.lock { opacity: .45; }
+/* ---- open world */
+.lobby .cols { align-items: flex-start; } .lobby .brief { margin-bottom: 10px; } .lobby .meta { margin-top: 6px; }
+.lob-msg { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--amber); background: rgba(226, 179, 107, .08); font-size: 13px; letter-spacing: .04em; } .lob-msg.bad { border-color: var(--red); background: rgba(224, 80, 60, .1); }
+.lob-mem { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .lob-mem span { padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .18); border-radius: 12px; font-size: 12px; } .lob-mem span.lead { border-color: var(--amber); color: var(--amber); }
+.lob-maps { display: flex; gap: 8px; flex-wrap: wrap; } .lob-map { flex: 1 1 150px; text-align: left; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .04); color: inherit; border-radius: 4px; font: inherit; }
+.lob-map b { display: block; letter-spacing: .12em; font-size: 13px; } .lob-map span { display: block; margin-top: 4px; font-size: 11px; opacity: .7; } .lob-map.on { border-color: var(--amber); background: rgba(226, 179, 107, .12); } .lob-map.soon { opacity: .5; }
+.lob-lb { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, .07); font-size: 13px; } .lob-lb .k { width: 20px; opacity: .5; } .lob-lb .n { flex: 1; } .lob-lb .p { opacity: .75; } .lob-lb.mine .n { color: var(--amber); }
+.lobby .room-in { min-width: 0; flex: 1 1 90px; } .x.lock { opacity: .5; }
+#b-ping { left: calc(50% - 154px); bottom: calc(var(--sab) + 10px); width: 40px; height: 40px; font-size: 8px; }
+#b-hail { left: calc(50% - 204px); bottom: calc(var(--sab) + 10px); width: 40px; height: 40px; font-size: 8px; }
