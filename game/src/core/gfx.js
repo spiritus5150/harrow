@@ -137,7 +137,10 @@ export class Gfx {
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
   }
 
-  resize() {
+  // Changing the canvas size wipes it to black until the next draw, so a resize is only ever done at the top of a frame,
+  // straight before that frame is drawn: never after one (which showed as a black flicker whenever the resolution adapted).
+  resize() { if (this.frameN) this.rsz = true; else this._resize(); }
+  _resize() {
     const w = window.innerWidth, h = window.innerHeight;
     const base = this.mobile ? [1.25, 1.75, 2.2][this.quality] : [1, 1.5, 2][this.quality], tv = this.tvRes | 0; // TV picture: 1 = sharper (more pixels), 2 = the screen's own resolution
     const dpr = Math.min(window.devicePixelRatio || 1, tv === 2 ? 4 : tv === 1 ? base + 0.6 : base) * this.scale;
@@ -186,6 +189,7 @@ export class Gfx {
   addShake(a) { this.shake = Math.min(1.6, this.shake + a); }
 
   render(dt, focus) {
+    if (this.rsz) { this.rsz = false; this._resize(); }
     this.time += dt; if (this.mood) this._mood(dt);
     const u = this.fu; u.time.value = this.time;
     this.skyMat.uniforms.time.value = this.time;
