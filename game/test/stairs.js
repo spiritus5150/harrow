@@ -30,7 +30,7 @@ const PORT = process.env.PORT || 8099; let fails = 0; const ok = (c, msg, extra)
         if (y > S.y + 0.02 && w.bad.length < 6) w.bad.push(['above the floor', +y.toFixed(2)]);
         if (y >= S.y - 0.02 && Math.abs(W.floorAt(v.pos.x, v.pos.z, y) - y) > 0.03 && w.bad.length < 6) w.bad.push(['nothing under its feet', +y.toFixed(2), l.map((k) => +k.toFixed(2))]);
         q.x = v.pos.x; q.y = y; q.z = v.pos.z; if (W.collide(q, 0.2, y, 1.7, true) && w.bad.length < 6) w.bad.push(['inside a collider', +y.toFixed(2), l.map((k) => +k.toFixed(2))]);
-        const dd = Math.hypot(v.pos.x - w.last.x, v.pos.z - w.last.z); if (dd > 0.45 && w.bad.length < 6) w.bad.push(['jumped', +dd.toFixed(2)]); if (Math.abs(y - w.last.y) > 0.45 && w.bad.length < 6) w.bad.push(['dropped', +y.toFixed(2), +w.last.y.toFixed(2)]); w.last.copy(v.pos);
+        const dd = Math.hypot(v.pos.x - w.last.x, v.pos.z - w.last.z); if (dd > 0.45 && w.bad.length < 6) w.bad.push(['jumped', +dd.toFixed(2), v.state, +y.toFixed(2), l.map((k) => +k.toFixed(2)), T.toL(B, w.last.x, w.last.z).map((k) => +k.toFixed(2)), !!v.sB]); if (Math.abs(y - w.last.y) > 0.45 && w.bad.length < 6) w.bad.push(['dropped', +y.toFixed(2), +w.last.y.toFixed(2)]); w.last.copy(v.pos);
         if (y > S.y - 0.02) w.top = true; };
       return w; };
     // houses with an upper floor whose front approach is open ground
@@ -76,6 +76,27 @@ const PORT = process.env.PORT || 8099; let fails = 0; const ok = (c, msg, extra)
   ok(g.t >= 0 && g.roam.y === 0 && g.roam.d < 3 && !g.roam.bad.length && g.roam.mid > 10, `a rival in the far room upstairs with a goal outside walks down and out to it (${g.t.toFixed(1)} s)`, g.roam);
   ok(g.ft >= 0 && g.flee.y === 0 && !g.flee.bad.length && g.flee.mid > 5, `a rival upstairs that runs away uses the stairs (${g.ft.toFixed(1)} s)`, g.flee);
   ok(Math.abs(g.idle.y - n.top) < 0.02 && g.idle.sB, 'a rival with nothing to do upstairs stays on the floor', g.idle);
+
+  // (b3) seen at an upstairs window from the street: one goes in after them, the other keeps the window busy and waits; if the climber dies the other takes the stairs
+  const wn = await p.evaluate(() => {
+    const a = window.__app, R = a.raid, pl = R.player, W = R.world, T = window.T, { B, out } = T.pick[0], S = W.stairsOf(B), o = {}; T.reset();
+    T.place(B, -3, 1.2, S.y); T.step(0.3); const sq = T.squad(), v = T.mk(sq, out[0], out[1]), u = T.mk(sq, out[0] + 1.5, out[1] + 1.5); for (const m of [v, u]) { T.hunt(m); m.canSee = () => true; } const w = T.watch(v, B), w2 = T.watch(u, B);
+    const upOf = (m) => m.pos.y > S.y - 0.05; o.t = T.step(60, () => { w.tick(); w2.tick(); return upOf(v) || upOf(u); }); const c = upOf(v) ? v : u, h = c === v ? u : v;
+    o.push = { up: upOf(c), holderY: +h.pos.y.toFixed(2), holderState: h.state, bad: w.bad.concat(w2.bad) };
+    // the one below loses sight of them altogether: stays in the fight while the other is up there
+    h.canSee = () => false; h.vis = false; h.lastSeen.copy(pl.pos); T.step(26, () => { h.lastSeen.y = pl.pos.y; }); o.hold = { state: h.state, y: +h.pos.y.toFixed(2), seenT: +h.seenT.toFixed(0), enemy: h.enemy === pl };
+    // the climber is killed: the stairs are free, and the other goes up
+    c.dead = true; c.update = () => {}; const w3 = T.watch(h, B); o.t2 = T.step(60, () => { w3.tick(); return upOf(h); }); o.over = { up: upOf(h), state: h.state, bad: w3.bad }; return o; });
+  ok(wn.t >= 0 && wn.push.up && wn.push.holderY === 0 && !wn.push.bad.length, `seen at an upstairs window from the street, one of two goes in and up after them and the other stays below (${wn.t.toFixed(1)} s)`, wn.push);
+  ok(wn.hold.state === 'combat' && wn.hold.enemy && wn.hold.y === 0, 'the one holding the ground floor does not give up while its mate is upstairs', wn.hold);
+  ok(wn.t2 >= 0 && wn.over.up && !wn.over.bad.length, `when the climber is killed the other takes the stairs (${wn.t2.toFixed(1)} s)`, wn.over);
+  // (b4) a noisemaker going off upstairs is looked for upstairs
+  const lu = await p.evaluate(() => {
+    const a = window.__app, R = a.raid, pl = R.player, W = R.world, T = window.T, { B, out } = T.pick[0], S = W.stairsOf(B), o = {}; T.reset(); pl.pos.set(out[0] + 300, 0, out[1]);
+    const v = T.mk(T.squad(), out[0], out[1]); v.state = 'roam'; v.t = 999; v.canSee = () => false; const q = S.rooms[3], w = T.watch(v, B);
+    v._hear('lure', q[0], q[1], Math.hypot(q[0] - v.pos.x, q[1] - v.pos.z), 400, false, null, { B, y: S.y, ind: true });
+    o.t = T.step(70, () => { w.tick(); return v.pos.y > S.y - 0.05 && Math.hypot(v.pos.x - q[0], v.pos.z - q[1]) < 3; }); o.r = { y: +v.pos.y.toFixed(2), d: +Math.hypot(v.pos.x - q[0], v.pos.z - q[1]).toFixed(1), state: v.state, bad: w.bad }; return o; });
+  ok(lu.t >= 0 && lu.r.d < 3 && !lu.r.bad.length, `a noisemaker upstairs draws a rival up the stairs to it (${lu.t.toFixed(1)} s)`, lu.r);
 
   // (c) eyes and bullets do not go through the floor; they do go up the stairwell and through the windows
   const c = await p.evaluate(() => {

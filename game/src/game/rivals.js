@@ -133,7 +133,7 @@ export class Rival {
     if (LISTENING[st] || sq.waryT > now) m *= HEAR.keen;
     const Hm = H * m; if (d >= Hm) return;
     this.earT = now + 0.35; const L = 1 - d / Hm;
-    if (k === 'lure') { this._lure(x, z); return; }
+    if (k === 'lure') { this._lure(x, z, ev.B); return; }
     let g = k === 'step' ? (H < 3 ? 0.2 + 0.5 * L : 0.25 + 0.6 * L) : k === 'voice' ? 0.6 + 0.4 * L : k === 'fiddle' ? 0.12 + 0.2 * L : 0.35 + 0.4 * L;
     if (this.lkp && now - this.heardAt < 6 && Math.hypot(this.lkp.x - x, this.lkp.z - z) < 12 + this.lkp.err) g *= 1.6; // the same place again: no longer the wind
     this.sus = Math.min(1.5, this.sus + g); this.heardAt = now;
@@ -161,6 +161,8 @@ export class Rival {
     for (const m of this.squad.members) { if (m.dead || m.caged || m.grabbed) continue; alive++; if (m !== this && (m.sB === B || (m.goal && m.goal.B === B))) n++; }
     return n < (alive >= 4 ? 2 : 1);
   }
+  // is one of the crew up in B (or on the way up) after somebody?
+  _mateUp(B) { for (const m of this.squad.members) if (m !== this && !m.dead && !m.caged && m.state === 'combat' && (m.sB === B || (m.goal && m.goal.B === B))) return true; return false; }
   // a goal on the upper floor of B, as near (x, z) as a body can stand
   _upGoal(B, x, z, run) {
     const n = B.nav, A = n.area; toL(B, x, z, _g); let lx = Math.max(A[0], Math.min(A[1], _g[0])), lz = Math.max(A[2], Math.min(A[3], _g[1]));
@@ -179,9 +181,9 @@ export class Rival {
     if (this.lureAt && Math.hypot(this.lureAt.x - x, this.lureAt.z - z) < 8) { this.lureAt = null; if (!(sq.waryT > now + 90)) sq.fooled = (sq.fooled || 0) + 1; sq.waryT = now + 120; this.sc.r = 22; this.searchT = 20; this.barkT = 0; this.bark('decoy'); } // found the noisemaker: whoever threw it is near
   }
   // a noisemaker, an alarm, a flare. It works once on a crew; after that it only tells them somebody is about.
-  _lure(x, z) {
+  _lure(x, z, B) { // B: it is making its noise upstairs in that building
     const sq = this.squad, now = this.raid.time, st = this.state; if (now - this.lureT < 15) return; this.lureT = now;
-    if (!(sq.fooled > 0)) { if (st === 'investigate' && this.lureAt) return; this.sus = 1; this.heardAt = now; this.lkp = { x, z, t: now, err: 0, k: 'lure' }; this.lureAt = { x, z }; if (IDLE[st]) this._suspect(x, z, 1 + Math.random() * 0.6, { do: 'inv', x, z, run: false, call: true }); else this._investigate(x, z, false, true); return; }
+    if (!(sq.fooled > 0)) { if (st === 'investigate' && this.lureAt) return; this.sus = 1; this.heardAt = now; this.lkp = { x, z, t: now, err: 0, k: 'lure', B }; this.lureAt = { x, z }; if (IDLE[st]) this._suspect(x, z, 1 + Math.random() * 0.6, { do: 'inv', x, z, run: false, call: true, B }); else this._investigate(x, z, false, true, B); return; }
     sq.waryT = now + 120; if (IDLE[st]) { this.barkT = 0; this.bark('decoy2'); this.raid.audio.play('cloth_move', { pos: this.pos, max: 24, vol: 0.8 }); this._search(this.pos.x, this.pos.z, 9, 10); }
   }
   // gunfire (or a blast): they know the direction and roughly how far. What they do about it depends on who they are.
@@ -342,13 +344,16 @@ export class Rival {
         const d = Math.hypot(e.pos.x - this.pos.x, e.pos.z - this.pos.z); const ideal = this.wdef.range < 40 ? 10 : this.wdef.zoom ? 32 : 19;
         this.strafeT -= dt;
         const ls = this.lastSeen, uB = ls.y > 1.2 ? W.storeyAt(ls.x, ls.z, ls.y) : null; // they were last seen upstairs in that house
+        let eB = this.vis && e.pos.y > 1.2 && !e.dead ? W.storeyAt(e.pos.x, e.pos.z, e.pos.y) : null; if (eB && (!eB.nav || eB.razed)) eB = null; if (eB && !(this.sB === eB && this.pos.y > 1.2)) this.pushT = (this.pushT || 0) + dt; else if (!uB) this.pushT = 0;
         if (!this.vis || this.seenT > 1.2) { if (!this.goal || this.strafeT <= 0) { this.strafeT = 2.5;
             if (!uB) this.setGoal(ls.x + (Math.random() - 0.5) * 6, ls.z + (Math.random() - 0.5) * 6, true);
             else if (this._mayClimb(uB)) this._upGoal(uB, ls.x + (Math.random() - 0.5) * 3, ls.z + (Math.random() - 0.5) * 3, true); // up after them
             else { const S = W.stairsOf(uB), f = W.nearestFree(S.foot[0] + (Math.random() - 0.5) * 7, S.foot[1] + (Math.random() - 0.5) * 7) || S.foot; this.setGoal(f[0], f[1], Math.hypot(f[0] - this.pos.x, f[1] - this.pos.z) > 8); this.strafeT = 4 + Math.random() * 3; } } // somebody else has the stairs: hold the bottom of them
-          speed = 4.2; if (this.seenT > 14) { this.enemy = null; this.lkp = { x: ls.x, z: ls.z, t: raid.time, err: 6, k: 'seen', B: uB }; this.sus = 0.6; this._search(ls.x, ls.z, 12 + Math.random() * 6, 13, uB); break; } /* lost them: look round where they were last, then stand down */ }
+          speed = 4.2; if (this.seenT > (uB && this._mateUp(uB) ? 50 : 14)) { /* the ones at the bottom of the stairs wait for the one who went up */ this.enemy = null; this.lkp = { x: ls.x, z: ls.z, t: raid.time, err: 6, k: 'seen', B: uB }; this.sus = 0.6; this._search(ls.x, ls.z, 12 + Math.random() * 6, 13, uB); break; } /* lost them: look round where they were last, then stand down */ }
         else if (this.sB && this.pos.y > 1.2) { // upstairs with them in sight: fight from this floor instead of backing off to a range that is out in the street
           if (this.strafeT <= 0) { this.strafeT = 1.4 + Math.random() * 2.2; const B = this.sB; if (!(e.pos.y > 1.2 && W.storeyAt(e.pos.x, e.pos.z, e.pos.y) === B)) this.goal = null; else if (this.pos.y > W.stairsOf(B).y - 0.3) this._upGoal(B, this.pos.x + (Math.random() - 0.5) * 5, this.pos.z + (Math.random() - 0.5) * 5, false); if (Math.random() < 0.3) this.crouchT = 1.5; } }
+        else if (eB && this.pushT > 2.5 + (1 - this.skill) * 3 && !this.wdef.zoom && this._mayClimb(eB)) { // they are up at a window and not coming down: the one whose job it is goes in after them, the rest keep the window busy
+          if (!this.goal || this.goal.B !== eB || this.strafeT <= 0) { this.strafeT = 2.5; this._upGoal(eB, e.pos.x + (Math.random() - 0.5) * 2, e.pos.z + (Math.random() - 0.5) * 2, true); } }
         else if (this.strafeT <= 0) { this.strafeT = 1.4 + Math.random() * 2.2; const a = Math.atan2(this.pos.x - e.pos.x, this.pos.z - e.pos.z) + (Math.random() < 0.5 ? 1 : -1) * (0.5 + Math.random() * 0.7); const r = THREE.MathUtils.clamp(ideal + (Math.random() - 0.5) * 8, 6, 45); this.setGoal(e.pos.x + Math.sin(a) * r, e.pos.z + Math.cos(a) * r, d > ideal + 10); if (Math.random() < 0.3) this.crouchT = 1.5; }
         speed = this.run ? 4.2 : 2.4; if (this.goal && this._arrived(1.2)) this.goal = null;
         this.crouchT = (this.crouchT || 0) - dt; if (this.crouchT > 0 && !this.goal) this.crouch = true;
@@ -379,7 +384,8 @@ export class Rival {
       }
     }
     if (!moved) h.reverse = false;
-    if (this.sB) W.walk(this.pos, h.radius, 1.7, dt); else W.collide(this.pos, h.radius, 0, 1.7);
+    const cx = this.pos.x, cz = this.pos.z; if (this.sB) W.walk(this.pos, h.radius, 1.7, dt); else W.collide(this.pos, h.radius, 0, 1.7);
+    { const ex = this.pos.x - cx, ez = this.pos.z - cz, ed = Math.hypot(ex, ez); if (ed > 0.3) { this.pos.x = cx + ex / ed * 0.3; this.pos.z = cz + ez / ed * 0.3; } } // shouldered out of something over a few frames, never snapped out of it in one
     if (raid.ow) raid.ow.keepOut(this);
     if (face) { const fp = face.pos || face; const want = Math.atan2(fp.x - this.pos.x, fp.z - this.pos.z); let dy = want - h.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.yaw += dy * Math.min(1, dt * 7); const dd = Math.hypot(fp.x - this.pos.x, fp.z - this.pos.z); h.pitch = Math.atan2((fp.y === undefined ? 0 : fp.y - this.pos.y) - 0.2, dd || 1); } else h.pitch = 0;
     this.speedNow = moved; h.speed += (moved - h.speed) * Math.min(1, dt * 10); if (h.speed < 0.05) h.speed = 0; h.crouch = this.crouch; h.aiming = this.h.alert;
