@@ -32,6 +32,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #hud [data-act], #hud .tap { pointer-events: auto; }
 .h-top { position: absolute; top: calc(var(--sat) + 8px); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; width: min(520px, 62vw); }
 #compass { width: 100%; height: 26px; }
+#guide { font-size: 11px; letter-spacing: .1em; min-height: 13px; text-align: center; white-space: nowrap; color: var(--amber); } #guide.ex { color: var(--green); } #guide.bad { color: var(--red); }
 #objective { font-size: 12px; letter-spacing: .04em; color: var(--ink); text-align: center; opacity: .92; max-width: 100%; }
 #objective b { color: var(--amber); font-weight: 600; }
 #detect { width: 150px; height: 4px; background: rgba(255, 255, 255, .12); border-radius: 2px; overflow: hidden; opacity: 0; transition: opacity .3s; }
