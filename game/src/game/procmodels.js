@@ -55,6 +55,17 @@ const STOREYS = {
     // walkable surfaces above the ground, in model space: a slab (with holes) or a ramp running along z from ya (at z0) to yb (at z1)
     floors: [{ y: HA.top, r: [-4.75, 4.75, -3.75, 3.75], holes: [[HA.x0, HA.x1, HA.z0, HA.zs]] }, { r: [HA.x0, HA.x1, HA.z0, HA.z1], ya: HA.top, yb: HA.bot }],
     well: [HA.x0, HA.x1, HA.z0, HA.zs], slab: [2.95, 3.25],
+    // how people on foot (rivals.js) get between the storeys, in model space. The walk grid is flat, so the flight is an
+    // explicit link: a ground point in front of the first tread (the first of `foot` that is free), the bottom of the
+    // ramp, and a chain of upstairs points: landing, beside the landing, round the guard rail, the partition doorway,
+    // the far room. `walls` are the upstairs obstacles grown by a body's radius; `area` is where a body can stand.
+    nav: {
+      top: HA.top, foot: [[0.5, 1.3], [0.5, 1.6], [0.3, 1.5], [0.7, 1.5], [0.5, 2.1], [0, 1.7]], base: [0.5, 0.7],
+      ramp: [HA.x0 - 0.05, HA.x1 + 0.05, HA.z0 - 0.05, HA.z1 + 0.04], well: HA.zs,
+      chain: [[0.5, -3.3], [-1.1, -3.3], [-0.7, 0.5], [0.3, 1.5], [1.9, 1.5]],
+      walls: [[HA.x0 - 0.4, HA.x1 + 0.4, HA.z0, HA.zs + 0.46], [0.6, 1.52, -3.75, 1.35], [0.6, 1.52, 1.65, 3.75]],
+      area: [-4.2, 4.2, -3.2, 3.2], rooms: [[-3, -2.2], [-3.2, 1.2], [-2.2, 2.7], [3, -2.2], [3.2, 1.4], [2.6, 2.7]],
+    },
     // the flight as built: 16 treads from z 0.6 back to -3.72, topping out under the ceiling at 3.0. Pulled in and stretched so the last riser meets the landing.
     stair: { mats: ['plaster', 'wood_planks'], box: [-0.06, 0.93, 0.04, 3.01, -3.73, 0.88], map: (v) => { if (v[2] < 0.6) v[2] = 0.6 + (v[2] - 0.6) * (0.6 - HA.z0) / 4.32; v[1] = HA.bot + (v[1] - HA.bot) * (HA.top - HA.bot) / 2.95; } },
     cols: [
@@ -89,7 +100,7 @@ const STOREYS = {
 };
 // Colliders and walkable surfaces: patched into the manifest once, before anything is placed.
 export function registerStoreys() {
-  for (const k in STOREYS) { const m = Assets.manifest.env[k], S = STOREYS[k]; if (!m || m.floors || !m.colliders) continue; m.colliders = m.colliders.filter((b) => !S.drop(b)).concat(S.cols); m.floors = S.floors; }
+  for (const k in STOREYS) { const m = Assets.manifest.env[k], S = STOREYS[k]; if (!m || m.floors || !m.colliders) continue; m.colliders = m.colliders.filter((b) => !S.drop(b)).concat(S.cols); m.floors = S.floors; m.stair = S.nav; }
 }
 // Geometry: patched once per loaded model. A vertex here is [x, y, z, nx, ny, nz, u, v, r, g, b].
 const cut = (P, ax, lim, less) => { const out = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], ia = less ? a[ax] <= lim : a[ax] >= lim, ib = less ? b[ax] <= lim : b[ax] >= lim; if (ia) out.push(a); if (ia !== ib) { const t = (lim - a[ax]) / (b[ax] - a[ax]); out.push(a.map((v, j) => v + (b[j] - v) * t)); } } return out; };

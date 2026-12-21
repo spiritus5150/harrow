@@ -15,7 +15,7 @@ export class Hud {
   constructor(app) {
     this.app = app; this.el = document.getElementById('hud'); this.ui = document.getElementById('ui'); this.dirty = true; this.marks = []; this.barks = new Map(); this.pings = []; this.panel = null;
     this.el.innerHTML = `
-      <div class="h-top"><canvas id="compass" width="1040" height="52"></canvas><div id="objective"></div><div id="detectlabel"></div><div id="detect"><i></i></div><div id="attn"><span>ATTENTION</span><div class="track"><i></i><b></b><b></b><b></b></div></div></div>
+      <div class="h-top"><canvas id="compass" width="1040" height="52"></canvas><div id="guide"></div><div id="objective"></div><div id="detectlabel"></div><div id="detect"><i></i></div><div id="attn"><span>ATTENTION</span><div class="track"><i></i><b></b><b></b><b></b></div></div></div>
       <div id="timer"></div><div id="radio"><div class="who"></div><div class="txt"></div></div><div id="tut" class="hidden"></div>
       <div class="h-vitals"><div id="status"></div><div class="bar" id="hp"><i></i></div><div class="bar sm" id="st"><i></i></div></div>
       <div class="h-weapon"><div id="wname"></div><div id="ammo"></div><div id="knife" style="font-size:10px;letter-spacing:.2em;color:var(--dim)"></div></div>
@@ -28,7 +28,7 @@ export class Hud {
       <button class="tb" id="b-gsel" data-act="gsel">NEXT</button><button class="tb hidden" id="b-ping" data-act="ping">PING</button><button class="tb hidden" id="b-hail" data-act="hail">HAIL</button><button class="tb hidden" id="b-hide" data-act="hide">HIDE</button><div id="hidehint" class="hidden"></div>
       <button class="tb" id="b-bag" data-act="bag">PACK</button><button class="tb" id="b-pause" data-act="pause">II</button><button class="tb hidden" id="b-interact" data-act="interact">USE</button>`;
     const $ = (id) => this.el.querySelector('#' + id);
-    this.$ = { compass: $('compass'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), knife: $('knife'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
+    this.$ = { compass: $('compass'), guide: $('guide'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), knife: $('knife'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
     this.ctx = this.$.compass.getContext('2d');
     for (let i = 0; i < 10; i++) { const d = document.createElement('div'); d.className = 'mk hidden'; d.innerHTML = '<i></i><span></span>'; this.$.marks.appendChild(d); this.marks.push(d); }
     document.body.classList.toggle('kb', !app.input.touch);
@@ -76,13 +76,21 @@ export class Hud {
     this.tgT -= dt; if (this.tgT <= 0) { this.tgT = 0.5; this.targets = raid.questTargets(); }
     const tg = this.targets || [];
     for (let i = 0; i < this.marks.length; i++) {
-      const el = this.marks[i], t = tg[i]; if (!t || raid.uiOpen) { el.classList.add('hidden'); continue; }
+      const el = this.marks[i], t = tg[i]; if (!t || !t.who || raid.uiOpen) { el.classList.add('hidden'); continue; } // (people only: places and things are on the compass, which cannot point the wrong way)
       _v.set(t.x, t.y, t.z).project(cam); const d = Math.hypot(t.x - p.pos.x, t.z - p.pos.z);
       if (_v.z > 1 || Math.abs(_v.x) > 0.96 || Math.abs(_v.y) > 0.92 || d < 2.5) { el.classList.add('hidden'); continue; }
       el.className = 'mk ' + t.c; el.style.transform = `translate(${((_v.x + 1) / 2 * W) | 0}px, ${((1 - _v.y) / 2 * H) | 0}px) translate(-50%,-50%)`; el.lastChild.textContent = (t.label ? t.label + ' · ' : '') + Math.round(d) + 'm';
     }
     for (const [r, el] of this.barks) { const tt = (parseFloat(el.dataset.t) || 0) - dt; el.dataset.t = tt; if (tt <= 0 || r.dead) { el.classList.add('hidden'); continue; } _v.set(r.pos.x, r.pos.y + 2.1, r.pos.z).project(cam); if (_v.z > 1 || Math.abs(_v.x) > 1 || Math.abs(_v.y) > 1) { el.classList.add('hidden'); continue; } el.classList.remove('hidden'); el.style.transform = `translate(${((_v.x + 1) / 2 * W) | 0}px, ${((1 - _v.y) / 2 * H) | 0}px) translate(-50%,-100%)`; }
-    this._compass(raid, tg, dt);
+    this._compass(raid, tg, dt); this._guide(raid, tg, dt);
+  }
+  // The line under the compass: what the mark you are facing is and how far, or which way to turn for the nearest objective.
+  _guide(raid, tg, dt) {
+    this.gdT = (this.gdT || 0) - dt; if (this.gdT > 0) return; this.gdT = 0.15; const p = raid.player, el = this.$.guide; let txt = '', col = '';
+    if (!raid.uiOpen && tg.length) { const norm = (a) => Math.atan2(Math.sin(a), Math.cos(a)); let face = null, fa = 0.16, near = null, nd = 1e9;
+      for (const t of tg) { const d = Math.hypot(t.x - p.pos.x, t.z - p.pos.z), rel = norm(Math.atan2(t.x - p.pos.x, t.z - p.pos.z) - p.camYaw); t._d = d; t._rel = rel; if (Math.abs(rel) < fa) { fa = Math.abs(rel); face = t; } const w = d * (t.c === 'obj' ? 1 : t.c === 'bad' ? 1.5 : 4); if (!t.who && w < nd) { nd = w; near = t; } }
+      const t = face || near; if (t && t._d > 2.5) { const ahead = Math.abs(t._rel) < 0.16, back = Math.abs(t._rel) > 2.4; txt = (ahead ? '▲ ' : back ? '▼ ' : t._rel > 0 ? '◀ ' : '') + (t.label || 'Target') + ' · ' + Math.round(t._d) + ' m' + (!ahead && !back && t._rel < 0 ? ' ▶' : ''); col = t.c === 'ex' ? 'ex' : t.c === 'bad' ? 'bad' : 'obj'; } }
+    if (txt !== this._gdTxt) { this._gdTxt = txt; el.textContent = txt; el.className = col; }
   }
   _compass(raid, tg, dt) {
     const c = this.ctx, Wc = 1040, Hc = 52, p = raid.player; c.clearRect(0, 0, Wc, Hc); const span = 2.2; // radians shown

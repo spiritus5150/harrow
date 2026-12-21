@@ -59,7 +59,7 @@ export class World {
         const lx = b.c[0] * sc, lz = b.c[2] * sc;
         const col = this.addCol(x + lx * c + lz * s, z - lx * s + lz * c, b.h[0] * sc, b.h[2] * sc, yaw + (b.yaw || 0), p.y + (b.c[1] - b.h[1]) * sc, p.y + (b.c[1] + b.h[1]) * sc, b.f ?? (m.building ? 1 : 0)); if (b.pass) col.pass = 1; if (B) B.cols.push(col);
       }
-      if (B && m.floors) { B.floors = m.floors; B.sc = sc; this.storeys.push(B); } // an upper storey to walk on: see floorAt
+      if (B && m.floors) { B.floors = m.floors; B.nav = m.stair; B.sc = sc; this.storeys.push(B); } // an upper storey to walk on: see floorAt
       if (m.building && m.enterable) { const sz = m.size; this.indoor.push({ x, z, hx: sz[0] / 2 - 0.3, hz: sz[2] / 2 - 0.3, c, s, model, b: B }); }
       for (const mk of (m.markers || [])) {
         const wx = x + mk.p[0] * c + mk.p[2] * s, wz = z - mk.p[0] * s + mk.p[2] * c;
@@ -584,6 +584,23 @@ export class World {
       }
     }
     return best;
+  }
+  // The storey building whose upper floor (or the top half of whose stairs) a body at this height is on, else null.
+  storeyAt(x, z, y) {
+    if (!(y > 1.2) || !this.storeys.length) return null;
+    for (const B of this.storeys) {
+      if (B.razed || !B.nav) continue; const dx = x - B.x, dz = z - B.z; if (dx * dx + dz * dz > B.r * B.r) continue; const yy = (y - B.y) / B.sc; if (yy < B.nav.top * 0.5 || yy > B.nav.top + 2.6) continue;
+      if (Math.abs(dx * B.c - dz * B.s) < B.hx * B.sc && Math.abs(dx * B.s + dz * B.c) < B.hz * B.sc) return B;
+    }
+    return null;
+  }
+  // The way between the storeys of such a building, in world space (worked out the first time somebody needs it; no
+  // random numbers): foot = a free walk-grid cell in front of the first tread, base = the bottom of the ramp,
+  // top = the landing, y = the height of the upper floor, rooms = places to stand upstairs.
+  stairsOf(B) {
+    if (B.stairs) return B.stairs; const n = B.nav, w = (q) => [B.x + (q[0] * B.c + q[1] * B.s) * B.sc, B.z + (-q[0] * B.s + q[1] * B.c) * B.sc];
+    let foot = null; for (const q of n.foot) { const p = w(q); if (this.navFree(p[0], p[1])) { foot = p; break; } } if (!foot) { const p = w(n.foot[0]); foot = this.nearestFree(p[0], p[1]) || p; }
+    return (B.stairs = { foot, base: w(n.base), top: w(n.chain[0]), y: B.y + n.top * B.sc, rooms: n.rooms.map(w) });
   }
   // Move a body that can climb stairs: collide at the height it stands at (stairs and floor slabs do not push it), then
   // settle it onto the floor under it. Returns true if it touched something.

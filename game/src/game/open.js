@@ -201,7 +201,7 @@ export class Open {
   // ------------------------------------------------------------ markers
   targets(out) {
     const R = this.raid, p = R.player, W = R.world, co = R.coop;
-    if (co) for (const rp of co.list) { if (rp.dead || !rp.net) continue; if (this.mate(rp)) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.1, label: rp.downed ? rp.name + ' DOWN' : rp.name, c: rp.downed ? 'bad' : 'ex' }); else if ((this.pk[rp.peer] || 0) >= 2 && !rp.safe) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.3, label: 'WANTED · ' + rp.name, c: 'bad' }); }
+    if (co) for (const rp of co.list) { if (rp.dead || !rp.net) continue; if (this.mate(rp)) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.1, label: rp.downed ? rp.name + ' DOWN' : rp.name, c: rp.downed ? 'bad' : 'ex', who: 1 }); else if ((this.pk[rp.peer] || 0) >= 2 && !rp.safe) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.3, label: 'WANTED · ' + rp.name, c: 'bad', who: 1 }); }
     for (const g of this.pings) out.push({ x: g.x, z: g.z, y: 1, label: g.n, c: 'obj' });
     if (this.up('watch') >= 1 || (this.perk && this.perk.marks)) for (const c of W.loot) if (c.mark && !c.opened) out.push({ x: c.x, z: c.z, y: 1, label: c.markLabel || 'Cache', c: 'obj' });
     for (const T of R.tripods) if (T.variant && T.state !== 'dead') out.push({ x: T.pos.x, z: T.pos.z, y: 22, label: T.bossName, c: 'obj' });

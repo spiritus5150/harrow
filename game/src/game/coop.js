@@ -149,7 +149,7 @@ export class Coop {
     const R = this.raid; const P = [this.net.me, ...this.partners.keys()]; const pid = (t) => (t === R.player ? 10 : t && t.remote ? 10 + Math.max(0, P.indexOf(t.peer)) : t ? 3 : 0);
     const w = { t: Math.round(R.timeLeft), k: R.kills, sw: R.sweep ? 1 : 0, a: Math.round(R.x.attention), P,
       T: R.tripods.map((T) => [T.id, r1(T.pos.x), r1(T.pos.z), r2(T.yaw), T_STATES.indexOf(T.state), T_ATT.indexOf(T.attack), Math.round(T.hp), r1(T.lookPt.x), r1(T.lookPt.z), r1(T.beamPt.x), r1(T.beamPt.z), r2(T.suspicion), pid(T.target), r1(T.speed), r2(T.attackP || 0), ...(T.tents ? T.netExtra(pid) : [])]),
-      R: R.rivals.map((v, i) => (v.dead ? [i, 0, 0, 0, v.gone ? 12 : 4, 0] : v.caged ? [i, r1(v.caged.pos.x), r1(v.caged.pos.z), 0, 8, 0] : v.grabbed ? [i, r1(v.pos.x), r1(v.pos.z), r2(v.h.yaw), 16, 0, r1(v.pos.y)] : [i, r1(v.pos.x), r1(v.pos.z), r2(v.h.yaw), (v.crouch ? 1 : 0) | (v.h.alert ? 2 : 0), r1(v.speedNow)])),
+      R: R.rivals.map((v, i) => v.netRow(i)), // [i, x, z, yaw, flags, speed] + y when off the ground (carried, or on an upper floor): see Rival.netRow
       D: R.drones.map((D) => [D.id, r1(D.pos.x), r1(D.pos.z), r2(D.yaw), D.dead ? 2 : D.state === 'alert' ? 1 : 0, r2(D.suspicion)]) };
     // a player's shared state is capped at 4 KiB: on a crowded map send rivals and drones in alternating halves
     if (!this.net.wsMode && JSON.stringify(w).length > 3000) { this.alt = this.alt ? 0 : 1; w.R = w.R.filter((x, i) => (i & 1) === this.alt); w.D = w.D.filter((x, i) => (i & 1) === this.alt); }
