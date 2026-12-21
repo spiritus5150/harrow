@@ -18,7 +18,7 @@ export class Hud {
       <div class="h-top"><canvas id="compass" width="1040" height="52"></canvas><div id="objective"></div><div id="detectlabel"></div><div id="detect"><i></i></div><div id="attn"><span>ATTENTION</span><div class="track"><i></i><b></b><b></b><b></b></div></div></div>
       <div id="timer"></div><div id="radio"><div class="who"></div><div class="txt"></div></div><div id="tut" class="hidden"></div>
       <div class="h-vitals"><div id="status"></div><div class="bar" id="hp"><i></i></div><div class="bar sm" id="st"><i></i></div></div>
-      <div class="h-weapon"><div id="wname"></div><div id="ammo"></div></div>
+      <div class="h-weapon"><div id="wname"></div><div id="ammo"></div><div id="knife" style="font-size:10px;letter-spacing:.2em;color:var(--dim)"></div></div>
       <div id="cross"><i class="d"></i><i class="l"></i><i class="r"></i><i class="u"></i><i class="b"></i></div><div id="hitm"></div><div id="dmgdir"><i></i></div>
       <div id="prompt" class="hidden"></div><div id="prog" class="hidden"><span></span><div class="bar"><i></i></div></div>
       <div id="toast"></div><div id="banner"><div class="t"></div><div class="s"></div></div><div id="warn"></div><div id="marks"></div>
@@ -28,7 +28,7 @@ export class Hud {
       <button class="tb" id="b-gsel" data-act="gsel">NEXT</button><button class="tb hidden" id="b-ping" data-act="ping">PING</button><button class="tb hidden" id="b-hail" data-act="hail">HAIL</button><button class="tb hidden" id="b-hide" data-act="hide">HIDE</button><div id="hidehint" class="hidden"></div>
       <button class="tb" id="b-bag" data-act="bag">PACK</button><button class="tb" id="b-pause" data-act="pause">II</button><button class="tb hidden" id="b-interact" data-act="interact">USE</button>`;
     const $ = (id) => this.el.querySelector('#' + id);
-    this.$ = { compass: $('compass'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
+    this.$ = { compass: $('compass'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), knife: $('knife'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
     this.ctx = this.$.compass.getContext('2d');
     for (let i = 0; i < 10; i++) { const d = document.createElement('div'); d.className = 'mk hidden'; d.innerHTML = '<i></i><span></span>'; this.$.marks.appendChild(d); this.marks.push(d); }
     document.body.classList.toggle('kb', !app.input.touch);
@@ -67,6 +67,7 @@ export class Hud {
     if (this.dirty) {
       this.dirty = false;
       if (w) { $.wname.textContent = ITEMS[w.def.item].n; $.ammo.innerHTML = `${w.mag}<small> / ${bagCount(p.bag, w.def.ammo)}</small>`; } else { $.wname.textContent = 'Unarmed'; $.ammo.textContent = '—'; }
+      { const k = p.knife, kt = !k ? '' : k.hp > 0 ? 'KNIFE ' + k.hp + '/' + k.max : 'NO KNIFE'; if (kt !== this._kn) { this._kn = kt; $.knife.textContent = kt; $.knife.style.color = k && k.hp > 1 ? 'var(--dim)' : 'var(--red)'; } }
       $.medn.textContent = bagCount(p.bag, 'bandage') + bagCount(p.bag, 'medkit') || ''; const gid = p.gadgetId(), gn = gid ? bagCount(p.bag, gid) : 0; $.bGadget.firstChild.textContent = GSHORT[gid] || 'THROW'; $.gadn.textContent = gn || ''; $.bGadget.style.opacity = gn ? 1 : 0.35; $.bGsel.style.opacity = ['emp', 'flare', 'decoy', 'smoke'].filter((g) => bagCount(p.bag, g)).length > 1 ? 1 : 0.25;
       const st = raid.currentStep(); let o = ''; if (raid.ow) o = raid.ow.objective(); else if (raid.tut) o = ''; else if (st) o = `${esc(st.text)}${(st.n || 1) > 1 ? ` <b>${st.count}/${st.n}</b>` : ''}`; else o = raid.mission.pen ? 'Get out of the Pens — <b>reach a hatch</b>. Your kit is on the spoil heap.' : raid.steps.length ? '<b>Extract</b> — reach a marked hatch' : 'Free raid — loot and <b>extract</b>'; $.objective.innerHTML = o;
       if (this.panel && this.panel.kind === 'loot') this.renderLoot();
@@ -111,7 +112,10 @@ export class Hud {
       <div class="cols">${left}<div class="col"><h3><span>YOUR PACK</span><span>${used}/${p.slots} SLOTS · ${p.weight.toFixed(1)} KG</span></h3><div class="slots">${wp}</div><div class="list" id="lb">${p.bag.length ? p.bag.map((s) => itemRow(s, ITEMS[s.id].use && !(c && c.stash) ? 'USE' : (c ? (c.stash ? 'STORE' : 'PUT') : 'DROP'))).join('') : '<div class="empty">Nothing but lint.</div>'}</div></div></div>
       <div class="foot"><span class="info">${c && c.stash ? (raid.ow.roam ? 'Yours, kept between outings. Tap' : 'Shared with your squad. Tap') + ' to take a stack; tap a weapon slot to stow it. ' + c.items.length + '/' + raid.ow.squad.cap + ' shelves.' : c ? 'Tap an item to take it.' : 'Tap to use. Weapons: tap to swap, hold nothing — they stay with you.'}</span>${c && c.stash ? (p.bag.length ? '<button class="x pri" id="dep">STORE EVERYTHING</button>' : '') : c && c.items.length ? '<button class="x pri" id="all">TAKE ALL</button>' : ''}</div>`;
     const A = this.app.audio; el.querySelector('#cl').onclick = () => { A.play('ui_back'); this.closePanels(); };
-    const all = el.querySelector('#all'); if (all) all.onclick = () => { for (let i = 0, g = 0; i < c.items.length && g < 40; g++) { if (!raid.takeItem(c, i)) i++; } this.renderLoot(); };
+    const all = el.querySelector('#all'); if (all) all.onclick = () => { for (let i = 0, g = 0; i < c.items.length && g < 40; g++) { if (!raid.takeItem(c, i)) i++; }
+      // everything came out: straight back to the world (it never paused). A page found inside stays up until it is kept.
+      if (this.panel && this.panel.c === c && !c.items.length) { this.closePanels(); return; }
+      if (!this.panel || this.panel.c !== c) return; this.renderLoot(); const n = c.items.reduce((a, s) => a + s.n, 0), info = this.panel.el.querySelector('.foot .info'); if (info && n) { info.textContent = `PACK FULL — ${n} item${n > 1 ? 's' : ''} left behind. Drop something or leave it.`; info.style.color = 'var(--amber)'; } };
     el.querySelectorAll('#lc .it').forEach((b, i) => { b.onclick = () => { raid.takeItem(c, i); if (this.panel) this.renderLoot(); }; });
     el.querySelectorAll('#lb .it').forEach((b, i) => { b.onclick = () => { const s = p.bag[i]; if (!s) return; if (ITEMS[s.id].use && !(c && c.stash)) { this.closePanels(); p.useItem(s.id); } else { raid.dropItem(i, c); this.renderLoot(); } }; });
     el.querySelectorAll('[data-w]').forEach((b) => { b.onclick = () => { if (c && c.stash) raid.ow.stowWeapon(+b.dataset.w); else p.swap(+b.dataset.w); this.renderLoot(); }; });

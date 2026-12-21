@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Human } from './character.js';
 import { WEAPONS, ITEMS } from './data.js';
 import { bagCount, bagRemove, bagWeight } from './inv.js';
+import { KNIFE, knifeWaitTick } from './knife.js';
 
 const GADGETS = ['emp', 'flare', 'decoy', 'smoke'];
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _p = new THREE.Vector3(), _o = new THREE.Vector3();
@@ -17,7 +18,9 @@ export class Player {
     for (const w of this.weapons) { const have = bagCount(this.bag, w.def.ammo); const k = Math.min(w.def.mag, have); w.mag = k; bagRemove(this.bag, w.def.ammo, k); }
     this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null);
     this.fireCd = 0; this.reloadT = 0; this.bloom = 0; this.aimT = 0; this.combatT = 0; this.stepDist = 0; this.action = null; this.stimT = 0; this.shake = 0; this.noiseT = 0; this.camDist = 2.7; this.hurtT = 0; this.lit = false;
-    this.stats = { shots: 0, kills: 0, looted: 0, dmgTaken: 0 };
+    // the knife everyone carries: not in the pack, good for a few quiet kills (a loadout may say how worn it is)
+    this.knife = { hp: loadout.knife === undefined ? KNIFE.uses : Math.max(0, Math.min(KNIFE.uses, loadout.knife | 0)), max: KNIFE.uses };
+    this.stats = { shots: 0, kills: 0, looted: 0, dmgTaken: 0, stealth: 0 };
     this.flags = {};
   }
   get concealed() { return !!this.safe || (!!this.hidden && !(this.hidden.spotted > 0)); }
@@ -34,6 +37,7 @@ export class Player {
     this.hp -= d; this.stats.dmgTaken += d; this.hurtT = Math.min(1, this.hurtT + d / 28);
     if (info.type !== 'heat' && info.type !== 'beam' && info.type !== 'bleed' && info.type !== 'rad') { this.raid.audio.play('hurt_thud', { vol: 0.9 }); this.h.flinch(); this.raid.gfx.addShake(0.35); }
     if (this.action && (info.type === 'bullet' || info.type === 'stomp' || info.type === 'blast') && d >= 8) this.cancelAction();
+    if (this.raid.inter && this.raid.inter.type === 'knife' && info.type !== 'bleed' && info.type !== 'rad') this.raid.input.held.interact = false; // being hit spoils the knife hand
     if (this.hp <= 0) {
       const co = this.raid.coop;
       if (co && co.anyUp) { this.hp = 1; this.bleed = 0; this.downed = true; this.downT = 45; this.cancelAction(); this.raid.hud.closePanels(); this.raid.hud.banner('YOU ARE DOWN', 'Another runner can pull you up', true); this.raid.audio.play('hurt_thud', { vol: 1 }); }
@@ -43,7 +47,7 @@ export class Player {
   // open world: back on your feet inside the walls, with whatever the quartermaster hands out
   respawn(at, kit) {
     this.dead = false; this.downed = false; this.grabbed = null; this.caged = null; this.takenBy = null; this.hidden = null; this.h.revive(); this.h.downed = false; this.hp = this.maxHp; this.bleed = 0; this.stamina = 100; this.hurtT = 0; this.vy = 0; this.pos.set(at.x, 0, at.z); this.camYaw = at.yaw || 0; this.h.yaw = this.camYaw;
-    this.weapons = kit.weapons.map((id) => ({ id, def: WEAPONS[id], mag: WEAPONS[id].mag })); this.wi = 0; this.bag.length = 0; for (const s of kit.bag) this.bag.push({ id: s.id, n: s.n }); this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null); this.cancelAction(); this.reloadT = 0; this.fireCd = 0.5; this.action = null; this.stimT = 0; this.winded = false; this.raid.hud.dirty = true;
+    this.weapons = kit.weapons.map((id) => ({ id, def: WEAPONS[id], mag: WEAPONS[id].mag })); this.wi = 0; this.bag.length = 0; for (const s of kit.bag) this.bag.push({ id: s.id, n: s.n }); this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null); this.cancelAction(); this.reloadT = 0; this.fireCd = 0.5; this.action = null; this.stimT = 0; this.winded = false; this.knife.hp = this.knife.max; this.knifeWait = null; this.raid.hud.dirty = true;
   }
   dropped() { this.grabbed = null; this.gripSeen = undefined; this.vy = 0; }
   // carried off in a collector's basket: no second chance
@@ -64,6 +68,7 @@ export class Player {
     else if (it.use === 'drink') this.startAction('heal', 2, 'Drinking', () => { bagRemove(this.bag, id, 1); this.stamina = 100; }, 'drink');
     else if (it.use === 'emp') { bagRemove(this.bag, id, 1); R.throwGadget('emp', this); }
     else if (it.use === 'flare') { bagRemove(this.bag, id, 1); R.throwGadget('flare', this); }
+    else if (it.use === 'knife') { const k = this.knife; if (k.hp >= k.max) { R.toast('The knife you carry is still good'); return false; } bagRemove(this.bag, id, 1); k.hp = k.max; R.audio.play('item_equip', { vol: 0.8 }); R.toast(ITEMS[id].n + ' on your belt: ' + k.max + ' uses'); R.hud.dirty = true; }
     else if (it.use === 'decoy' || it.use === 'smoke') { bagRemove(this.bag, id, 1); R.throwGadget(it.use, this); }
     return true;
   }
@@ -97,9 +102,11 @@ export class Player {
       this.cageT -= dt; R.hud.progress(Math.max(0, this.cageT / 45), 'CAGED — THE LID IS CLOSING'); this.wasGrabbed = true; for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false);
       if (this.cageT <= 0 || T.state === 'dead' && !T.puppet) { this.caged = null; if (T.state === 'dead') this.uncage(); else this.taken(T); } return; }
     if (this.wasGrabbed) { this.wasGrabbed = false; R.hud.progress(null); }
-    if (this.pos.y > 0.01) { // dropped: fall
-      this.vy = (this.vy || 0) - 24 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= 0) { this.pos.y = 0; this.vy = 0; const hgt = this.fallFrom || 0; this.fallFrom = 0; R.audio.play('hurt_thud', { vol: 1 }); R.gfx.addShake(0.6); R.fx.dust(this.pos, 1.2, 8, 0.4); const d = Math.min(48, Math.max(0, (hgt - 2.5) * 3.4)); if (d > 0) this.takeDamage(d, { type: 'fall' }); }
+    const fy = W.floorAt(this.pos.x, this.pos.z, this.pos.y); // the ground, or the upper floor of a house
+    if (this.pos.y > fy + (this.vy < 0 ? 0.01 : 0.7)) { // dropped: fall
+      this.vy = (this.vy || 0) - 24 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= fy) { this.pos.y = fy; this.vy = 0; const hgt = (this.fallFrom || 0) - fy; this.fallFrom = 0; R.audio.play('hurt_thud', { vol: 1 }); R.gfx.addShake(0.6); R.fx.dust(this.pos, 1.2, 8, 0.4); const d = Math.min(48, Math.max(0, (hgt - 2.5) * 3.4)); if (d > 0) this.takeDamage(d, { type: 'fall' }); }
       for (const k in input.pressed) input.pressed[k] = false; h.speed = 0; h.update(dt); this._camera(dt, input, false); return; }
+    if (this.pos.y > fy) this.pos.y = Math.max(fy, this.pos.y - 12 * dt); // let go just above the floor: settle, never hover
     if (this.downed) { h.downed = true; h.crouch = true; this.crouch = true; h.speed = 0; this.speedNow = 0; h.aiming = false; this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2); for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false); return; }
     h.downed = false;
     if (this.hidden) { // tucked out of sight: look, breathe, wait (the breath game lives in extras)
@@ -123,7 +130,7 @@ export class Player {
     if (!moving) sp = 0;
     this.speedNow += (sp - this.speedNow) * Math.min(1, dt * 9);
     if (moving) { const il = 1 / Math.hypot(dx, dz); dx *= il; dz *= il; this.pos.x += dx * this.speedNow * dt; this.pos.z += dz * this.speedNow * dt; }
-    W.collide(this.pos, h.radius, 0, this.crouch ? 1.2 : 1.75);
+    W.walk(this.pos, h.radius, this.crouch ? 1.2 : 1.75, dt);
     R.pushFromActors(this);
     this.indoor = W.isIndoor(this.pos.x, this.pos.z);
     // stamina
@@ -136,7 +143,7 @@ export class Player {
     this.combatT = Math.max(0, this.combatT - dt);
     const faceCam = aiming || this.combatT > 0;
     const wantYaw = faceCam ? this.camYaw : (moving ? Math.atan2(dx, dz) : h.yaw); let dy = wantYaw - h.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.yaw += dy * Math.min(1, dt * (faceCam ? 18 : 10));
-    h.speed = this.speedNow; h.sprint = sprint; h.aiming = faceCam; h.pitch = this.camPitch; h.alert = faceCam;
+    h.speed = this.speedNow; h.sprint = sprint; h.reloading = this.reloadT > 0; h.aiming = faceCam; h.pitch = this.camPitch; h.alert = faceCam;
     // moving backwards while facing camera
     h.reverse = faceCam && moving && (dx * Math.sin(h.yaw) + dz * Math.cos(h.yaw)) < -0.3;
     h.update(dt);
@@ -144,6 +151,7 @@ export class Player {
     if (this.speedNow > 0.3) { this.stepDist += this.speedNow * dt; const stride = this.crouch ? 1.0 : sprint ? 2.1 : 1.5; if (this.stepDist > stride) { this.stepDist = 0; const surf = this.indoor ? 'step_wood' : ((W.regs ? !W.wildAt(this.pos.x, this.pos.z) && W.onRoad(this.pos.x, this.pos.z, 3) : W.onRoad(this.pos.x, this.pos.z, 3) || W.def.biome !== 'suburb') ? 'step_concrete' : 'step_dirt'); R.audio.play(surf, { vol: this.crouch ? 0.18 : sprint ? 0.75 : 0.45 }); this.flags.moved = (this.flags.moved || 0) + 1; } }
     this.noiseT -= dt; if (this.noiseT <= 0 && this.speedNow > 0.3) { this.noiseT = 0.5; R.noise(this.pos, this.crouch ? 3 : sprint ? 26 : 10, 0.25, this); }
     if (this.crouch) this.flags.crouched = true;
+    if (this.knifeWait) knifeWaitTick(R, this, dt);
     // ----- actions
     if (this.action) { const a = this.action; a.t += dt; R.hud.progress(a.t / a.time, a.label); if (a.t >= a.time) { this.action = null; R.hud.progress(null); a.done(); R.hud.dirty = true; } }
     // ----- weapon

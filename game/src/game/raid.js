@@ -10,6 +10,7 @@ import { LEVELS, TUTORIAL, PAGES } from './story.js';
 import { bagAdd, bagCount, bagValue } from './inv.js';
 import { mulberry32 } from './world.js';
 import { Coop } from './coop.js';
+import { knifeInteract, knifeStrike } from './knife.js';
 import { Extras } from './extras.js';
 import { perks, rep as magpieRep } from './people.js';
 import { figureGeo } from './tripodmodel.js';
@@ -118,8 +119,8 @@ export class Raid {
     }
     if (this.tutorial) this.steps = [];
   }
-  _addProp(model, x, z, yaw) {
-    Assets.loadStatic(model, 'env').then((m) => { if (this.disposed) return; const g = new THREE.Group(); for (const p of m.parts) { const mesh = new THREE.Mesh(p.geometry, p.material); mesh.castShadow = true; mesh.receiveShadow = true; g.add(mesh); } g.position.set(x, 0, z); g.rotation.y = yaw; this.gfx.scene.add(g); this.dynamic.push(g); });
+  _addProp(model, x, z, yaw, y = 0) {
+    Assets.loadStatic(model, 'env').then((m) => { if (this.disposed) return; const g = new THREE.Group(); for (const p of m.parts) { const mesh = new THREE.Mesh(p.geometry, p.material); mesh.castShadow = true; mesh.receiveShadow = true; g.add(mesh); } g.position.set(x, y, z); g.rotation.y = yaw; this.gfx.scene.add(g); this.dynamic.push(g); });
     return null;
   }
   get isGuest() { return !!(this.coop && !this.coop.isHost); }
@@ -127,8 +128,8 @@ export class Raid {
   _clearEnemies() { const sc = this.gfx.scene; for (const T of this.tripods) if (T.group) sc.remove(T.group); for (const D of this.drones) if (D.group) sc.remove(D.group); for (const v of this.rivals) v.h.dispose(); this.tripods = []; this.drones = []; this.rivals = []; this.squads = []; this.boss = null; }
   dropLoot(x, z, kind, items, label, o = {}) {
     if (this.isGuest && !o.net && !o.mine) return null; // the host decides what the world drops
-    const p = o.net ? [x, z] : (this.world.nearestFree(x, z) || [x, z]); const c = { id: this.world.loot.length, kind, x: p[0], y: 0, z: p[1], yaw: o.yaw !== undefined ? o.yaw : Math.random() * 6, items, opened: !!o.opened, label, dropped: true, mark: !!o.mark };
-    if (o.pb) c.pb = true; if (o.markLabel) c.markLabel = o.markLabel; this.world.loot.push(c); if (this.coop && !o.net) this.coop.sendLootNew(c); this._addProp(kind === 'core' ? 'loot_alien_core' : kind === 'weapon' ? 'loot_military' : kind === 'crate' ? 'loot_crate' : 'loot_backpack', c.x, c.z, c.yaw); return c;
+    const p = o.net ? [x, z] : (this.world.nearestFree(x, z) || [x, z]); const c = { id: this.world.loot.length, kind, x: p[0], y: o.y > 0.5 ? (o.net ? o.y : this.world.floorAt(p[0], p[1], o.y)) : 0, z: p[1], yaw: o.yaw !== undefined ? o.yaw : Math.random() * 6, items, opened: !!o.opened, label, dropped: true, mark: !!o.mark };
+    if (o.pb) c.pb = true; if (o.markLabel) c.markLabel = o.markLabel; this.world.loot.push(c); if (this.coop && !o.net) this.coop.sendLootNew(c); this._addProp(kind === 'core' ? 'loot_alien_core' : kind === 'weapon' ? 'loot_military' : kind === 'crate' ? 'loot_crate' : 'loot_backpack', c.x, c.z, c.yaw, c.y); return c;
   }
   spawnCore(tripod) {
     const BV = tripod.variant && BOSSES[tripod.variant]; // a raid boss leaves its alien tech, and a good deal else, in the wreck
@@ -166,7 +167,7 @@ export class Raid {
   razeBuilding(B, T, fromNet, quiet) {
     const W = this.world, p = this.player; if (!B || B.razed) return; const inside = (h) => !h.dead && W.buildingOf(h.pos.x, h.pos.z) === B; const meIn = inside(p), them = fromNet ? [] : this.rivals.filter(inside);
     if (!W.raze(B, quiet)) return; this.razed = (this.razed || 0) + 1; if (!fromNet && this.coop && !this.isGuest) this.coop.send('raze', { i: B.i }); if (quiet) return;
-    const c = _a.set(B.x, 1.5, B.z); this.audio.play('explosion', { pos: c, max: 500, vol: 1, delayByDist: true }); this.audio.play('metal_stress', { pos: c, max: 320, vol: 1 }); this.audio.play('glass_break', { pos: c, max: 140, vol: 0.9 });
+    const c = _a.set(B.x, 1.5, B.z); this.audio.play('explosion', { pos: c, max: 500, vol: 1, delayByDist: true }); this.audio.play('metal_stress', { pos: c, max: 320, vol: 1 }); this.audio.play('glass_break', { pos: c, max: 140, vol: 0.9 }); Rival.heard(this, c, 150, 1, { snd: 'collapse' });
     this.fx.explosion(c.clone(), 1.6, [0.75, 0.7, 0.62]); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28, q = new THREE.Vector3(B.x + Math.cos(a) * B.hx * 0.8, 0.3, B.z + Math.sin(a) * B.hz * 0.8); this.fx.dust(q, 4.5, 14, 0.55); }
     for (let i = 0; i < 26; i++) this.fx.smoke.spawn(B.x + (Math.random() - 0.5) * B.hx * 2, 0.5 + Math.random() * 3, B.z + (Math.random() - 0.5) * B.hz * 2, (Math.random() - 0.5) * 5, 1 + Math.random() * 3, (Math.random() - 0.5) * 5, 2.2, 3.5 + Math.random() * 2.5, 0.32, 0.3, 0.27, 0.55, 3, -0.1, 0.5);
     const d = Math.hypot(p.pos.x - B.x, p.pos.z - B.z); if (d < 110) this.gfx.addShake(Math.max(0.15, 1 - d / 110));
@@ -293,14 +294,45 @@ export class Raid {
   }
 
   // ------------------------------------------------------------ interaction
+  // Hands, not telekinesis: a thing at (tx, ty, tz), d metres away on the ground plane, can be used only when it is on
+  // this storey, in front of the body or the camera (±70°, ±100° for the thing already being worked on) and nothing
+  // solid stands between the chest and it. Its own box, and clutter pressed up against it, does not count as in the way.
+  _reach(tx, ty, tz, d, held) {
+    const p = this.player, W = this.world, px = p.pos.x, pz = p.pos.z;
+    if (Math.abs(ty - p.pos.y) > 1.7) return false;
+    if (d > 0.75) { const ux = (tx - px) / d, uz = (tz - pz) / d, lim = held ? -0.17 : 0.34, by = p.h ? p.h.yaw : p.camYaw; if (ux * Math.sin(p.camYaw) + uz * Math.cos(p.camYaw) < lim && ux * Math.sin(by) + uz * Math.cos(by) < lim) return false; }
+    // walls first, on the ground plane: any part of a building between the two (a window sill and the pier over it are
+    // two short boxes, and an arm does not go through either) unless the thing sits inside that box. Low, deep boxes are furniture.
+    const py = p.pos.y;
+    for (const c of W._cands((px + tx) / 2, (pz + tz) / 2, d / 2 + 0.1)) {
+      if (!c.flag || c.dead || c.y0 > py + 1.6 || c.y1 < py + 0.35) continue;
+      if (Math.min(c.hx, c.hz) > 0.23 && !(c.y0 <= py + 1 && c.y1 >= py + 1.5)) continue;
+      const rx = tx - c.x, rz = tz - c.z, ex = rx * c.c - rz * c.s, ez = rx * c.s + rz * c.c; if (Math.abs(ex) < c.hx + 0.02 && Math.abs(ez) < c.hz + 0.02) continue;
+      const qx = px - c.x, qz = pz - c.z, sx = qx * c.c - qz * c.s, sz = qx * c.s + qz * c.c, vx = ex - sx, vz = ez - sz; let t0 = 0, t1 = 1;
+      if (Math.abs(vx) < 1e-9) { if (Math.abs(sx) > c.hx) continue; } else { const a = (-c.hx - sx) / vx, b = (c.hx - sx) / vx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
+      if (Math.abs(vz) < 1e-9) { if (Math.abs(sz) > c.hz) continue; } else { const a = (-c.hz - sz) / vz, b = (c.hz - sz) / vz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
+      if (t0 <= t1) return false;
+    }
+    const oy = py + (p.crouch ? 0.85 : 1.25);
+    for (let k = 0; k < 2; k++) {
+      const ay = ty + (k ? 1.05 : 0.5), dx = tx - px, dy = ay - oy, dz = tz - pz, L = Math.sqrt(dx * dx + dy * dy + dz * dz); if (L < 0.3) return true;
+      const t = W.raycast(px, oy, pz, dx / L, dy / L, dz / L, L, _hit), c = _hit.col; if (!c || t >= L - 0.05) return true;
+      if (c.y0 > ty + 1.3 || c.y1 < ty - 0.2) continue; // a ceiling or the floor below is never the thing itself
+      const rx = tx - c.x, rz = tz - c.z, lx = Math.abs(rx * c.c - rz * c.s), lz = Math.abs(rx * c.s + rz * c.c), m = c.flag ? 0.02 : 0.3; if (lx < c.hx + m && lz < c.hz + m) return true; // its own box
+      if (!c.flag && Math.hypot(px + dx / L * t - tx, pz + dz / L * t - tz) < 0.75) return true; // a neighbour touching it
+    }
+    return false;
+  }
   _interact(dt) {
     const p = this.player, W = this.world, inp = this.input; let best = null, bd = 2.6;
     if (!this.uiOpen && !p.action && !p.dead && !p.downed) {
-      for (const c of W.loot) { const d = Math.hypot(c.x - p.pos.x, c.z - p.pos.z); if (d < bd) { bd = d; best = { type: 'loot', c, label: (c.opened ? 'OPEN ' : 'SEARCH ') + (c.label || LOOT_NAMES[c.kind] || 'container').toUpperCase(), time: c.opened ? 0.25 : 1.3 * this.perk.searchMul }; } }
-      for (const u of this.useSites) { if (u.done || u.step !== this.currentStep()) continue; const d = Math.hypot(u.x - p.pos.x, u.z - p.pos.z); if (d < 3) { bd = d; best = { type: 'use', u, label: u.step.prop === 'beacon' ? 'ARM PULSE BEACON' : 'START RECORDING', time: u.step.time }; } }
+      const cur = this.interT > 0 ? this.inter : null;
+      for (const c of W.loot) { const d = Math.hypot(c.x - p.pos.x, c.z - p.pos.z); if (d < bd && this._reach(c.x, c.y || 0, c.z, d, cur && cur.c === c)) { bd = d; best = { type: 'loot', c, label: (c.opened ? 'OPEN ' : 'SEARCH ') + (c.label || LOOT_NAMES[c.kind] || 'container').toUpperCase(), time: c.opened ? 0.25 : 1.3 * this.perk.searchMul }; } }
+      for (const u of this.useSites) { if (u.done || u.step !== this.currentStep()) continue; const d = Math.hypot(u.x - p.pos.x, u.z - p.pos.z); if (d < 3 && this._reach(u.x, u.y || 0, u.z, d, cur && cur.u === u)) { bd = d; best = { type: 'use', u, label: u.step.prop === 'beacon' ? 'ARM PULSE BEACON' : 'START RECORDING', time: u.step.time }; } }
       if (this.coop) for (const pt of this.coop.list) if (pt.downed && !pt.dead && (!this.ow || this.ow.mate(pt)) && Math.hypot(pt.pos.x - p.pos.x, pt.pos.z - p.pos.z) < 2.8) { best = { type: 'revive', label: 'REVIVE PARTNER', time: 4, pt }; bd = 0; break; }
       for (const e of W.extracts) { if (best && best.type === 'revive') break; const d = Math.hypot(e.x - p.pos.x, e.z - p.pos.z); if (d < e.r + 0.8) { best = { type: 'extract', e, label: this.done || !this.steps.length ? 'EXTRACT' : 'EXTRACT (objective incomplete)', time: this.tut ? 2.5 : this.x.extractTime(5) }; bd = 0; } }
       if (this.ow) best = this.ow.interact(best, p);
+      best = knifeInteract(this, best); // someone with their back to you outranks a crate
       if (!best && !this.isGuest && !p.hidden && !this.ow) {
         // people: trade with a crew that has lowered its guns, or lower yours first
         let tr = null, hail = null, hd = 32; for (const v of this.rivals) { if (v.dead || v.caged || v.grabbed || v.hostile || v.state === 'flee' || v.state === 'combat') continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z); if ((v.truce || v.ally) && d < 3.2) tr = v; else if (!v.truce && !v.squad.hailed && d < hd && d > 2 && W.los(p.pos.x, 1.5, p.pos.z, v.pos.x, 1.5, v.pos.z)) { hd = d; hail = v; } }
@@ -325,6 +357,7 @@ export class Raid {
         else if (best.type === 'hail') best.v.hailedBy(p);
         else if (best.type === 'trade') this.hud.openTrade(best.v);
         else if (best.type === 'ow') this.ow.use(best);
+        else if (best.type === 'knife') knifeStrike(this, best.v);
       }
     } else if (this.interT > 0) { this.interT = 0; this.hud.progress(null); this.audio.stopLoop('use'); }
   }

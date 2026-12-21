@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Assets, Mats, setWetness } from '../core/assets.js';
 import { LOOT, LOOT_MODELS, ITEMS } from './data.js';
-import { registerProc } from './procmodels.js';
+import { registerProc, registerStoreys, storeyMesh } from './procmodels.js';
 
 export function mulberry32(a) {
   return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -26,13 +26,13 @@ export function rollLoot(rng, kind, mul = 1) {
 export class World {
   constructor(gfx, def, seedAdd = 0) {
     this.regs = def.regions || null; // one map, several districts: each has its own buildings, dressing, loot and ground
-    this.wild = !this.regs && (def.biome === 'forest' || def.biome === 'mountain'); if (this.wild || this.regs) registerProc();
+    this.wild = !this.regs && (def.biome === 'forest' || def.biome === 'mountain'); if (this.wild || this.regs) registerProc(); registerStoreys();
     this.gfx = gfx; this.def = def; this.S = def.size; this.half = def.size / 2;
     this.rng = mulberry32(def.seed); this.rr = mulberry32((def.seed * 7919 + seedAdd * 104729 + 1) | 0);
     this.group = new THREE.Group(); gfx.scene.add(this.group);
     this.cols = []; this.hash = new Map(); this.stamp = 0;
     this.places = []; this.loot = []; this.sites = {}; this.extracts = []; this.fires = []; this.lamps = [];
-    this.nodes = []; this.indoor = []; this.buildings = []; this.falling = []; this.rects = []; this.camps = {}; this.blooms = []; this.openSpots = [];
+    this.nodes = []; this.indoor = []; this.buildings = []; this.storeys = []; this.falling = []; this.rects = []; this.camps = {}; this.blooms = []; this.openSpots = [];
     this.disposables = [];
   }
   // Which district a point is in. On a one-district map that is the map's biome; on the Reach the town is a rough
@@ -57,8 +57,9 @@ export class World {
       const B = m.building && m.enterable ? { i: this.buildings.length, p, x, z, y: p.y, c, s, hx: m.size[0] / 2, hz: m.size[2] / 2, h: m.size[1], r: Math.hypot(m.size[0], m.size[2]) / 2, model, cols: [], segs: [], razed: false } : null; if (B) { this.buildings.push(B); p.bld = B; }
       for (const b of (m.colliders || [])) {
         const lx = b.c[0] * sc, lz = b.c[2] * sc;
-        const col = this.addCol(x + lx * c + lz * s, z - lx * s + lz * c, b.h[0] * sc, b.h[2] * sc, yaw + (b.yaw || 0), p.y + (b.c[1] - b.h[1]) * sc, p.y + (b.c[1] + b.h[1]) * sc, m.building ? 1 : 0); if (B) B.cols.push(col);
+        const col = this.addCol(x + lx * c + lz * s, z - lx * s + lz * c, b.h[0] * sc, b.h[2] * sc, yaw + (b.yaw || 0), p.y + (b.c[1] - b.h[1]) * sc, p.y + (b.c[1] + b.h[1]) * sc, b.f ?? (m.building ? 1 : 0)); if (b.pass) col.pass = 1; if (B) B.cols.push(col);
       }
+      if (B && m.floors) { B.floors = m.floors; B.sc = sc; this.storeys.push(B); } // an upper storey to walk on: see floorAt
       if (m.building && m.enterable) { const sz = m.size; this.indoor.push({ x, z, hx: sz[0] / 2 - 0.3, hz: sz[2] / 2 - 0.3, c, s, model, b: B }); }
       for (const mk of (m.markers || [])) {
         const wx = x + mk.p[0] * c + mk.p[2] * s, wz = z - mk.p[0] * s + mk.p[2] * c;
@@ -373,7 +374,7 @@ export class World {
   async buildMeshes(onProgress) {
     const names = new Map(); for (const p of this.places) names.set(p.dir + '/' + p.model, p);
     let done = 0; const total = names.size;
-    await Promise.all([...names.values()].map((p) => Assets.loadStatic(p.model, p.dir).then(() => { done++; onProgress && onProgress(0.4 + 0.5 * done / total); })));
+    await Promise.all([...names.values()].map((p) => Assets.loadStatic(p.model, p.dir).then((mdl) => { storeyMesh(mdl); done++; onProgress && onProgress(0.4 + 0.5 * done / total); })));
     // Static batching: everything in a sector that shares a material becomes one mesh. Most props stand alone in their
     // sector, so drawing them per model cost thousands of draw calls a frame; this is a few hundred.
     const groups = new Map(); const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), col = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
@@ -552,12 +553,12 @@ export class World {
     return out;
   }
   // push a circle out of colliders; returns true if touched
-  collide(pos, r, y0 = 0, h = 1.7) {
+  collide(pos, r, y0 = 0, h = 1.7, climb = false) {
     let hit = false;
     for (let it = 0; it < 2; it++) {
       const cs = this._cands(pos.x, pos.z, r + 0.1);
       for (const c of cs) {
-        if (c.dead || c.y1 < y0 + 0.42 || c.y0 > y0 + h) continue;
+        if (c.dead || c.y1 < y0 + 0.42 || c.y0 > y0 + h || (climb && c.pass)) continue;
         const dx = pos.x - c.x, dz = pos.z - c.z; const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;
         const qx = Math.max(-c.hx, Math.min(c.hx, lx)), qz = Math.max(-c.hz, Math.min(c.hz, lz));
         let ex = lx - qx, ez = lz - qz; const d2 = ex * ex + ez * ez;
@@ -568,6 +569,28 @@ export class World {
         pos.x += px * c.c + pz * c.s; pos.z += -px * c.s + pz * c.c; hit = true;
       }
     }
+    return hit;
+  }
+  // Height of the floor under a body standing at height y: the ground, or the highest storey surface it could step up
+  // onto. Buildings with an upper storey list their slabs (with stairwell holes) and stair ramps in model space.
+  floorAt(x, z, y = 0) {
+    let best = 0;
+    for (const B of this.storeys) {
+      if (B.razed) continue; const dx = x - B.x, dz = z - B.z; if (dx * dx + dz * dz > B.r * B.r) continue; const lx = (dx * B.c - dz * B.s) / B.sc, lz = (dx * B.s + dz * B.c) / B.sc;
+      for (const f of B.floors) {
+        const q = f.r; if (lx < q[0] || lx > q[1] || lz < q[2] || lz > q[3]) continue; let h = f.y;
+        if (f.ya !== undefined) h = f.ya + (f.yb - f.ya) * (lz - q[2]) / (q[3] - q[2]); else if (f.holes && f.holes.some((o) => lx > o[0] && lx < o[1] && lz > o[2] && lz < o[3])) continue;
+        h = B.y + h * B.sc; if (h <= y + 0.6 && h > best) best = h;
+      }
+    }
+    return best;
+  }
+  // Move a body that can climb stairs: collide at the height it stands at (stairs and floor slabs do not push it), then
+  // settle it onto the floor under it. Returns true if it touched something.
+  walk(pos, r, h = 1.75, dt = 0.016) {
+    if (!this.storeys.length) return this.collide(pos, r, 0, h);
+    const hit = this.collide(pos, r, pos.y, h, true), f = this.floorAt(pos.x, pos.z, pos.y);
+    if (f > pos.y) pos.y = Math.min(f, pos.y + 9 * dt); else if (f < pos.y) pos.y = Math.max(f, pos.y - 12 * dt);
     return hit;
   }
   blocked(x, z, r = 0.4) { const cs = this._cands(x, z, r); for (const c of cs) { if (c.dead || c.y1 < 0.45 || c.y0 > 1.6) continue; const dx = x - c.x, dz = z - c.z; const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c; if (Math.abs(lx) < c.hx + r && Math.abs(lz) < c.hz + r) return true; } return false; }

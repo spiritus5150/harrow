@@ -41,6 +41,7 @@ export const ITEMS = {
   flare: { n: 'Signal Flare', cat: 'gear', stack: 3, w: 0.2, v: 25, use: 'flare', d: 'Draws every eye and every lens. Tripods walk to the light.' },
   decoy: { n: 'Rattler', cat: 'gear', stack: 3, w: 0.3, v: 20, use: 'decoy', d: 'A wind-up alarm in a biscuit tin. Throw it: machines and people walk to the noise for fifteen seconds.' },
   smoke: { n: 'Smoke Canister', cat: 'gear', stack: 2, w: 0.5, v: 35, use: 'smoke', d: 'Twenty seconds of thick smoke. Nothing sees through it: not eyes, not lenses.' },
+  knife: { n: 'Field Knife', cat: 'gear', stack: 2, w: 0.3, v: 30, use: 'knife', d: 'A spare blade. Yours is good for five quiet kills from behind, then it snaps. Use it to swap a worn one out.' },
   // ---- weapons (as items)
   w_pistol: { n: 'Service Pistol', cat: 'weapon', stack: 1, w: 1.0, v: 90, weapon: 'pistol' },
   w_smg: { n: 'Courier SMG', cat: 'weapon', stack: 1, w: 2.6, v: 260, weapon: 'smg' },
@@ -86,12 +87,12 @@ export const LOOT = {
   food: [['food', 14, 1, 3], ['water', 10, 1, 2], ['chem', 2, 1, 1], ['cloth', 2, 1, 2], ['watch', 1, 1, 1]],
   medical: [['bandage', 12, 1, 2], ['medkit', 5, 1, 1], ['meds_rx', 3, 1, 1], ['stim', 3, 1, 1], ['chem', 4, 1, 2], ['cloth', 5, 1, 3]],
   weapon: [['a9', 10, 8, 24], ['a556', 8, 8, 24], ['a12', 6, 3, 8], ['a308', 5, 3, 8], ['w_pistol', 3, 1, 1], ['w_smg', 1.4, 1, 1], ['w_shotgun', 1.4, 1, 1], ['w_carbine', 0.9, 1, 1], ['w_rifle', 0.9, 1, 1], ['ar_jacket', 2, 1, 1], ['ar_vest', 1, 1, 1], ['a50', 0.7, 1, 2], ['emp', 0.4, 1, 1], ['pk_day', 1, 1, 1], ['smoke', 1.5, 1, 1]],
-  locker: [['cloth', 8, 1, 3], ['watch', 4, 1, 1], ['jewelry', 3, 1, 1], ['a9', 5, 4, 12], ['bandage', 4, 1, 1], ['pk_satchel', 2, 1, 1], ['pk_day', 1, 1, 1], ['ar_jacket', 2, 1, 1], ['food', 4, 1, 1], ['elec', 3, 1, 1]],
-  tool: [['scrap', 10, 2, 4], ['elec', 8, 1, 3], ['tools', 4, 1, 1], ['fuel', 5, 1, 1], ['battery', 3, 1, 1], ['chem', 4, 1, 2], ['a12', 2, 2, 5]],
+  locker: [['cloth', 8, 1, 3], ['watch', 4, 1, 1], ['jewelry', 3, 1, 1], ['a9', 5, 4, 12], ['bandage', 4, 1, 1], ['pk_satchel', 2, 1, 1], ['pk_day', 1, 1, 1], ['ar_jacket', 2, 1, 1], ['food', 4, 1, 1], ['elec', 3, 1, 1], ['knife', 1.5, 1, 1]],
+  tool: [['scrap', 10, 2, 4], ['elec', 8, 1, 3], ['tools', 4, 1, 1], ['fuel', 5, 1, 1], ['battery', 3, 1, 1], ['chem', 4, 1, 2], ['a12', 2, 2, 5], ['knife', 1.5, 1, 1]],
   safe: [['jewelry', 10, 1, 3], ['watch', 8, 1, 2], ['meds_rx', 4, 1, 2], ['a308', 3, 4, 8], ['w_pistol', 2, 1, 1], ['stim', 2, 1, 1]],
   alien: [['shard', 10, 1, 3], ['elec', 3, 2, 3]],
   core: [['core', 1, 1, 1]],
-  body: [['a9', 8, 4, 16], ['a556', 4, 6, 18], ['a12', 3, 2, 5], ['bandage', 6, 1, 1], ['food', 6, 1, 1], ['water', 4, 1, 1], ['scrap', 4, 1, 2], ['cloth', 4, 1, 2], ['watch', 2, 1, 1], ['medkit', 1.5, 1, 1], ['jewelry', 1.5, 1, 1], ['elec', 2, 1, 1], ['decoy', 1.5, 1, 1]],
+  body: [['a9', 8, 4, 16], ['a556', 4, 6, 18], ['a12', 3, 2, 5], ['bandage', 6, 1, 1], ['food', 6, 1, 1], ['water', 4, 1, 1], ['scrap', 4, 1, 2], ['cloth', 4, 1, 2], ['watch', 2, 1, 1], ['medkit', 1.5, 1, 1], ['jewelry', 1.5, 1, 1], ['elec', 2, 1, 1], ['decoy', 1.5, 1, 1], ['knife', 1.2, 1, 1]],
 };
 // which prop model shows for a loot kind
 export const LOOT_MODELS = {
@@ -109,6 +110,7 @@ export const RECIPES = [
   { id: 'r_a308', out: 'a308', n: 10, cost: { scrap: 3, chem: 2 }, tier: 2 },
   { id: 'r_a50', out: 'a50', n: 3, cost: { scrap: 5, chem: 3, shard: 1 }, tier: 3 },
   { id: 'r_decoy', out: 'decoy', n: 2, cost: { scrap: 1, elec: 1 }, tier: 0 },
+  { id: 'r_knife', out: 'knife', n: 1, cost: { scrap: 2, cloth: 1 }, tier: 0 },
   { id: 'r_smoke', out: 'smoke', n: 2, cost: { chem: 2, cloth: 1 }, tier: 1 },
   { id: 'r_flare', out: 'flare', n: 2, cost: { chem: 1, cloth: 1 }, tier: 0 },
   { id: 'r_stim', out: 'stim', n: 1, cost: { chem: 2, meds_rx: 1 }, tier: 2 },
@@ -132,7 +134,7 @@ export const UPGRADES = {
 };
 
 export const TRADER_STOCK = [
-  ['a9', 0], ['bandage', 0], ['food', 0], ['water', 0], ['flare', 0], ['decoy', 0], ['pk_satchel', 0], ['w_pistol', 0],
+  ['a9', 0], ['bandage', 0], ['food', 0], ['water', 0], ['flare', 0], ['decoy', 0], ['pk_satchel', 0], ['knife', 0], ['w_pistol', 0],
   ['a12', 1], ['a556', 1], ['smoke', 1], ['medkit', 1], ['pk_day', 1], ['ar_jacket', 1], ['w_shotgun', 1], ['w_smg', 1],
   ['a308', 2], ['stim', 2], ['w_carbine', 2], ['w_rifle', 2], ['ar_vest', 2], ['pk_ruck', 2],
   ['a50', 3], ['emp', 3], ['ar_plate', 3], ['pk_exp', 3],

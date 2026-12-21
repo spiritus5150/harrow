@@ -13,6 +13,7 @@ import { ITEMS } from './game/data.js';
 import { INTRO_CARDS, MISSIONS, CHAPTERS, PEN, endingCards } from './game/story.js';
 import { perks, residents, rep as magpieRep, repWord, REP_MIN, REP_MAX, findMission, dayNumber } from './game/people.js';
 import { bagAdd, stashAdd, stashTake } from './game/inv.js';
+import { KNIFE } from './game/knife.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -132,6 +133,8 @@ class App {
     let loaner = false; if (!weapons.length && !mission.tutorial && !pen) { weapons.push('pistol'); bagAdd(bag, 'a9', 24, slots + 1); loaner = true; }
     if (S.upgrades.infirmary >= 2 && !pen) bagAdd(bag, 'bandage', 1, slots); if (pk.freeDecoy && !pen && !mission.tutorial) bagAdd(bag, 'decoy', pk.freeDecoy, slots);
     const loadout = { weapons, armor: pen ? null : eq.armor, slots, bag, secure: pen ? 0 : 2 + S.upgrades.lockers, maxHp: 100 + S.upgrades.infirmary * 10 + pk.hpAdd - (S.hungry ? 15 : 0), bleedMul: S.upgrades.infirmary >= 3 ? 0.6 : 1, hungry: S.hungry, loaner };
+    // the knife on your belt keeps its wear between raids; come home without one and the Burrow finds you a spare, or a blunt one
+    if (pen) loadout.knife = 0; else if (!mission.tutorial && S.knife !== undefined) { if (!(S.knife > 0)) S.knife = stashTake(S.stash, 'knife', 1) ? KNIFE.uses : KNIFE.dull; loadout.knife = S.knife; }
     S.stats.raids++; this.save.save();
     let raid; try { raid = new Raid(this, mission, loadout, { seed: opts.seed, captive: opts.captive, coop: pen ? null : opts.coop || (this.net.ok && !mission.tutorial ? { role: 'host' } : null) }); await raid.load((p, m) => this.boot(p, m)); }
     catch (e) { console.error(e); try { if (raid) raid.dispose(); } catch (x) { /* half built */ } S.stash = JSON.parse(stash0); S.stats.raids = raids0; this.save.save(); this.boot(1, 'Something went wrong on the stairs: ' + e.message); setTimeout(() => { this.showBoot(false); this.toHub(); }, 2500); return; } // the kit goes back on the shelf
@@ -197,6 +200,7 @@ class App {
     setTimeout(() => {
       const haul = raid.haul(); const p = raid.player; const st = p.stats; const tut = !!m.tutorial; let out = { ok: res.ok, complete: false, list: [], value: 0, text: '', sub: `${raid.def.name} · Day ${S.day}` };
       const lines = []; const pen = !!m.pen, before = residents(S).length;
+      if (!pen && !tut && !raid.ow && p.knife) S.knife = res.ok ? p.knife.hp : 0; // a worn blade stays worn; a lost kit loses the knife too
       if (res.taken) {
         // carried off alive: everything you had goes on the spoil heap, and you wake standing in a row
         const kit = p.bag.filter((s) => ITEMS[s.id] && ITEMS[s.id].cat !== 'quest').map((s) => ({ id: s.id, n: s.n })); for (const w of p.weapons) kit.push({ id: w.def.item, n: 1 }); if (eq.armor) kit.push({ id: eq.armor, n: 1 }); if (eq.pack) kit.push({ id: eq.pack, n: 1 });

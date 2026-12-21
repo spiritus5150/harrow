@@ -153,7 +153,7 @@ export class Gfx {
     this.portrait = h > w;
   }
 
-  setTv(level) { level = Math.max(0, Math.min(2, level | 0)); if (level === (this.tvRes | 0)) return; this.tvRes = level; this.scale = 1; this.upHold = 0; this.resize(); }
+  setTv(level) { level = Math.max(0, Math.min(2, level | 0)); if (level === (this.tvRes | 0)) return; this.tvRes = level; this.scale = 1; this.upHold = 0; this.rsz = false; this._resize(); } // (a setting changed in a menu: apply at once)
 
   setQuality(q) {
     this.quality = q; this.scale = 1;

@@ -7,6 +7,7 @@ import { Rival } from './rivals.js';
 import { WEAPONS, ITEMS } from './data.js';
 import { BOSSES } from './opendata.js';
 import { bagCount } from './inv.js';
+import { knifeClaim } from './knife.js';
 
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
 const T_STATES = ['patrol', 'investigate', 'search', 'hunt', 'stunned', 'dead'], T_ATT = ['idle', 'charge', 'fire'];
@@ -169,7 +170,10 @@ export class Coop {
   // ------------------------------------------------------------ combat
   // guest → host: my bullet hit one of your entities
   reportHit(kind, target, dmg, point, head, wdef) { const R = this.raid; const id = kind === 'human' ? R.rivals.indexOf(target) : target.id; this.send('hit', { k: kind[0], id, dmg: r1(dmg), p: [r1(point.x), r1(point.y), r1(point.z)], h: head ? 1 : 0, w: Object.keys(WEAPONS).find((k) => WEAPONS[k] === wdef) || 'pistol' }, this.hostPeer); }
+  // guest → host: I put my knife in one of your people (the host checks they had not noticed me, and that I am beside them)
+  reportKnife(target) { const p = this.raid.player; this.send('hit', { k: 'k', id: this.raid.rivals.indexOf(target), dmg: 0, p: [r1(p.pos.x), r1(p.pos.y), r1(p.pos.z)] }, this.hostPeer); }
   _onHit(d, from) {
+    if (d.k === 'k') { const who = this.partners.get(from); if (this.isHost && who) knifeClaim(this.raid, this.raid.rivals[d.id | 0], who); return; }
     const who = this.partners.get(from); if (!this.isHost || !who) return; const R = this.raid; const dmg = Math.max(0, Math.min(400, +d.dmg || 0)); const p = Array.isArray(d.p) ? new THREE.Vector3(+d.p[0] || 0, +d.p[1] || 0, +d.p[2] || 0) : new THREE.Vector3(); const wd = (Object.hasOwn(WEAPONS, d.w) && WEAPONS[d.w]) || WEAPONS.pistol;
     if (d.k === 'h') { const v = R.rivals[d.id | 0]; if (v && !v.dead) v.takeDamage(dmg, { type: 'bullet', from: who, head: !!d.h }); }
     else if (d.k === 't') { const T = R.tripods.find((t) => t.id === (d.id | 0)); if (T) T.hit(p, dmg, wd, who); }
@@ -193,9 +197,9 @@ export class Coop {
   _lootMsg(c) { return { id: this.lootKey(c), it: this.packItems(c.items), o: c.opened ? 1 : 0, r: c.rifled ? 1 : 0 }; }
   sendLoot(c) { if (c.stash) return; c.dirty = true; if (!this.list.length) return; this.send('loot', this._lootMsg(c)); }
   _onLoot(d) { const c = this.findLoot(d.id); if (!c) return; c.items = this.unpackItems(d.it); c.opened = c.opened || !!d.o; c.rifled = !!d.r; c.dirty = true; const hud = this.raid.hud; if (hud.panel && hud.panel.kind === 'loot' && hud.panel.c === c) hud.renderLoot(); }
-  _lootNewMsg(c) { return { id: this.lootKey(c), kind: c.kind, x: r1(c.x), z: r1(c.z), yaw: r2(c.yaw), it: this.packItems(c.items), label: String(c.label || '').slice(0, 60), mark: c.mark ? 1 : 0, o: c.opened ? 1 : 0, pb: c.pb ? 1 : 0, ml: String(c.markLabel || '').slice(0, 30) }; }
+  _lootNewMsg(c) { return { id: this.lootKey(c), kind: c.kind, x: r1(c.x), z: r1(c.z), y: c.y ? r1(c.y) : undefined, yaw: r2(c.yaw), it: this.packItems(c.items), label: String(c.label || '').slice(0, 60), mark: c.mark ? 1 : 0, o: c.opened ? 1 : 0, pb: c.pb ? 1 : 0, ml: String(c.markLabel || '').slice(0, 30) }; }
   sendLootNew(c) { this.lootKey(c); if (!this.list.length) return; this.send('lootnew', this._lootNewMsg(c)); }
-  _onLootNew(d) { if (this.findLoot(d.id)) return this._onLoot(d); const R = this.raid; const kind = ['body', 'core', 'alien', 'weapon', 'crate'].includes(d.kind) ? d.kind : 'body'; const c = R.dropLoot(+d.x || 0, +d.z || 0, kind, this.unpackItems(d.it), String(d.label || '').slice(0, 60), { net: true, yaw: +d.yaw || 0 }); if (!c) return; c.nid = d.id; c.mark = !!d.mark; c.opened = !!d.o; c.pb = !!d.pb; if (d.ml) c.markLabel = String(d.ml).slice(0, 30); }
+  _onLootNew(d) { if (this.findLoot(d.id)) return this._onLoot(d); const R = this.raid; const kind = ['body', 'core', 'alien', 'weapon', 'crate'].includes(d.kind) ? d.kind : 'body'; const c = R.dropLoot(+d.x || 0, +d.z || 0, kind, this.unpackItems(d.it), String(d.label || '').slice(0, 60), { net: true, yaw: +d.yaw || 0, y: Math.max(0, Math.min(12, +d.y || 0)) }); if (!c) return; c.nid = d.id; c.mark = !!d.mark; c.opened = !!d.o; c.pb = !!d.pb; if (d.ml) c.markLabel = String(d.ml).slice(0, 30); }
   sendStep() { const R = this.raid; this.send('step', { i: R.stepI, uses: R.useSites.map((u) => (u.done ? 1 : 0)) }); }
   _onStep(d) { this._applyStep(d.i | 0, d.uses); }
   _applyStep(i, uses) { const R = this.raid; if (Array.isArray(uses)) uses.forEach((u, k) => { if (u && R.useSites[k]) R.useSites[k].done = true; }); if (i > R.stepI) R.advanceTo(i); else R._checkSteps(); }

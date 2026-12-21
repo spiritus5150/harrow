@@ -8,6 +8,29 @@ import { bagValue } from './inv.js';
 const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Vector3();
 const pickOf = (a) => a[Math.floor(Math.random() * a.length)];
 const _aid = { pos: new THREE.Vector3(), crouch: false, speedNow: 0 };
+const _look = { x: 0, y: 0.2, z: 0 }, _ev = { ind: undefined };
+
+// ---------------------------------------------------------------- ears
+// People hear much less than the machines do. raid.noise() radii are tuned for Tripods; these are the distances (m)
+// at which a person standing in the open, in dry weather, with nothing stomping about nearby, just catches each sound.
+export const HEAR = {
+  crouch: 1.5, walk: 8, sprint: 22, // footsteps (noise radius 3 / 10 / 26)
+  loot: 11, fiddle: 8,              // a container opened; hands busy at a switch, a hatch, a downed friend
+  lure: 55,                         // noisemakers, alarms, flares
+  horn: 130,                        // a Tripod that has found someone
+  wall: 0.6, block: 0.7,            // one of you indoors and the other not; a building in the way outdoors
+  mask: 0.6, maskD: 45,             // a machine walking this close drowns the quiet sounds
+  busy: 0.75,                       // rummaging or running yourself
+  keen: 1.2,                        // already listening for it
+  suspect: 0.3, investigate: 0.75,  // how sure they must be (0..1.5) to stop and turn / to go and look
+};
+const EARS = {
+  magpie: { heard: ['Hold up. You hear that?', 'Quiet. Something moved.', 'Shh.'], look: ['Go look. Slow.', 'Over there. Spread out.', 'Somebody\'s about.'], lost: ['Nothing. Rats, maybe.', 'Gone. Keep your eyes open.'], shots: ['Shots! Heads down!', 'That was close.'], decoy: ['A noisemaker. They\'re near — look sharp.'], decoy2: ['Not falling for that twice.'], machine: ['It\'s calling. Get low.', 'Horn! Off the street!'] },
+  reaver: { heard: ['Movement.'], look: ['Find it.', 'Fan out.'], lost: ['Cold.'], shots: ['Contact. Push.'], decoy: ['Bait. The runner\'s close.'], decoy2: ['Bait again. Watch the flanks.'], machine: ['Machine. Hold.'] },
+  choir: { heard: ['Hush. A footfall.'], look: ['Something walks unsung.', 'Seek it.'], lost: ['Only the wind.'], shots: ['The faithless and their thunder!'], decoy: ['A false bell.'], decoy2: ['The false bell again. We are watched.'], machine: ['The Tall calls. Kneel.'] },
+  scav: { heard: ['What was that?', 'Shut up — listen.'], look: ['Go check it.', 'Someone\'s creeping. Find them.'], lost: ['Nothing here.', 'Must have been the wind.'], shots: ['Gunfire! Get down!'], decoy: ['A bloody noisemaker. They\'re close!'], decoy2: ['That trick again. Watch your backs.'], machine: ['Horn! Hide!'] },
+};
+const IDLE = { roam: 1, loot: 1 }, LISTENING = { suspicious: 1, investigate: 1, search: 1 };
 
 export class Rival {
   constructor(raid, faction, x, z, squad, idx, weapon) {
@@ -20,6 +43,130 @@ export class Rival {
     this.skill = this.F.skill + tier * 0.05 + (Math.random() - 0.5) * 0.15; this.mag = this.wdef.mag; this.burst = 0; this.fireCd = 0; this.burstCd = 1; this.percT = Math.random() * 0.3;
     this.enemy = null; this.lastSeen = new THREE.Vector3(); this.seenT = 99; this.hostile = false; this.aimedT = 0; this.barkT = 0; this.goal = null; this.strafeT = 0; this.fleeT = 0; this.lootT = 0; this.react = 0;
     this.truce = raid.truceFaction === faction; this.ally = false; this.allyT = 0; this.leader = false; this.caged = null;
+    this.sus = 0; this.lkp = null; this.heardAt = -99; this.earT = 0; this.shotAt = -99; this.lureT = -99; this.callQ = null; this.look = null; this.plan = null; this.searchT = 0; this.dangerD = 1e9;
+    Rival.ears(raid);
+  }
+  // ---------------------------------------------------------------- awareness (read by the knife, and anything else that sneaks)
+  // 0 unaware · 1 suspicious (stopped, listening) · 2 investigating / searching / running away · 3 has seen someone (combat, wary, assist)
+  get aware() { if (this.dead) return 0; if (this.puppet) return this.h.alert ? 3 : 0; const s = this.state; return s === 'combat' || s === 'wary' || s === 'assist' ? 3 : s === 'investigate' || s === 'search' || s === 'flee' ? 2 : s === 'suspicious' ? 1 : 0; }
+  // is `who` outside the cone this one can see (the same cone canSee uses)?
+  behind(who) { const dx = who.pos.x - this.pos.x, dz = who.pos.z - this.pos.z, d = Math.hypot(dx, dz); return d > 0.01 && (Math.sin(this.h.yaw) * dx + Math.cos(this.h.yaw) * dz) / d < 0.25; }
+  // not paying attention to `who`: has not seen anybody, and `who` is out of its sight. With no argument: knows nothing at all.
+  unaware(who) { if (this.dead || this.caged || this.grabbed || this.aware >= 3 || (who && this.enemy === who)) return false; return who ? this.behind(who) : this.aware === 0; }
+
+  // every sound the world makes reaches people through here (host only). raid.noise is wrapped once per raid.
+  static ears(raid) { if (raid._ears || typeof raid.noise !== 'function') return; raid._ears = true; const base = raid.noise; raid.noise = function (pos, radius, strength, src) { Rival.heard(this, pos, radius, strength, src); return base.call(this, pos, radius, strength, src); }; }
+  static heard(raid, pos, radius, strength, src) {
+    const list = raid.rivals; if (raid.isGuest || !list || !list.length || !pos || !raid.world) return;
+    // what kind of sound: callers may say so with src.snd, otherwise it is read off who made it and how loud
+    let k = src && src.snd;
+    if (!k) {
+      if (src && src.isRival) k = strength >= 1 ? 'shot' : 'loot';
+      else if (src && src.isPlayer) k = strength >= 1 ? (radius >= 60 ? 'shot' : 'voice') : strength === 0.25 ? 'step' : radius >= 20 ? 'voice' : strength < 0.05 ? 'fiddle' : 'loot';
+      else if (src && src.quiet) k = 'lure';
+      else if (src) k = strength >= 1 ? 'horn' : 'stomp';
+      else k = strength >= 1.4 ? 'lure' : strength >= 1 ? (radius === 160 || radius === 120 ? 'blast' : 'shot') : 'step'; // gadgets, and whatever a guest sent
+    }
+    if (k === 'stomp') return; // machine footfalls only mask (dangerD)
+    const nm = raid.x ? raid.x.noiseMul : 1, W = raid.world; let H, loud = false, ox = pos.x, oz = pos.z;
+    if (k === 'shot') { H = radius * (0.55 + 0.45 * nm); loud = true; }
+    else if (k === 'blast') { H = radius * 0.7; loud = true; }
+    else if (k === 'collapse') { H = radius; loud = true; }
+    else if (k === 'horn') { H = HEAR.horn; loud = true; if (src && src.pos) { ox = src.pos.x; oz = src.pos.z; } }
+    else if (k === 'lure') H = HEAR.lure;
+    else if (k === 'step') H = (radius <= 4.5 ? HEAR.crouch : radius <= 12 ? HEAR.walk : HEAR.sprint) * nm;
+    else if (k === 'voice') H = radius * nm;
+    else H = (k === 'fiddle' ? HEAR.fiddle : HEAR.loot) * nm;
+    if (k !== 'horn' && k !== 'collapse' && W.hqAt && W.hqAt(ox, oz, 1)) return; // nobody hunts into a Burrow
+    const H2 = H * H * (loud ? 1 : HEAR.keen * HEAR.keen); _ev.ind = undefined;
+    for (const r of list) {
+      if (r === src || r.dead || r.puppet || r.caged || r.grabbed || r.pos.y > 0.01) continue;
+      const dx = r.pos.x - ox, dz = r.pos.z - oz, d2 = dx * dx + dz * dz; if (d2 >= H2) continue;
+      r._hear(k, ox, oz, Math.sqrt(d2), H, loud, src, _ev);
+    }
+  }
+  _hear(k, x, z, d, H, loud, src, ev) {
+    const raid = this.raid, W = raid.world, now = raid.time, st = this.state, sq = this.squad;
+    if (st === 'assist') return;
+    if (k === 'horn') { this._horn(src, d); return; }
+    if (k === 'collapse') { if (st === 'flee') return; if (d < 45) { this.barkT = 0; this.bark('machine'); this.flee({ x, z }); } else if (IDLE[st]) this._suspect(x, z, 2, null); return; }
+    if (loud) { this._gunfire(k, x, z, d, H, src); return; }
+    // ---- quiet sounds: footsteps, hands in a locker, a voice, a noisemaker
+    if (now < this.earT || st === 'flee' || st === 'wary' || st === 'hide' || (st === 'combat' && this.vis)) return;
+    if (src && src.isRival && (src.faction === this.faction || !(this.faction === 'reaver' || src.faction === 'reaver'))) return; // their own, or nobody they fight
+    if (src && src.isPlayer && ((src.scavRun && !sq.wronged) || ((this.truce || this.ally) && !this.hostile))) return; // one of theirs, or someone they let pass
+    let m = 1; if (ev.ind === undefined) ev.ind = W.isIndoor(x, z);
+    if (ev.ind !== this.indoor) m *= HEAR.wall; else if (!ev.ind && d > 5 && !W.los(this.pos.x, 1.5, this.pos.z, x, 1, z)) m *= HEAR.block;
+    if (this.dangerD < HEAR.maskD) m *= HEAR.mask;
+    if (st === 'loot' || this.speedNow > 3.5) m *= HEAR.busy;
+    if (LISTENING[st] || sq.waryT > now) m *= HEAR.keen;
+    const Hm = H * m; if (d >= Hm) return;
+    this.earT = now + 0.35; const L = 1 - d / Hm;
+    if (k === 'lure') { this._lure(x, z); return; }
+    let g = k === 'step' ? (H < 3 ? 0.2 + 0.5 * L : 0.25 + 0.6 * L) : k === 'voice' ? 0.6 + 0.4 * L : k === 'fiddle' ? 0.12 + 0.2 * L : 0.35 + 0.4 * L;
+    if (this.lkp && now - this.heardAt < 6 && Math.hypot(this.lkp.x - x, this.lkp.z - z) < 12 + this.lkp.err) g *= 1.6; // the same place again: no longer the wind
+    this.sus = Math.min(1.5, this.sus + g); this.heardAt = now;
+    // where they think it came from: good when it was loud and close, a guess when it was faint
+    const err = (1 + d * 0.35) * (1 - 0.8 * L), a = Math.random() * 6.283, q = Math.sqrt(Math.random()) * err;
+    if (!this.lkp || err <= this.lkp.err * 1.25 || now - this.lkp.t > 4) this.lkp = { x: x + Math.sin(a) * q, z: z + Math.cos(a) * q, t: now, err, k };
+    if (st === 'combat') { if (src && src === this.enemy) { this.lastSeen.set(this.lkp.x, 0, this.lkp.z); this.strafeT = 0; } return; }
+    const p = this.lkp;
+    if (this.sus >= HEAR.investigate || (LISTENING[st] && this.sus >= 0.5)) { if (IDLE[st]) this._suspect(p.x, p.z, 0.8 + (1 - this.skill) * 0.6, null); /* always the beat first; it goes on to look when the beat is up */ else if (st !== 'investigate' || Math.hypot(this.inv.x - p.x, this.inv.z - p.z) > 4) this._investigate(p.x, p.z, false, true); }
+    else if (this.sus >= HEAR.suspect) { if (IDLE[st]) this._suspect(p.x, p.z, 1.3 + (1 - this.skill) * 1.2, null); else if (st === 'suspicious') { this.look.x = p.x; this.look.z = p.z; this.t = Math.max(this.t, 0.8); } }
+  }
+  // unaware -> suspicious: stop, turn towards it after a beat, say something, wait
+  _suspect(x, z, wait, plan) { this.state = 'suspicious'; this.t = wait; this.t0 = wait; this.look = { x, z }; this.plan = plan; this.barkT = Math.min(this.barkT, 0); this.bark(plan && plan.bark ? plan.bark : 'heard'); this.raid.audio.play('cloth_move', { pos: this.pos, max: 24, vol: 0.8 }); }
+  // -> investigating: walk (or run) to where it seemed to come from, weapon up; the first to go calls the others in
+  _investigate(x, z, run, call) {
+    const was = this.state, W = this.raid.world; const f = W.nearestFree(x, z) || [x, z];
+    this.state = 'investigate'; this.inv = { x, z }; this.invT = 24 + Math.random() * 8; this.lootTarget = null; this.plan = null; this.setGoal(f[0], f[1], run);
+    if (!LISTENING[was] || was === 'suspicious') { this.barkT = Math.min(this.barkT, 0); this.bark('look'); }
+    if (call) this._callSquad(x, z, run);
+  }
+  // the others come at the place from either side of the caller's line, not in a file behind them
+  _callSquad(x, z, run) {
+    let i = 0; for (const m of this.squad.members) { if (m === this || m.dead || m.puppet || m.caged || m.grabbed || m.callQ) continue; if (!(IDLE[m.state] || m.state === 'suspicious' || m.state === 'search')) continue; if (Math.hypot(m.pos.x - this.pos.x, m.pos.z - this.pos.z) > 50) continue;
+      m.callQ = { x, z, run, side: (i % 2 ? 1 : -1) * (7 + 3 * (i >> 1)), t: 0.5 + Math.random() * 0.9, fx: this.pos.x, fz: this.pos.z }; i++; }
+  }
+  _flank(x, z, fx, fz, side) { const dx = x - fx, dz = z - fz, d = Math.hypot(dx, dz) || 1; return { x: x - dz / d * side, z: z + dx / d * side }; }
+  // -> searching: check the spot, then the rooms and corners round it, and give up after a while
+  _search(x, z, T, rad) {
+    const sq = this.squad, now = this.raid.time; this.state = 'search'; this.sc = { x, z, r: rad }; this.searchT = T; this.goal = null; this.path = null; this.t = 1.2 + Math.random(); this.scan0 = this.h.yaw; this.scanP = 0;
+    if (this.lureAt && Math.hypot(this.lureAt.x - x, this.lureAt.z - z) < 8) { this.lureAt = null; if (!(sq.waryT > now + 90)) sq.fooled = (sq.fooled || 0) + 1; sq.waryT = now + 120; this.sc.r = 22; this.searchT = 20; this.barkT = 0; this.bark('decoy'); } // found the noisemaker: whoever threw it is near
+  }
+  // a noisemaker, an alarm, a flare. It works once on a crew; after that it only tells them somebody is about.
+  _lure(x, z) {
+    const sq = this.squad, now = this.raid.time, st = this.state; if (now - this.lureT < 15) return; this.lureT = now;
+    if (!(sq.fooled > 0)) { if (st === 'investigate' && this.lureAt) return; this.sus = 1; this.heardAt = now; this.lkp = { x, z, t: now, err: 0, k: 'lure' }; this.lureAt = { x, z }; if (IDLE[st]) this._suspect(x, z, 1 + Math.random() * 0.6, { do: 'inv', x, z, run: false, call: true }); else this._investigate(x, z, false, true); return; }
+    sq.waryT = now + 120; if (IDLE[st]) { this.barkT = 0; this.bark('decoy2'); this.raid.audio.play('cloth_move', { pos: this.pos, max: 24, vol: 0.8 }); this._search(this.pos.x, this.pos.z, 9, 10); }
+  }
+  // gunfire (or a blast): they know the direction and roughly how far. What they do about it depends on who they are.
+  _gunfire(k, x, z, d, H, src) {
+    const raid = this.raid, now = raid.time, st = this.state, sq = this.squad; if (st === 'flee' || st === 'wary') return;
+    if (st === 'combat') { if (!this.vis && src && src === this.enemy) { this.lastSeen.set(x, 0, z); this.strafeT = 0; } return; }
+    const idx = Math.max(0, sq.members.indexOf(this)), side = (idx % 2 ? 1 : -1) * (5 + 3 * (idx >> 1));
+    if (src && src.isRival && src.faction === this.faction) { // one of their own is shooting: go and help, from the side
+      if (st === 'hide' || st === 'investigate' || now - this.shotAt < 3 || d > 90) return; this.shotAt = now; const at = src.enemy ? src.lastSeen : src.pos; const f = this._flank(at.x, at.z, this.pos.x, this.pos.z, side); this.sus = 1; this.lkp = { x: at.x, z: at.z, t: now, err: 6, k }; this._investigate(f.x, f.z, true, false); return; }
+    const L = 1 - d / H, a = Math.atan2(x - this.pos.x, z - this.pos.z) + (Math.random() - 0.5) * 0.3 * (1 - L), ed = d * (1 + (Math.random() - 0.5) * 0.5 * (1 - L));
+    const ex = this.pos.x + Math.sin(a) * ed, ez = this.pos.z + Math.cos(a) * ed; this.sus = Math.max(this.sus, 1.2); this.heardAt = now; this.lkp = { x: ex, z: ez, t: now, err: d * 0.25 * (1 - L), k };
+    if (now - this.shotAt < 2.5) { if (st === 'suspicious') { this.look.x = ex; this.look.z = ez; } return; } this.shotAt = now; // one decision per burst
+    if (st === 'hide') return;
+    const friend = src && src.isPlayer && ((src.scavRun && !sq.wronged) || ((this.truce || this.ally) && !this.hostile));
+    let n = 0; for (const m of sq.members) if (!m.dead) n++;
+    const close = k === 'shot' && d < H * 0.4, f = this._flank(ex, ez, this.pos.x, this.pos.z, side), fac = this.faction; let plan = null, wait = 1.2 + Math.random() * 0.8;
+    if (friend) plan = null;
+    else if (fac === 'reaver') { if (d < H * 0.85) { plan = { do: 'inv', x: f.x, z: f.z, run: close }; wait = 0.5 + Math.random() * 0.4; } }
+    else if (close) { if (n < 2 || this.hp < 45 || (fac === 'choir' && n < 3)) plan = { do: 'flee', x: ex, z: ez }; else { plan = { do: 'inv', x: f.x, z: f.z, run: false, cover: true }; wait = (fac === 'choir' ? 3 : 1.4) + Math.random(); } }
+    else if (d < H * 0.75 && fac !== 'choir' && n > 1 && Math.random() < this.F.greed * 0.6) plan = { do: 'inv', x: f.x, z: f.z, run: false };
+    if (plan) plan.bark = 'shots'; else if (!IDLE[st]) return; // far off, or none of their business: a look, no more
+    if (st === 'investigate' || st === 'search') { if (plan && plan.do === 'inv') this._investigate(plan.x, plan.z, plan.run, false); else if (plan) { this.bark('shots'); this.flee({ x: ex, z: ez }); } return; }
+    this._suspect(ex, ez, wait, plan);
+  }
+  // a Tripod has found somebody. People are prey too: close, they run; further out they get down and keep still.
+  _horn(T, d) {
+    const st = this.state; if (st === 'flee' || !T || !T.pos) return;
+    if (d < 75) { this.barkT = Math.min(this.barkT, 0); this.bark('machine'); this.flee(T.pos); }
+    else if (st !== 'hide' && !(st === 'combat' && this.vis)) { this.prevState = 'roam'; this.state = 'hide'; this.t = 4 + Math.random() * 3; this.path = null; this.goal = null; this.enemy = null; this.barkT = Math.min(this.barkT, 0); this.bark('machine'); }
   }
   // Dace: the Magpie who keeps the books. She is tougher than her crew and she remembers.
   makeLeader() { this.leader = true; this.name = 'Dace'; this.hp += 60; this.skill += 0.15; const rep = this.raid.rep; if (rep <= -3) for (const m of this.squad.members) m.judged = true; else if (rep >= 3) { for (const m of this.squad.members) { m.truce = true; m.judged = false; } this.squad.hailed = true; } }
@@ -36,7 +183,7 @@ export class Rival {
   offers() { if (this.stock) return this.stock; const pool = this.faction === 'choir' ? ['bandage', 'water', 'food', 'smoke', 'a12', 'medkit'] : ['bandage', 'a9', 'a556', 'a12', 'decoy', 'smoke', 'medkit', 'food', 'water', 'stim', 'emp']; const out = []; const used = new Set(); let guard = 0; while (out.length < 3 && guard++ < 40) { const id = pickOf(pool); if (used.has(id) || !ITEMS[id] || (id === 'emp' && Math.random() < 0.7)) continue; used.add(id); const st = ITEMS[id].stack || 1; out.push({ id, n: st >= 20 ? 12 + Math.floor(Math.random() * 12) : 1 + (st > 1 && Math.random() < 0.4 ? 1 : 0) }); } this.stock = out; return out; }
   cage(T) { this.grabbed = null; this.caged = T; this.h.root.visible = false; this.pos.y = 400; this.raid.hud.unbark(this); this.enemy = null; this.path = null; this.goal = null; }
   uncage(pos) { this.caged = null; this.pos.set(pos.x + (Math.random() - 0.5) * 2, Math.max(1, pos.y), pos.z + (Math.random() - 0.5) * 2); this.vy = 0; this.fallFrom = 3; this.h.root.visible = true; this.hostile = false; }
-  bark(kind) { if (this.barkT > 0 || this.dead) return; const list = this.F.barks[kind]; if (!list || !list.length) return; this.barkT = 5 + Math.random() * 4; this.raid.hud.bark(this, pickOf(list)); }
+  bark(kind) { if (this.barkT > 0 || this.dead) return; const list = this.F.barks[kind] || (EARS[this.faction] || EARS.scav)[kind]; if (!list || !list.length) return; this.barkT = 5 + Math.random() * 4; this.raid.hud.bark(this, pickOf(list)); }
   setGoal(x, z, run) { this.goal = { x, z }; this.run = run; this.path = null; this.pathT = 0; }
   takeDamage(d, info = {}) {
     if (this.dead || this.puppet) return; this.hp -= d; this.h.flinch();
@@ -60,7 +207,7 @@ export class Rival {
 
   canSee(tg, range) {
     if (!tg || tg.dead || tg.downed || tg.caged || tg.concealed) return false; const X = this.raid.x; range *= X.sightMul; const dx = tg.pos.x - this.pos.x, dz = tg.pos.z - this.pos.z; const d = Math.hypot(dx, dz); const r = range * (tg.crouch ? 0.5 : 1) * (this.raid.darkMul); if (d > r) return false;
-    if (d > 5) { const f = (Math.sin(this.h.yaw) * dx + Math.cos(this.h.yaw) * dz) / d; if (f < 0.25 && !(tg.lit)) return false; }
+    if (d > (tg.crouch && this.enemy !== tg ? 0.9 : 5)) { /* nobody has eyes in the back of their head: someone crouched behind them is for their ears to find */ const f = (Math.sin(this.h.yaw) * dx + Math.cos(this.h.yaw) * dz) / d; if (f < 0.25 && !(tg.lit)) return false; }
     if (X.clouds.length && X.blocks(this.pos.x, 1.5, this.pos.z, tg.pos.x, tg.pos.y + 1.2, tg.pos.z)) return false;
     return this.raid.world.los(this.pos.x, this.h.eyeY(), this.pos.z, tg.pos.x, tg.pos.y + (tg.crouch ? 0.8 : 1.4), tg.pos.z);
   }
@@ -73,6 +220,8 @@ export class Rival {
     if (this.grabbed) { h.speed = 0; h.crouch = false; h.yaw += dt * 2; this.speedNow = 0; h.update(dt); return; }
     if (this.pos.y > 0.01) { this.vy = (this.vy || 0) - 24 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= 0) { const hh = this.fallFrom || 0; this.pos.y = 0; this.vy = 0; this.takeDamage(Math.max(0, (hh - 2.5) * 5), { type: 'fall' }); if (!this.dead) this.flee(this.pos); } h.update(dt); return; }
     this.t -= dt; this.barkT -= dt; this.fireCd -= dt; this.percT -= dt;
+    // a crewmate called: go, a moment later, to one side of where they are heading
+    if (this.callQ) { const c = this.callQ; c.t -= dt; if (c.t <= 0) { this.callQ = null; if (IDLE[this.state] || this.state === 'suspicious' || this.state === 'search') { const f = this._flank(c.x, c.z, c.fx, c.fz, c.side); this.sus = Math.max(this.sus, 0.8); if (!this.lkp || raid.time - this.lkp.t > 2) this.lkp = { x: c.x, z: c.z, t: raid.time, err: 5, k: 'call' }; this._investigate(f.x, f.z, c.run, false); this.inv.x = c.x; this.inv.z = c.z; } } }
     // ---------- perception (throttled)
     if (this.percT <= 0) {
       this.percT = 0.22 + Math.random() * 0.1; this.indoor = W.isIndoor(this.pos.x, this.pos.z);
@@ -81,6 +230,7 @@ export class Rival {
       if (danger) { if ((danger.target === this && danger.state === 'hunt') || (danger.state === 'hunt' && dd < 50)) { if (this.state !== 'flee') this.flee(danger.pos); } else if (dd < 42 && this.state !== 'combat' && this.state !== 'flee' && this.state !== 'hide') { this.prevState = this.state; this.state = 'hide'; this.t = 4; this.path = null; this.goal = null; } }
       // enemies
       const pSeen = this.canSee(p, 46) && !(p.scavRun && !this.squad.wronged); // a runner dressed as one of theirs passes, until they shoot
+      if (this.sus > 0 && raid.time - this.heardAt > 1.5) this.sus = Math.max(0, this.sus - 0.03); /* about 0.1 a second: a single faint sound is forgotten in a few */
       if (this.allyT > 0) { this.allyT -= 0.27; if (this.allyT <= 0) this.ally = false; }
       // a crew that has lowered its guns will shoot at a collector that has hold of you
       if ((this.truce || this.ally) && !this.hostile && this.state !== 'flee' && this.state !== 'assist') for (const T of raid.tripods) { if (T.tents && T.state !== 'dead' && T.grab.mode === 'lift' && T.grab.who && T.grab.who.isPlayer && Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z) < 75) { this.state = 'assist'; this.aidT = T; this.t = 9; this.path = null; this.goal = null; this.react = 0.4; this.barkT = 0; this.bark('aid'); break; } }
@@ -114,8 +264,27 @@ export class Rival {
         if (this.goal && this._arrived(2.2)) { this.goal = null; if (this.lootTarget && (!this.lootTarget.opened || this.lootTarget.pb) && Math.hypot(this.lootTarget.x - this.pos.x, this.lootTarget.z - this.pos.z) < 3.5) { this.state = 'loot'; this.lootT = 3.5 + Math.random() * 2; this.bark('loot'); } else { this.t = 2 + Math.random() * 5; this.lootTarget = null; } }
         break; }
       case 'loot': { this.crouch = true; this.lootT -= dt; if (this.lootTarget) face = this.lootTarget; if (this.lootT <= 0) { const c = this.lootTarget; if (c && (!c.opened || c.pb) && !c.quest) { const take = c.items.splice(0, Math.ceil(c.items.length * 0.7)); this.carry = (this.carry || []).concat(take); c.rifled = true; if (raid.coop) raid.coop.sendLoot(c); raid.noise(this.pos, 8, 0.2, this); } this.lootTarget = null; this.state = 'roam'; this.t = 0.5; } break; }
+      case 'suspicious': { // stopped dead; after a beat the head and body come round to the sound
+        if (this.t < this.t0 - 0.45) face = this.look; if (this.plan && this.plan.cover) { this.crouch = true; this.h.alert = true; }
+        if (this.t <= 0) { const pl = this.plan; this.plan = null;
+          if (pl && pl.do === 'flee') this.flee(pl);
+          else if (pl && pl.do === 'inv') this._investigate(pl.x, pl.z, pl.run, !!pl.call);
+          else if (this.sus >= 0.5 && this.lkp && raid.time - this.lkp.t < 8) this._investigate(this.lkp.x, this.lkp.z, false, true);
+          else { this.state = 'roam'; this.t = 0.4; } }
+        break; }
+      case 'investigate': { // going to look, weapon up
+        this.h.alert = true; this.invT -= dt; speed = this.run ? 4.2 : 2.3;
+        if (!this.goal || this.invT <= 0 || this._arrived(2.5)) { this.goal = null; const q = this.lkp && raid.time - this.lkp.t < 3 ? this.lkp : this.inv; this._search(q.x, q.z, 12 + Math.random() * 8, 10); }
+        break; }
+      case 'search': { // at the place: stand and sweep, then try the rooms and corners round it
+        this.h.alert = true; this.searchT -= dt; speed = 2.1; const c = this.sc;
+        if (this.goal) { if (this._arrived(1.8)) { this.goal = null; this.t = 1.3 + Math.random() * 1.6; this.scan0 = h.yaw; this.scanP = 0; } }
+        else { this.scanP += dt; const a = this.scan0 + Math.sin(this.scanP * 1.5) * 1.15; _look.x = this.pos.x + Math.sin(a) * 6; _look.z = this.pos.z + Math.cos(a) * 6; face = _look;
+          if (this.searchT <= 0) { this.state = 'roam'; this.t = 1 + Math.random() * 2; this.sus = Math.min(this.sus, 0.25); this.lureAt = null; this.barkT = Math.min(this.barkT, 0); this.bark('lost'); }
+          else if (this.t <= 0) { let best = null; for (let i = 0; i < 3; i++) { const a2 = Math.random() * 6.283, r = 3 + Math.random() * (c.r - 3); const f = W.nearestFree(c.x + Math.sin(a2) * r, c.z + Math.cos(a2) * r); if (!f) continue; best = f; if (W.isIndoor(f[0], f[1])) break; } if (best) this.setGoal(best[0], best[1], false); this.t = 1; } }
+        break; }
       case 'wary': { face = p; this.h.alert = true; const d = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z); if (d < 12 && !this.goal) { const a = Math.atan2(this.pos.x - p.pos.x, this.pos.z - p.pos.z); this.setGoal(this.pos.x + Math.sin(a) * 8, this.pos.z + Math.cos(a) * 8, false); } speed = 1.8; if (this.goal && this._arrived(1.5)) this.goal = null; if (this.t <= 0 || raid.time - (this.lastSeenPlayer || 0) > 4) { this.state = 'roam'; this.t = 0.5; this.goal = null; } break; }
-      case 'hide': { this.crouch = true; if (this.t <= 0 && this.dangerD < 46) this.t = 1; /* stay down while the machine is still close */ if (this.t <= 0) { this.state = this.prevState === 'loot' ? 'roam' : (this.prevState || 'roam'); if (this.state === 'hide') this.state = 'roam'; this.t = 1; } break; }
+      case 'hide': { this.crouch = true; if (this.t <= 0 && this.dangerD < 46) this.t = 1; /* stay down while the machine is still close */ if (this.t <= 0) { this.state = this.prevState === 'loot' ? 'roam' : (this.prevState || 'roam'); if (this.state === 'hide') this.state = 'roam'; this.t = 1; if (LISTENING[this.state]) { if (this.lkp) this._search(this.lkp.x, this.lkp.z, 8, 10); else this.state = 'roam'; } } break; }
       case 'assist': { const T = this.aidT; if (!T || T.state === 'dead' || T.grab.mode !== 'lift' || this.t <= 0) { this.state = 'roam'; this.t = 1; this.aidT = null; break; } this.h.alert = true; const tip = T.grab.tent.tip; _aid.pos.set(tip.x, tip.y - 1.15, tip.z); face = _aid; this.react -= dt; this.burstCd -= dt;
         if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) this.mag = this.wdef.mag; } else if (this.burst > 0 && this.fireCd <= 0) this._shoot(_aid, 30); else if (this.burst <= 0 && this.burstCd <= 0 && this.react <= 0) { this.burst = this.wdef.auto ? 4 : 1; this.burstCd = 0.5; }
         break; }
@@ -124,7 +293,7 @@ export class Rival {
         const e = this.enemy; if (!e) { this.state = 'roam'; break; } this.h.alert = true; face = this.seenT < 2.5 ? e : this.lastSeen;
         const d = Math.hypot(e.pos.x - this.pos.x, e.pos.z - this.pos.z); const ideal = this.wdef.range < 40 ? 10 : this.wdef.zoom ? 32 : 19;
         this.strafeT -= dt;
-        if (!this.vis || this.seenT > 1.2) { if (!this.goal || this.strafeT <= 0) { this.setGoal(this.lastSeen.x + (Math.random() - 0.5) * 6, this.lastSeen.z + (Math.random() - 0.5) * 6, true); this.strafeT = 2.5; } speed = 4.2; if (this.seenT > 14) { this.state = 'roam'; this.enemy = null; this.goal = null; this.t = 1; } }
+        if (!this.vis || this.seenT > 1.2) { if (!this.goal || this.strafeT <= 0) { this.setGoal(this.lastSeen.x + (Math.random() - 0.5) * 6, this.lastSeen.z + (Math.random() - 0.5) * 6, true); this.strafeT = 2.5; } speed = 4.2; if (this.seenT > 14) { this.enemy = null; this.lkp = { x: this.lastSeen.x, z: this.lastSeen.z, t: raid.time, err: 6, k: 'seen' }; this.sus = 0.6; this._search(this.lastSeen.x, this.lastSeen.z, 12 + Math.random() * 6, 13); break; } /* lost them: look round where they were last, then stand down */ }
         else if (this.strafeT <= 0) { this.strafeT = 1.4 + Math.random() * 2.2; const a = Math.atan2(this.pos.x - e.pos.x, this.pos.z - e.pos.z) + (Math.random() < 0.5 ? 1 : -1) * (0.5 + Math.random() * 0.7); const r = THREE.MathUtils.clamp(ideal + (Math.random() - 0.5) * 8, 6, 45); this.setGoal(e.pos.x + Math.sin(a) * r, e.pos.z + Math.cos(a) * r, d > ideal + 10); if (Math.random() < 0.3) this.crouchT = 1.5; }
         speed = this.run ? 4.2 : 2.4; if (this.goal && this._arrived(1.2)) this.goal = null;
         this.crouchT = (this.crouchT || 0) - dt; if (this.crouchT > 0 && !this.goal) this.crouch = true;

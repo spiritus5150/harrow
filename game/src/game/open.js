@@ -126,7 +126,7 @@ export class Open {
     const bag = p.bag.filter((s) => ITEMS[s.id]).sort((a, b) => ITEMS[b.id].v * b.n - ITEMS[a.id].v * a.n); this.kept = this.scav ? [] : bag.slice(0, R.loadout.secure).map((s) => ({ id: s.id, n: s.n })); const lost = bag.slice(this.kept.length).map((s) => ({ id: s.id, n: s.n }));
     for (const w of p.weapons) { lost.push({ id: w.def.item, n: 1 }); if (w.mag > 0) lost.push({ id: w.def.ammo, n: w.mag }); }
     p.bag.length = 0; p.weapons = []; R.hud.closePanels(); R.audio.stopLoop('heart'); R.audio.sting('sting_death', 0.7);
-    if (info.type !== 'taken' && lost.length) R.dropLoot(p.pos.x, p.pos.z, 'body', lost.slice(0, 40), this.nameOf(this.meId()) + '\'s pack', { mine: true, pb: true });
+    if (info.type !== 'taken' && lost.length) R.dropLoot(p.pos.x, p.pos.z, 'body', lost.slice(0, 40), this.nameOf(this.meId()) + '\'s pack', { mine: true, pb: true, y: p.pos.y });
     if (this.scav || R.timeLeft <= 0) { this.finish({ ok: false, cause }); return true; }
     this.respawnT = 8; R.input.setEnabled(false); R.hud.banner('YOU DIED', cause + ' · your pack is where you fell', true); this.cause = cause; return true;
   }
