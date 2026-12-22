@@ -7,6 +7,7 @@ import { LocalApi, Progress, UNLOCKS, FEATS, MAX_RANK } from '../game/roam.js';
 import { Home, DEFS, DEF_KEYS, siegeTitle } from '../game/home.js';
 import { OPEN_MAPS, MAP0, DISTRICTS, ptDay } from '../game/opendata.js';
 import { PAD_HELP } from '../core/gamepad.js';
+import { MANUAL } from '../game/tips.js';
 import { SCAV_KIT, INS, PRESTIGE, premium, listText, roman, genOf, genBonus, genLine, localProgress } from '../game/safety.js';
 const KIT_TEXT = 'a worn ' + ITEMS[WEAPONS[SCAV_KIT.w[0]].item].n.toLowerCase() + ', ' + SCAV_KIT.bag.map(([id, n]) => n + ' ' + ITEMS[id].n.toLowerCase()).join(', ') + ' and a blunt knife';
 const LOCAL_LOST = 'your stash, your rations, the kit you have equipped and your pack list, every Burrow upgrade, your story progress (the missions begin again from the first), any insured kit still on its way back, and your HQ Defense stash and HQ upgrades.';
@@ -25,10 +26,10 @@ export class Menus {
   // ------------------------------------------------------------ title
   title() {
     const S = this.S; const el = this.mount('title', `<h1>${TITLE}</h1><div class="tag">${esc(TAGLINE)}</div><div class="menu">
-      ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="ow">HQ DEFENSE</button>${this.app.api && this.app.api.ok ? '<button class="x" data-a="open">RAID</button>' : ''}<button class="x" data-a="set">SETTINGS</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
+      ${S.started ? '<button class="x pri" data-a="cont">CONTINUE</button>' : ''}<button class="x ${S.started ? '' : 'pri'}" data-a="new">${S.started ? 'NEW GAME' : 'BEGIN'}</button><button class="x" data-a="ow">HQ DEFENSE</button>${this.app.api && this.app.api.ok ? '<button class="x" data-a="open">RAID</button>' : ''}<button class="x" data-a="set">SETTINGS</button><button class="x" data-a="man">FIELD MANUAL</button><button class="x" data-a="cred">CREDITS</button></div><div class="ver">Best in landscape, with headphones</div>`);
     this.click(el, '[data-a]', (b) => { const a = b.dataset.a; this.app.goFullscreen();
       if (a === 'cont') this.app.toHub(); else if (a === 'new') { if (S.started) this.confirm('Start over? The Burrow, your stash and all progress will be lost.', () => { this.app.save.reset(); this.app.newGame(); }, () => this.title()); else this.app.newGame(); }
-      else if (a === 'ow') this.roam(); else if (a === 'open') this.app.toLobby(); else if (a === 'set') this.settings(() => this.title()); else this.credits(); });
+      else if (a === 'ow') this.roam(); else if (a === 'open') this.app.toLobby(); else if (a === 'set') this.settings(() => this.title()); else if (a === 'man') this.manual(() => this.title()); else this.credits(); });
   }
   confirm(text, yes, no) { const el = this.mount('panel glass', `<div class="dlg"><p class="line">${esc(text)}</p><div class="foot"><button class="x" data-a="n">CANCEL</button><button class="x pri" data-a="y">CONFIRM</button></div></div>`); this.click(el, '[data-a]', (b) => (b.dataset.a === 'y' ? yes() : no())); }
   // ------------------------------------------------------------ free roam: rank, maps, unlocks, feats
@@ -58,6 +59,16 @@ export class Menus {
     this.click(el, '[data-map]', (b) => { const k = b.dataset.map; if (!P.mapOpen(k)) { app.audio.play('ui_error'); return; } S.roamMap = k; app.save.save(); this.roam(k); });
     this.click(el, '[data-a="back"]', () => this.title(), 'ui_back'); this.click(el, '[data-a="go"]', () => app.deployRoam({ map: sel }), 'ui_confirm'); this.click(el, '[data-a=gen]', () => this.genAsk(() => this.roam(sel)), 'ui_confirm');
   }
+  // The field manual: what the game does not stop to explain, in six short sections (the text is tips.js MANUAL). Reached from
+  // the title, the Burrow's menu and the pause menu; tabs across the top, one scrolling list under them (touch drags it, a
+  // wheel or the right stick scrolls it, D-pad down from the tabs walks it).
+  manual(back, tab) {
+    const keep = this.cur && this.cur.classList.contains('man'), k = MANUAL.some((s) => s.k === tab) ? tab : (keep && this.manTab) || MANUAL[0].k, sec = MANUAL.find((s) => s.k === k); this.manTab = k;
+    const el = this.mount('panel glass man', `<div class="p-head"><h2>FIELD MANUAL</h2><span class="sub"></span><button class="x" data-a="b">BACK</button></div>
+      <div class="man-tabs">${MANUAL.map((s) => `<button class="x${s.k === k ? ' on' : ''}" data-t="${s.k}">${esc(s.n)}</button>`).join('')}</div>
+      <div class="list">${sec.rows.map((r) => `<div class="man-row"><b>${esc(r[0])}</b><span>${esc(r[1])}</span></div>`).join('')}</div>`);
+    this.click(el, '[data-a=b]', back, 'ui_back'); this.click(el, '[data-t]', (b) => this.manual(back, b.dataset.t), 'ui_tab');
+  }
   credits() { const el = this.mount('panel glass', `<div class="p-head"><h2>CREDITS</h2><span class="sub"></span><button class="x">BACK</button></div><div class="list" style="margin-top:12px"><div class="brief" id="cr">Loading…</div></div>`); this.click(el, '.x', () => this.title(), 'ui_back'); fetch('credits.txt').then((r) => r.text()).then((t) => { const c = el.querySelector('#cr'); if (c) c.textContent = t; }).catch(() => {}); }
 
   // story cards: array of strings, tap to advance
@@ -84,7 +95,7 @@ export class Menus {
     this.click(el, '.tab', (b) => this.hub(b.dataset.t), 'ui_tab'); this.click(el, '[data-a=menu]', () => this.pauseHub());
     const body = el.querySelector('#body'); this['_' + this.tab](body);
   }
-  pauseHub() { const el = this.mount('panel glass', '<div class="dlg"><button class="x pri" data-a="back">BACK TO THE BURROW</button><button class="x" data-a="set">SETTINGS</button><button class="x" data-a="title">TITLE SCREEN</button></div>'); this.click(el, '[data-a]', (b) => { const a = b.dataset.a; if (a === 'back') this.hub(); else if (a === 'set') this.settings(() => this.hub()); else this.app.toTitle(); }); }
+  pauseHub() { const el = this.mount('panel glass', '<div class="dlg"><button class="x pri" data-a="back">BACK TO THE BURROW</button><button class="x" data-a="set">SETTINGS</button><button class="x" data-a="man">FIELD MANUAL</button><button class="x" data-a="title">TITLE SCREEN</button></div>'); this.click(el, '[data-a]', (b) => { const a = b.dataset.a; if (a === 'back') this.hub(); else if (a === 'set') this.settings(() => this.hub()); else if (a === 'man') this.manual(() => this.pauseHub()); else this.app.toTitle(); }); }
 
   _missions(body) {
     const S = this.S; let html = '<div class="col"><div class="list">'; let lastCh = -1; let firstOpen = null;
@@ -197,12 +208,12 @@ export class Menus {
     const good = r.ok; const rows = (r.list || []).map((s) => itemRow(s, '')).join('');
     const el = this.mount('panel hub result', `<div class="p-head"><h2 class="${good ? 'good' : 'bad'}">${r.head || (good ? (r.complete ? 'MISSION COMPLETE' : 'EXTRACTED') : r.taken ? 'TAKEN' : 'LOST ON THE SURFACE')}</h2><span class="sub">${esc(r.sub || '')}</span></div>
       <div class="cols"><div class="col"><h3><span>${r.col || (good ? 'BROUGHT HOME' : r.taken ? 'STILL IN YOUR HANDS' : 'SAVED IN YOUR SECURE POUCH')}</span><span>${r.value ? r.value + ' R VALUE' : ''}</span></h3><div class="list">${rows || `<div class="empty">${good ? 'You came back with empty hands. But you came back.' : 'Nothing. It all stayed up there.'}</div>`}</div></div>
-      <div class="col"><div class="list"><div class="brief">${esc(r.text)}</div></div></div></div><div class="foot"><button class="x pri">${r.btn || (good ? 'GO BELOW' : r.taken ? 'OPEN YOUR EYES' : 'WAKE IN THE BURROW')}</button></div>`);
+      <div class="col"><div class="list">${r.rep ? `<div class="drep" id="drep"><h3><span>WHAT HAPPENED</span></h3>${r.rep.slice(1).map((x) => `<div class="dr${x[0] === 'NEXT TIME' ? ' tip' : ''}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join('')}</div>` : ''}<div class="brief">${esc(r.text)}</div></div></div></div><div class="foot"><button class="x pri">${r.btn || (good ? 'GO BELOW' : r.taken ? 'OPEN YOUR EYES' : 'WAKE IN THE BURROW')}</button></div>`);
     this.click(el, '.x', done);
   }
   pause(resume, abandon) {
-    const el = this.mount('panel glass', '<div class="dlg"><div class="who" style="color:var(--dim)">PAUSED — THE SURFACE WAITS</div><button class="x pri" data-a="r">RESUME</button><button class="x" data-a="s">SETTINGS</button><button class="x" data-a="q">ABANDON RAID (lose everything carried)</button></div>');
-    this.click(el, '[data-a]', (b) => { const a = b.dataset.a; if (a === 'r') { this.clear(); resume(); } else if (a === 's') this.settings(() => this.pause(resume, abandon)); else this.confirm('Abandon the raid? Everything you are carrying will be lost.', () => { this.clear(); abandon(); }, () => this.pause(resume, abandon)); });
+    const el = this.mount('panel glass', '<div class="dlg"><div class="who" style="color:var(--dim)">PAUSED — THE SURFACE WAITS</div><button class="x pri" data-a="r">RESUME</button><button class="x" data-a="s">SETTINGS</button><button class="x" data-a="m">FIELD MANUAL</button><button class="x" data-a="q">ABANDON RAID (lose everything carried)</button></div>');
+    this.click(el, '[data-a]', (b) => { const a = b.dataset.a; if (a === 'r') { this.clear(); resume(); } else if (a === 's') this.settings(() => this.pause(resume, abandon)); else if (a === 'm') this.manual(() => this.pause(resume, abandon)); else this.confirm('Abandon the raid? Everything you are carrying will be lost.', () => { this.clear(); abandon(); }, () => this.pause(resume, abandon)); });
   }
   settings(back) {
     const s = this.S.settings, keep = this.cur && this.cur.querySelector('.set-list'), top = keep ? keep.scrollTop : 0; // (a tap redraws the screen: stay where the player had scrolled to)
@@ -212,6 +223,7 @@ export class Menus {
       ${head('CONTROLS')}
       ${row('Aim assist', seg('assist', ['OFF', 'LOW', 'MEDIUM', 'HIGH'], s.assist | 0), 'Touch and controller. Machines and AI only, never other players.')}
       ${row('Auto-fire', seg('autoFire', ['OFF', 'ON'], s.autoFire ? 1 : 0), 'Touch: fires when the crosshair rests on a hostile in range.')}
+      ${row('Ammo counter', seg('ammoExact', ['ESTIMATE', 'EXACT'], s.ammoExact ? 1 : 0), 'Estimate: no number on screen. Check the magazine (B, or tap the ammo readout) for a word: full, about half, low.')}
       ${row('Crouch button', seg('holdCrouch', ['TOGGLE', 'HOLD'], s.holdCrouch ? 1 : 0))}
       ${row('Aim button', seg('holdAim', ['TOGGLE', 'HOLD'], s.holdAim ? 1 : 0))}
       ${row('Gyro aiming', seg('gyro', ['OFF', 'WHILE AIMING', 'ALWAYS'], s.gyro | 0), 'Tilt the phone for fine aim. Needs a motion sensor.')}
@@ -229,7 +241,8 @@ export class Menus {
       ${row('TV picture', seg('tvRes', ['STANDARD', 'SHARP', 'NATIVE'], s.tvRes ?? 1))}
       ${row('Music', `<input type="range" min="0" max="1" step="0.05" value="${s.music}" data-k="music">`)}
       ${row('Sound effects', `<input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-k="sfx">`)}
-      <div class="set"><span style="color:var(--dim);font-size:12px">Controls — left thumb moves, right thumb looks. Hold FIRE and drag to track a target. Push the stick far forward to sprint. Keyboard: WASD, mouse, Shift sprint, C crouch, R reload, E use, Q medical, G throw, X next throwable, V hide (beside a vehicle, bin or locker), F swap, Tab pack.</span></div>
+      <div class="set"><span style="color:var(--dim);font-size:12px">Controls — left thumb moves, right thumb looks. Hold FIRE and drag to track a target. Push the stick far forward to sprint. Keyboard: WASD, mouse, Shift sprint, C crouch, R reload, E use, Q medical, G throw, X next throwable, V hide (beside a vehicle, bin or locker), F swap, Tab pack, B check the magazine, J wounds, N map (if you carry one), H call wheel (with other runners).</span></div>
+      <div class="set"><span style="color:var(--dim);font-size:12px">Wounds — the small figure by your health shows where you are hurt; tap it (or J) for what is wrong and what treats it. A bandage stops a light bleed; a heavy one needs a tourniquet or a trauma kit. A broken leg limps and cannot run, a broken arm shakes your aim: both need a splint. Painkillers hold pain off for a while. Drink on a long raid or your stamina shortens. Treating takes time, stops if you are hit, and is heard. Weight — past 20 kg you are slower and louder; past 44 kg you rattle and cannot run. Special rounds (subsonic, armour-piercing) are loaded by using them from the pack.</span></div>
       <div class="set"><span style="color:var(--dim);font-size:12px">${esc(PAD_HELP)} TV picture: Sharp draws more pixels and crisps the edges; Native draws at the screen's full resolution (hotter, and the game lowers it again by itself if the frame rate sags). To play on a TV: mirror the phone's screen (Control Centre → Screen Mirroring) or use a USB-C to HDMI cable, which has less lag, and pair a controller in Bluetooth settings.</span></div></div>`);
     el.querySelector('.set-list').scrollTop = top;
     this.click(el, '[data-a=b]', back, 'ui_back'); this.click(el, '[data-a=edit]', () => this.app.opts.edit(() => this.settings(back)));

@@ -7,8 +7,15 @@ export const ITEMS = {
   a12: { n: '12-gauge shells', cat: 'ammo', stack: 20, w: 0.04, v: 5, d: 'Buckshot. Loud, final.' },
   a308: { n: '.308 rounds', cat: 'ammo', stack: 20, w: 0.025, v: 8, d: 'Full-power rifle cartridges.' },
   a50: { n: '.50 AP rounds', cat: 'ammo', stack: 6, w: 0.12, v: 60, d: 'Armour piercing. The only bullet a Tripod notices.' },
+  // special rounds: `round` says which plain calibre it loads in place of and what it changes (dmg, noise, range, mach: against machines). USE in the pack loads it.
+  a9s: { n: '9mm Subsonic', cat: 'ammo', stack: 60, w: 0.013, v: 4, use: 'load', round: { of: 'a9', dmg: 0.85, noise: 0.35, range: 0.7, quiet: 1 }, d: 'Slow and heavy. A third of the noise, a little less punch, shorter reach. USE to load it.' },
+  a556ap: { n: '5.56 AP Rounds', cat: 'ammo', stack: 60, w: 0.013, v: 9, use: 'load', round: { of: 'a556', dmg: 0.95, mach: 3 }, d: 'Steel-cored. Three times the bite on a machine\'s hull. USE to load it.' },
   // ---- meds
-  bandage: { n: 'Bandage', cat: 'med', stack: 4, w: 0.1, v: 14, use: 'bandage', d: 'Stops bleeding. Restores 15 health. 2.5s.' },
+  tourniquet: { n: 'Tourniquet', cat: 'med', stack: 2, w: 0.1, v: 28, use: 'tourniquet', d: 'Stops heavy bleeding, and any other. 1.5s.' },
+  splint: { n: 'Splint', cat: 'med', stack: 2, w: 0.4, v: 32, use: 'splint', d: 'Sets a broken leg or arm. 4s.' },
+  map: { n: 'District Map', cat: 'gear', stack: 1, w: 0.05, v: 30, use: 'map', d: 'A survey sheet somebody has pencilled the tunnel hatches onto. USE to unfold it. It does not show where you are.' },
+  pills: { n: 'Painkillers', cat: 'med', stack: 4, w: 0.05, v: 26, use: 'pills', d: 'Two and a half minutes without pain. A broken leg will run on them, badly.' },
+  bandage: { n: 'Bandage', cat: 'med', stack: 4, w: 0.1, v: 14, use: 'bandage', d: 'Stops a light bleed; a heavy one it only slows. Restores 15 health. 2.5s.' },
   medkit: { n: 'Trauma Kit', cat: 'med', stack: 2, w: 0.6, v: 60, use: 'medkit', d: 'Stops bleeding. Restores 60 health. 5s.' },
   stim: { n: 'Adrenal Shot', cat: 'med', stack: 2, w: 0.1, v: 75, use: 'stim', d: 'Unlimited stamina and steady hands for 30s.' },
   // ---- supplies
@@ -42,6 +49,7 @@ export const ITEMS = {
   decoy: { n: 'Rattler', cat: 'gear', stack: 3, w: 0.3, v: 20, use: 'decoy', d: 'A wind-up alarm in a biscuit tin. Throw it: machines and people walk to the noise for fifteen seconds.' },
   smoke: { n: 'Smoke Canister', cat: 'gear', stack: 2, w: 0.5, v: 35, use: 'smoke', d: 'Twenty seconds of thick smoke. Nothing sees through it: not eyes, not lenses.' },
   knife: { n: 'Field Knife', cat: 'gear', stack: 2, w: 0.3, v: 30, use: 'knife', d: 'A spare blade. Yours is good for five quiet kills from behind, then it snaps. Use it to swap a worn one out.' },
+  mask: { n: 'Cloth Mask', cat: 'gear', stack: 3, w: 0.1, v: 18, d: 'Rag, charcoal and vinegar. Goes on by itself when you breathe black smoke: nine seconds of air, then it is spent. The smoke lies low — climb.' },
   // ---- weapons (as items)
   w_pistol: { n: 'Service Pistol', cat: 'weapon', stack: 1, w: 1.0, v: 90, weapon: 'pistol' },
   w_smg: { n: 'Courier SMG', cat: 'weapon', stack: 1, w: 2.6, v: 260, weapon: 'smg' },
@@ -85,14 +93,14 @@ export const WEAPONS = {
 export const LOOT = {
   crate: [['scrap', 10, 1, 3], ['cloth', 9, 1, 3], ['food', 8, 1, 2], ['water', 6, 1, 2], ['a9', 7, 6, 18], ['chem', 4, 1, 2], ['elec', 4, 1, 2], ['bandage', 4, 1, 1], ['tools', 1, 1, 1], ['fuel', 2, 1, 1], ['flare', 2, 1, 1], ['decoy', 2.5, 1, 1], ['smoke', 1, 1, 1]],
   food: [['food', 14, 1, 3], ['water', 10, 1, 2], ['chem', 2, 1, 1], ['cloth', 2, 1, 2], ['watch', 1, 1, 1]],
-  medical: [['bandage', 12, 1, 2], ['medkit', 5, 1, 1], ['meds_rx', 3, 1, 1], ['stim', 3, 1, 1], ['chem', 4, 1, 2], ['cloth', 5, 1, 3]],
-  weapon: [['a9', 10, 8, 24], ['a556', 8, 8, 24], ['a12', 6, 3, 8], ['a308', 5, 3, 8], ['w_pistol', 3, 1, 1], ['w_smg', 1.4, 1, 1], ['w_shotgun', 1.4, 1, 1], ['w_carbine', 0.9, 1, 1], ['w_rifle', 0.9, 1, 1], ['ar_jacket', 2, 1, 1], ['ar_vest', 1, 1, 1], ['a50', 0.7, 1, 2], ['emp', 0.4, 1, 1], ['pk_day', 1, 1, 1], ['smoke', 1.5, 1, 1]],
-  locker: [['cloth', 8, 1, 3], ['watch', 4, 1, 1], ['jewelry', 3, 1, 1], ['a9', 5, 4, 12], ['bandage', 4, 1, 1], ['pk_satchel', 2, 1, 1], ['pk_day', 1, 1, 1], ['ar_jacket', 2, 1, 1], ['food', 4, 1, 1], ['elec', 3, 1, 1], ['knife', 1.5, 1, 1]],
+  medical: [['bandage', 12, 1, 2], ['tourniquet', 5, 1, 1], ['splint', 4, 1, 1], ['pills', 5, 1, 2], ['medkit', 5, 1, 1], ['meds_rx', 3, 1, 1], ['stim', 3, 1, 1], ['chem', 4, 1, 2], ['cloth', 5, 1, 3], ['mask', 3, 1, 2]],
+  weapon: [['a9', 10, 8, 24], ['a556', 8, 8, 24], ['a9s', 2, 8, 20], ['a556ap', 1.5, 6, 16], ['tourniquet', 1.5, 1, 1], ['a12', 6, 3, 8], ['a308', 5, 3, 8], ['w_pistol', 3, 1, 1], ['w_smg', 1.4, 1, 1], ['w_shotgun', 1.4, 1, 1], ['w_carbine', 0.9, 1, 1], ['w_rifle', 0.9, 1, 1], ['ar_jacket', 2, 1, 1], ['ar_vest', 1, 1, 1], ['a50', 0.7, 1, 2], ['emp', 0.4, 1, 1], ['pk_day', 1, 1, 1], ['smoke', 1.5, 1, 1]],
+  locker: [['map', 1.5, 1, 1], ['cloth', 8, 1, 3], ['watch', 4, 1, 1], ['jewelry', 3, 1, 1], ['a9', 5, 4, 12], ['bandage', 4, 1, 1], ['pk_satchel', 2, 1, 1], ['pk_day', 1, 1, 1], ['ar_jacket', 2, 1, 1], ['food', 4, 1, 1], ['elec', 3, 1, 1], ['knife', 1.5, 1, 1], ['mask', 2, 1, 1]],
   tool: [['scrap', 10, 2, 4], ['elec', 8, 1, 3], ['tools', 4, 1, 1], ['fuel', 5, 1, 1], ['battery', 3, 1, 1], ['chem', 4, 1, 2], ['a12', 2, 2, 5], ['knife', 1.5, 1, 1]],
   safe: [['jewelry', 10, 1, 3], ['watch', 8, 1, 2], ['meds_rx', 4, 1, 2], ['a308', 3, 4, 8], ['w_pistol', 2, 1, 1], ['stim', 2, 1, 1]],
   alien: [['shard', 10, 1, 3], ['elec', 3, 2, 3]],
   core: [['core', 1, 1, 1]],
-  body: [['a9', 8, 4, 16], ['a556', 4, 6, 18], ['a12', 3, 2, 5], ['bandage', 6, 1, 1], ['food', 6, 1, 1], ['water', 4, 1, 1], ['scrap', 4, 1, 2], ['cloth', 4, 1, 2], ['watch', 2, 1, 1], ['medkit', 1.5, 1, 1], ['jewelry', 1.5, 1, 1], ['elec', 2, 1, 1], ['decoy', 1.5, 1, 1], ['knife', 1.2, 1, 1]],
+  body: [['map', 1, 1, 1], ['a9', 8, 4, 16], ['a556', 4, 6, 18], ['a12', 3, 2, 5], ['bandage', 6, 1, 1], ['pills', 2, 1, 1], ['tourniquet', 1.5, 1, 1], ['splint', 1, 1, 1], ['a9s', 1, 6, 12], ['food', 6, 1, 1], ['water', 4, 1, 1], ['scrap', 4, 1, 2], ['cloth', 4, 1, 2], ['watch', 2, 1, 1], ['medkit', 1.5, 1, 1], ['jewelry', 1.5, 1, 1], ['elec', 2, 1, 1], ['decoy', 1.5, 1, 1], ['knife', 1.2, 1, 1]],
 };
 // which prop model shows for a loot kind
 export const LOOT_MODELS = {
@@ -103,6 +111,10 @@ export const LOOT_NAMES = { crate: 'Supply Crate', food: 'Pantry', medical: 'Med
 
 export const RECIPES = [
   { id: 'r_bandage', out: 'bandage', n: 2, cost: { cloth: 3 }, tier: 0 },
+  { id: 'r_tourniquet', out: 'tourniquet', n: 1, cost: { cloth: 2, scrap: 1 }, tier: 0 },
+  { id: 'r_splint', out: 'splint', n: 1, cost: { scrap: 2, cloth: 2 }, tier: 0 },
+  { id: 'r_a9s', out: 'a9s', n: 16, cost: { scrap: 2, chem: 2 }, tier: 1 },
+  { id: 'r_a556ap', out: 'a556ap', n: 20, cost: { scrap: 4, chem: 2, shard: 1 }, tier: 2 },
   { id: 'r_medkit', out: 'medkit', n: 1, cost: { bandage: 2, chem: 1, meds_rx: 1 }, tier: 1 },
   { id: 'r_a9', out: 'a9', n: 20, cost: { scrap: 2, chem: 1 }, tier: 0 },
   { id: 'r_a12', out: 'a12', n: 8, cost: { scrap: 2, chem: 1 }, tier: 1 },
@@ -112,6 +124,7 @@ export const RECIPES = [
   { id: 'r_decoy', out: 'decoy', n: 2, cost: { scrap: 1, elec: 1 }, tier: 0 },
   { id: 'r_knife', out: 'knife', n: 1, cost: { scrap: 2, cloth: 1 }, tier: 0 },
   { id: 'r_smoke', out: 'smoke', n: 2, cost: { chem: 2, cloth: 1 }, tier: 1 },
+  { id: 'r_mask', out: 'mask', n: 2, cost: { cloth: 3, chem: 1 }, tier: 0 },
   { id: 'r_flare', out: 'flare', n: 2, cost: { chem: 1, cloth: 1 }, tier: 0 },
   { id: 'r_stim', out: 'stim', n: 1, cost: { chem: 2, meds_rx: 1 }, tier: 2 },
   { id: 'r_emp', out: 'emp', n: 1, cost: { battery: 1, elec: 4, shard: 2 }, tier: 2 },
@@ -134,7 +147,7 @@ export const UPGRADES = {
 };
 
 export const TRADER_STOCK = [
-  ['a9', 0], ['bandage', 0], ['food', 0], ['water', 0], ['flare', 0], ['decoy', 0], ['pk_satchel', 0], ['knife', 0], ['w_pistol', 0],
+  ['a9', 0], ['bandage', 0], ['tourniquet', 0], ['splint', 0], ['pills', 1], ['map', 0], ['a9s', 1], ['a556ap', 2], ['food', 0], ['water', 0], ['flare', 0], ['decoy', 0], ['pk_satchel', 0], ['knife', 0], ['mask', 0], ['w_pistol', 0],
   ['a12', 1], ['a556', 1], ['smoke', 1], ['medkit', 1], ['pk_day', 1], ['ar_jacket', 1], ['w_shotgun', 1], ['w_smg', 1],
   ['a308', 2], ['stim', 2], ['w_carbine', 2], ['w_rifle', 2], ['ar_vest', 2], ['pk_ruck', 2],
   ['a50', 3], ['emp', 3], ['ar_plate', 3], ['pk_exp', 3],

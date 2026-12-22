@@ -79,15 +79,17 @@ export function dailyLevels(S) { const out = []; if (S.done.m2) out.push('marlow
 export function dailyFor(day, level) {
   if (!DAILY_LEVELS.includes(level) || !(day > 0)) return null; const lv = LEVELS[level]; const r = mulberry(day * 7919 + DAILY_LEVELS.indexOf(level) * 131);
   const tier = DAILY_LEVELS.indexOf(level); const keys = Object.keys(MODS); const mk = keys[Math.floor(r() * keys.length)], mod = MODS[mk];
-  const kinds = ['haul', 'drone', 'free']; const kind = kinds[Math.floor(r() * kinds.length)]; let step, what;
+  const kinds = ['haul', 'drone', 'free', 'listener', 'censer']; const kind = kinds[Math.floor(r() * kinds.length)]; let step, what;
   if (kind === 'haul') { const v = 260 + tier * 140 + Math.floor(r() * 4) * 40; step = { type: 'haul', value: v, text: `Carry out goods worth ${v} rations` }; what = `Odile needs trade goods. Fill your pack with ${v} rations' worth of anything and bring it home.`; }
   else if (kind === 'drone') { const n = 2 + (tier > 1 ? 1 : 0); step = { type: 'kill', what: 'drone', n, text: 'Shoot down Lantern probes' }; what = `Wren wants the Lanterns thinned out before the next supply run. Bring down ${n}.`; }
+  else if (kind === 'listener') { step = { type: 'kill', what: 'listener', n: 2, text: 'Silence the Listeners' }; what = 'Wren says the machines have hung Listeners over the district: tethered things with no eye that hear every footfall. Crouch in close, or throw a Rattler to deafen them, and bring down two.'; }
+  else if (kind === 'censer') { step = { type: 'kill', what: 'censer', n: 1, text: 'Destroy the Censer' }; what = 'A Censer is working the district: the carriage that throws the black smoke. Find it and break it. If the smoke comes down, climb. Take a mask.'; }
   else { step = { type: 'free', n: 2, text: 'Free people from a Gleaner\'s baskets' }; what = 'A Gleaner was seen walking the district with full baskets. Blind it with an EMP or break the cage latch with gunfire. Two people, at least.'; }
   const pool = [['a9', 30], ['a556', 30], ['bandage', 3], ['medkit', 1], ['decoy', 2], ['smoke', 2], ['flare', 2], ['food', 4], ['stim', 1], ['elec', 4], ['a308', 10]]; const rw = {}; for (let i = 0; i < 2; i++) { const [k, n] = pool[Math.floor(r() * pool.length)]; rw[k] = (rw[k] || 0) + n; }
   const m = { id: `daily_${day}_${level}`, daily: true, mod: mk, chapter: tier < 1 ? 1 : tier < 2 ? 2 : tier < 3 ? 3 : 4, level, name: 'Contract — ' + mod.n, time: mod.time || 840,
     brief: `${what}\n\nTODAY'S CONDITION — ${mod.n.toUpperCase()}: ${mod.d}\n\nOne contract a day. It pays once.`, steps: [step], reward: rw, money: 140 + tier * 90, outro: [],
     gleaners: Math.max(mod.gleaners || 1, kind === 'free' ? 1 : 0), minCaught: kind === 'free' ? 3 : 0, weather: mod.weather, silent: !!mod.silent, attention: mod.attention || 0, rivalBoost: mod.rivalBoost || 0,
-    def: { ...(mod.def || {}), ...(kind === 'drone' ? { drones: Math.max(lv.drones, step.n + 1) } : {}) },
+    def: { ...(mod.def || {}), ...(kind === 'drone' ? { drones: Math.max(lv.drones, step.n + 1) } : {}) }, aliens: kind === 'listener' ? { listener: 3 } : kind === 'censer' ? { censer: 1 } : undefined,
     radio: mod.silent ? null : { start: [['odile', 'Contract work. Do the job, come home, get paid. Nothing clever.']] } };
   return m;
 }

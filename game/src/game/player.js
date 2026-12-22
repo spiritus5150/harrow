@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { Human } from './character.js';
 import { WEAPONS, ITEMS } from './data.js';
-import { bagCount, bagRemove, bagWeight } from './inv.js';
+import { bagCount, bagRemove, bagAdd, bagWeight } from './inv.js';
 import { KNIFE, knifeWaitTick } from './knife.js';
 import { SELF, FINAL } from './safety.js';
+import { newWounds, wound, woundTick, woundList, treated, nextTreatment, mods, encOf, magWord, shotDef, roundsFor, WD } from './wounds.js';
 
 const GADGETS = ['emp', 'flare', 'decoy', 'smoke'];
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _p = new THREE.Vector3(), _o = new THREE.Vector3();
@@ -15,7 +16,9 @@ export class Player {
     this.camYaw = spawn.yaw || 0; this.camPitch = -0.08; this.h.yaw = this.camYaw;
     this.maxHp = loadout.maxHp; this.hp = this.maxHp; this.stamina = 100; this.bleed = 0; this.dead = false; this.crouch = false; this.indoor = null;
     this.detect = 0; this.speedNow = 0; this.armor = loadout.armor ? (ITEMS[loadout.armor].armor || 0) : 0; this.slots = loadout.slots; this.bag = loadout.bag; this.secure = loadout.secure;
-    this.weapons = loadout.weapons.filter(Boolean).map((id) => ({ id, def: WEAPONS[id], mag: 0 })); this.wi = 0;
+    this.weapons = loadout.weapons.filter(Boolean).map((id) => ({ id, def: WEAPONS[id], mag: 0 })); this.wi = 0; this.wd = newWounds(); this.magSeen = null;
+    // a runner's first three times out, the people shooting at them are a little kinder (machines are not)
+    { const S = raid.app.save && raid.app.save.data, m = raid.mission || {}; if (S && S.seen && !m.tutorial) { if (m.open || m.roam) S.seen.outs = (S.seen.outs | 0) + 1; this.green = ((S.stats && S.stats.raids) | 0) + (S.seen.outs | 0) <= 3; } }
     for (const w of this.weapons) { const have = bagCount(this.bag, w.def.ammo); const k = Math.min(w.def.mag, have); w.mag = k; bagRemove(this.bag, w.def.ammo, k); }
     this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null);
     this.fireCd = 0; this.reloadT = 0; this.bloom = 0; this.aimT = 0; this.combatT = 0; this.stepDist = 0; this.action = null; this.stimT = 0; this.shake = 0; this.noiseT = 0; this.camDist = 2.7; this.hurtT = 0; this.lit = false;
@@ -34,12 +37,13 @@ export class Player {
   takeDamage(d, info = {}) {
     if (this.dead || this.raid.over || this.safe) return;
     if (this.downed) { if (this.selfDown) this.downHit(d, info); return; } // (a runner waiting on a partner is left alone, as before; one down alone can still be finished)
-    { const pad = this.raid.app.pad; if (pad && info.type !== 'rad' && info.type !== 'bleed') pad.rumble(Math.min(1, 0.35 + d / 60), 180); }
-    if (info.type === 'bullet') { d *= 1 - this.armor; if (Math.random() < 0.3) this.bleed = Math.min(3, this.bleed + 1); }
+    { const pad = this.raid.app.pad; if (pad && info.type !== 'rad' && info.type !== 'bleed' && info.type !== 'choke') pad.rumble(Math.min(1, 0.35 + d / 60), 180); }
+    if (info.type === 'bullet') { if (this.green && info.from && info.from.isRival) d *= 0.75; d *= 1 - this.armor; wound(this, d, info); if (Math.random() < 0.3) this.bleed = Math.min(3, this.bleed + 1); } else wound(this, d, info);
+    if (info.type !== 'bleed') { const L = this.lastHurt || (this.lastHurt = {}); L.type = info.type; L.from = info.from || null; L.d = d; L.t = this.raid.time; L.zone = this.wd.last; if (info.from && info.from.pos) { L.x = info.from.pos.x; L.z = info.from.pos.z; } else L.x = undefined; } // (what the report after a death goes by: the last thing that was not just bleeding)
     this.hp -= d; this.stats.dmgTaken += d; this.hurtT = Math.min(1, this.hurtT + d / 28);
-    if (info.type !== 'heat' && info.type !== 'beam' && info.type !== 'bleed' && info.type !== 'rad') { this.raid.audio.play('hurt_thud', { vol: 0.9 }); this.h.flinch(); this.raid.gfx.addShake(0.35); }
+    if (info.type !== 'heat' && info.type !== 'beam' && info.type !== 'bleed' && info.type !== 'rad' && info.type !== 'choke') { this.raid.audio.play('hurt_thud', { vol: 0.9 }); this.h.flinch(); this.raid.gfx.addShake(0.35); }
     if (this.action && (info.type === 'bullet' || info.type === 'stomp' || info.type === 'blast') && d >= 8) this.cancelAction();
-    if (this.raid.inter && this.raid.inter.type === 'knife' && info.type !== 'bleed' && info.type !== 'rad') this.raid.input.held.interact = false; // being hit spoils the knife hand
+    if (this.raid.inter && this.raid.inter.type === 'knife' && info.type !== 'bleed' && info.type !== 'rad' && info.type !== 'choke') this.raid.input.held.interact = false; // being hit spoils the knife hand
     if (this.hp <= 0) {
       const co = this.raid.coop, mates = !!(co && co.anyUp);
       if (mates || this.canSelf(info)) { this.hp = 1; this.bleed = 0; this.downed = true; this.downT = SELF.time; this.cancelAction(); this.raid.hud.closePanels(); if (mates) this.raid.hud.banner('YOU ARE DOWN', 'Another runner can pull you up', true); else this.goSelf(); this.raid.audio.play('hurt_thud', { vol: 1 }); }
@@ -51,13 +55,13 @@ export class Player {
   // else while down is still the end, and so is the second time.
   canSelf(info = {}) { return !this.selfUsed && !this.raid.tutorial && !this.grabbed && !this.caged && info.type !== 'taken' && !FINAL[info.type] && info.type !== 'rad'; } // (what a machine does to you is the end of you: nobody gets up from a heat ray)
   goSelf() { this.selfDown = true; this.selfUsed = true; this.downT = SELF.time; this.downWait = SELF.wait; this.downBuf = SELF.buf; this.raid.hud.dirty = true; this.raid.hud.banner('YOU ARE DOWN', 'Nobody is coming. Hold USE to get back up — once a raid', true); }
-  downHit(d, info = {}) { if (info.type === 'bleed') return; this.downBuf -= d; this.hurtT = 1; if (FINAL[info.type] || this.downBuf <= 0) this.finish(info); }
+  downHit(d, info = {}) { if (info.type === 'bleed' || info.type === 'choke') return; this.downBuf -= d; this.hurtT = 1; if (FINAL[info.type] || this.downBuf <= 0) this.finish(info); }
   finish(info) { if (this.dead) return; this.downed = false; this.selfDown = false; this.h.downed = false; this.hp = 0; this.dead = true; this.h.die(); this.raid.hud.dirty = true; this.raid.onPlayerDeath(info); }
-  selfUp() { if (!this.downed || !this.selfDown) return; const R = this.raid; this.downed = false; this.selfDown = false; this.h.downed = false; this.hp = Math.min(this.maxHp, SELF.hp); this.bleed = SELF.bleed; R.noise(this.pos, SELF.noise, 1, this); R.audio.play('medkit', { vol: 0.8 }); R.audio.play('hurt_thud', { vol: 0.7 }); R.toast('On your feet. That was the only time.'); R.hud.dirty = true; }
+  selfUp() { if (!this.downed || !this.selfDown) return; const R = this.raid; this.wd.pain = Math.max(this.wd.pain, 60); this.downed = false; this.selfDown = false; this.h.downed = false; this.hp = Math.min(this.maxHp, SELF.hp); this.bleed = SELF.bleed; R.noise(this.pos, SELF.noise, 1, this); R.audio.play('medkit', { vol: 0.8 }); R.audio.play('hurt_thud', { vol: 0.7 }); R.toast('On your feet. That was the only time.'); R.hud.dirty = true; }
   // open world: back on your feet inside the walls, with whatever the quartermaster hands out
   respawn(at, kit) {
     this.dead = false; this.downed = false; this.selfDown = false; this.grabbed = null; this.caged = null; this.takenBy = null; this.hidden = null; this.h.revive(); this.h.downed = false; this.hp = this.maxHp; this.bleed = 0; this.stamina = 100; this.hurtT = 0; this.vy = 0; this.pos.set(at.x, 0, at.z); this.camYaw = at.yaw || 0; this.h.yaw = this.camYaw;
-    this.weapons = kit.weapons.map((id) => ({ id, def: WEAPONS[id], mag: WEAPONS[id].mag })); this.wi = 0; this.bag.length = 0; for (const s of kit.bag) this.bag.push({ id: s.id, n: s.n }); this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null); this.cancelAction(); this.reloadT = 0; this.fireCd = 0.5; this.action = null; this.stimT = 0; this.winded = false; this.knife.hp = this.knife.max; this.knifeWait = null; this.raid.hud.dirty = true;
+    this.weapons = kit.weapons.map((id) => ({ id, def: WEAPONS[id], mag: WEAPONS[id].mag })); this.wi = 0; this.bag.length = 0; for (const s of kit.bag) this.bag.push({ id: s.id, n: s.n }); this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null); this.cancelAction(); this.reloadT = 0; this.fireCd = 0.5; this.action = null; this.stimT = 0; this.winded = false; this.wd = newWounds(); this.magSeen = null; this.lastHurt = null; this.knife.hp = this.knife.max; this.knifeWait = null; this.raid.hud.dirty = true;
   }
   dropped() { this.grabbed = null; this.gripSeen = undefined; this.vy = 0; }
   // carried off in a collector's basket: no second chance
@@ -71,11 +75,16 @@ export class Player {
   useItem(id) {
     const it = ITEMS[id]; if (!it || !it.use || this.action || this.dead) return false; if (!bagCount(this.bag, id)) return false;
     const R = this.raid;
-    if (it.use === 'bandage') this.startAction('heal', 2.5 * R.perk.healMul, 'Bandaging', () => { bagRemove(this.bag, id, 1); this.bleed = 0; this.hp = Math.min(this.maxHp, this.hp + 15); this.flags.healed = true; }, 'bandage');
-    else if (it.use === 'medkit') this.startAction('heal', 5 * R.perk.healMul, 'Treating wounds', () => { bagRemove(this.bag, id, 1); this.bleed = 0; this.hp = Math.min(this.maxHp, this.hp + 60); this.flags.healed = true; }, 'medkit');
+    if (it.use === 'bandage') this.startAction('heal', 2.5 * R.perk.healMul, 'Bandaging', () => { bagRemove(this.bag, id, 1); this.bleed = 0; treated(this, 'bandage'); this.hp = Math.min(this.maxHp, this.hp + 15); this.flags.healed = true; }, 'bandage');
+    else if (it.use === 'medkit') this.startAction('heal', 5 * R.perk.healMul, 'Treating wounds', () => { bagRemove(this.bag, id, 1); this.bleed = 0; treated(this, 'medkit'); this.hp = Math.min(this.maxHp, this.hp + 60); this.flags.healed = true; }, 'medkit');
+    else if (it.use === 'tourniquet') this.startAction('heal', 1.5 * R.perk.healMul, 'Tightening a tourniquet', () => { bagRemove(this.bag, id, 1); treated(this, 'tourniquet'); this.flags.healed = true; }, 'bandage');
+    else if (it.use === 'splint') { if (!this.wd.leg && !this.wd.arm) { R.toast('Nothing is broken'); return false; } this.startAction('heal', 4 * R.perk.healMul, this.wd.leg ? 'Splinting your leg' : 'Splinting your arm', () => { bagRemove(this.bag, id, 1); treated(this, 'splint'); this.flags.healed = true; }, 'bandage'); }
+    else if (it.use === 'pills') this.startAction('heal', 1.5, 'Swallowing painkillers', () => { bagRemove(this.bag, id, 1); treated(this, 'pills'); }, 'eat');
+    else if (it.use === 'load') return this.loadRound(id);
+    else if (it.use === 'map') { R.hud.openMap(); return true; }
     else if (it.use === 'stim') this.startAction('heal', 1.2, 'Injecting', () => { bagRemove(this.bag, id, 1); this.stimT = 30; this.stamina = 100; }, 'item_equip');
-    else if (it.use === 'eat') this.startAction('heal', 3, 'Eating', () => { bagRemove(this.bag, id, 1); this.stamina = 100; this.hp = Math.min(this.maxHp, this.hp + 5); }, 'eat');
-    else if (it.use === 'drink') this.startAction('heal', 2, 'Drinking', () => { bagRemove(this.bag, id, 1); this.stamina = 100; }, 'drink');
+    else if (it.use === 'eat') this.startAction('heal', 3, 'Eating', () => { bagRemove(this.bag, id, 1); this.stamina = Math.min(mods(this).cap, 100); this.hp = Math.min(this.maxHp, this.hp + 5); treated(this, 'eat'); }, 'eat');
+    else if (it.use === 'drink') this.startAction('heal', 2, 'Drinking', () => { bagRemove(this.bag, id, 1); treated(this, 'drink'); this.stamina = 100; }, 'drink');
     else if (it.use === 'emp') { bagRemove(this.bag, id, 1); R.throwGadget('emp', this); }
     else if (it.use === 'flare') { bagRemove(this.bag, id, 1); R.throwGadget('flare', this); }
     else if (it.use === 'knife') { const k = this.knife; if (k.hp >= k.max) { R.toast('The knife you carry is still good'); return false; } bagRemove(this.bag, id, 1); k.hp = k.max; R.audio.play('item_equip', { vol: 0.8 }); R.toast(ITEMS[id].n + ' on your belt: ' + k.max + ' uses'); R.hud.dirty = true; }
@@ -85,9 +94,10 @@ export class Player {
   quickHeal() {
     const order = this.hp < this.maxHp * 0.45 ? ['medkit', 'bandage'] : ['bandage', 'medkit'];
     if (this.action) return false;
+    { const nx = nextTreatment(this); if (nx && !(nx === 'bandage' || nx === 'medkit')) return this.useItem(nx); if (!nx && this.hp >= this.maxHp && this.bleed <= 0) { const wl = woundList(this).find((o) => o.fix.length && o.k !== 'dry'); if (wl) { this.raid.toast(wl.n + ': you need ' + wl.fix.slice(0, 2).map((f) => ITEMS[f].n.toLowerCase()).join(' or ')); return false; } } } // the most urgent wound there is something for comes first; bandages and trauma kits go on as before
     if (!bagCount(this.bag, 'bandage') && !bagCount(this.bag, 'medkit')) { this.raid.toast('No bandages or medkits'); return false; }
-    if (this.hp >= this.maxHp && this.bleed <= 0) { this.raid.toast('You are not hurt'); return false; }
-    for (const id of order) if (bagCount(this.bag, id) && (this.hp < this.maxHp || this.bleed > 0)) return this.useItem(id);
+    if (this.hp >= this.maxHp && this.bleed <= 0 && !this.wd.heavy) { this.raid.toast('You are not hurt'); return false; }
+    for (const id of this.wd.heavy ? ['medkit', 'bandage'] : order) if (bagCount(this.bag, id) && (this.hp < this.maxHp || this.bleed > 0 || this.wd.heavy)) return this.useItem(id);
     this.raid.toast(this.hp >= this.maxHp && !this.bleed ? 'You are not hurt' : 'No medical supplies'); return false;
   }
   swap(i) {
@@ -95,9 +105,21 @@ export class Player {
     this.wi = n; this.reloadT = 0; this.fireCd = 0.45; this.h.setWeapon(this.weapons[n].id); this.raid.audio.play('item_equip', { vol: 0.8 }); this.raid.hud.dirty = true;
   }
   reload() {
-    const w = this.weapon; if (!w || this.reloadT > 0 || w.mag >= w.def.mag) return; if (!bagCount(this.bag, w.def.ammo)) { this.raid.toast('No ' + ITEMS[w.def.ammo].n); return; }
-    this.reloadT = w.def.reload; this.reloadPhase = 0; this.raid.audio.play(w.def.shellReload ? 'reload_mag_in' : 'reload_mag_out', { vol: 0.8 });
+    const w = this.weapon; if (!w || this.reloadT > 0 || w.mag >= w.def.mag) return; if (this.action && this.action.kind === 'check') this.cancelAction();
+    if (!bagCount(this.bag, this.round(w))) { const alt = roundsFor(w.def).find((id) => bagCount(this.bag, id)); if (!alt) { this.raid.toast('No ' + ITEMS[w.def.ammo].n); return; } this.unload(w); w.load = alt; this.raid.toast('Loading ' + ITEMS[alt].n); } // out of what was in it: whatever else fits
+    this.reloadT = w.def.reload * this.wdReload(); this.reloadPhase = 0; this.raid.audio.play(w.def.shellReload ? 'reload_mag_in' : 'reload_mag_out', { vol: 0.8 });
   }
+  // ---- what is in the magazine: the plain round for the calibre unless something else was loaded (wounds.js shotDef)
+  round(w) { return w.load || w.def.ammo; }
+  wdReload() { return this.wd.arm ? WD.armReload : 1; } // a broken arm makes a slow job of it
+  unload(w) { if (w.mag > 0) { const left = bagAdd(this.bag, this.round(w), w.mag, this.slots + 2); w.mag = left > 0 ? left : 0; if (left > 0) return false; } return true; } // (rounds go back in the pack; with no room at all they stay where they are)
+  loadRound(id) {
+    const R = this.raid, w = this.weapon, r = ITEMS[id].round; if (!w || !r || r.of !== w.def.ammo) { R.toast(ITEMS[id].n + ' does not fit what you are holding'); R.audio.play('ui_error'); return false; } if (this.reloadT > 0) return false;
+    const to = this.round(w) === id ? w.def.ammo : id; if (to !== id && !bagCount(this.bag, to)) { R.toast('No ' + ITEMS[to].n + ' to go back to'); return false; } if (!this.unload(w)) { R.toast('No room in your pack for what is in the magazine'); return false; }
+    w.load = to; this.magSeen = null; R.toast(to === id ? ITEMS[id].n + ' going in' : 'Back to ' + ITEMS[to].n); R.hud.dirty = true; this.reload(); return true;
+  }
+  // look at the magazine: a second with the weapon down, and a word for what is left
+  magCheck() { const w = this.weapon, R = this.raid; if (!w) { R.toast('No weapon'); return; } if (this.action || this.reloadT > 0 || this.dead || this.downed) return; this.startAction('check', 0.9, 'Checking the magazine', () => { this.magSeen = { w, word: magWord(w.mag, w.def.mag), t: 6 }; R.audio.play('reload_mag_in', { vol: 0.35 }); }); R.audio.play('reload_mag_out', { vol: 0.35 }); }
 
   update(dt, input) {
     const R = this.raid, W = R.world, h = this.h;
@@ -118,7 +140,7 @@ export class Player {
       for (const k in input.pressed) input.pressed[k] = false; h.speed = 0; h.update(dt); this._camera(dt, input, false); return; }
     if (this.pos.y > fy) this.pos.y = Math.max(fy, this.pos.y - 12 * dt); // let go just above the floor: settle, never hover
     if (this.downed && this.selfDown) { this.downWait = Math.max(0, this.downWait - dt); this.downT -= dt; if (!R.inter || !input.held.interact) R.hud.warn(this.downWait > 0 ? 'DOWN — CATCH YOUR BREATH ' + Math.ceil(this.downWait) : 'DOWN — HOLD USE TO GET UP · ' + Math.ceil(this.downT) + 's', 0.3); if (this.downT <= 0) { this.finish({ type: 'bleed' }); return; } }
-    if (this.downed) { h.downed = true; h.crouch = true; this.crouch = true; h.speed = 0; this.speedNow = 0; h.aiming = false; this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2); for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false); return; }
+    if (this.downed) { this.wd.heavy = false; /* (whoever gets you up, or you yourself, ties it off first: getting up is not a second death sentence) */ h.downed = true; h.crouch = true; this.crouch = true; h.speed = 0; this.speedNow = 0; h.aiming = false; this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2); for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false); return; }
     h.downed = false;
     if (this.hidden) { // tucked out of sight: look, breathe, wait (the breath game lives in extras)
       this.crouch = true; h.crouch = true; h.speed = 0; this.speedNow = 0; h.aiming = false; h.sprint = false; this.cancelAction(); this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -0.5, 0.6);
@@ -132,11 +154,14 @@ export class Player {
     let mx = input.move.x, my = input.move.y; const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw); const rx = -fz, rz = fx;
     let dx = fx * -my + rx * mx, dz = fz * -my + rz * mx; const moving = ml > 0.12;
-    const heavy = Math.max(0, this.weight - 22) / 30; const wmul = (this.weapon ? this.weapon.def.move : 1) * (1 - Math.min(0.35, heavy));
+    // what you carry and what is broken: four steps of load (wounds.js ENC), a splint-less leg, a dry mouth
+    const enc = encOf(this.weight), md = mods(this); if (enc !== this.enc) { const up = this.enc && enc.w > this.enc.w; this.enc = enc; R.hud.dirty = true; if (up && enc.n) R.toast(enc.rattle ? 'Overloaded: you rattle as you walk, and you cannot run' : enc.n === 'HEAVY' ? 'Heavy load: slower, louder, and running tires you fast' : 'Loaded: your steps carry a little further'); }
+    const wmul = (this.weapon ? this.weapon.def.move : 1) * enc.sp * md.speed, cap = md.cap; this.swayAmt = md.sway; this.spreadMul = md.spread; // (md is one shared object: take what is needed from it now)
     // out of breath: no sprinting until a third of the bar is back (without this, a held sprint flickers on and off at zero)
     if (this.stamina <= 0.5 && !this.winded) { this.winded = true; R.hud.dirty = true; if (input.sprint) R.toast('Out of breath'); } else if (this.winded && this.stamina >= 33) { this.winded = false; R.hud.dirty = true; }
     if (this.winded) input.toggles.sprint = false;
-    let sprint = input.sprint && moving && !this.crouch && !aiming && my < -0.3 && !this.winded && !this.action;
+    const canRun = md.sprint && !enc.rattle; if (input.sprint && moving && !canRun && !this.crouch && R.time - (this.noRunAt || -9) > 6) { this.noRunAt = R.time; R.toast(enc.rattle ? 'Too much on your back to run' : 'You cannot run on that leg: splint it'); }
+    let sprint = input.sprint && moving && !this.crouch && !aiming && my < -0.3 && !this.winded && !this.action && canRun;
     let sp = this.crouch ? 1.7 : sprint ? 6.4 : (ml > 0.75 ? 4.4 : 2.2); if (aiming) sp = Math.min(sp, 2.0); if (this.action) sp = Math.min(sp, 1.4); sp *= wmul * Math.min(1, ml / 0.75 + 0.25);
     if (!moving) sp = 0;
     this.speedNow += (sp - this.speedNow) * Math.min(1, dt * 9);
@@ -146,7 +171,11 @@ export class Player {
     this.indoor = W.isIndoor(this.pos.x, this.pos.z);
     // stamina
     if (this.stimT > 0) { this.stimT -= dt; this.stamina = 100; }
-    else if (sprint) this.stamina = Math.max(0, this.stamina - dt * (11 + heavy * 10)); else this.stamina = Math.min(100, this.stamina + dt * (moving ? 7 : 14));
+    else if (sprint) this.stamina = Math.max(0, this.stamina - dt * 11 * enc.st); else this.stamina = Math.min(Math.max(cap, Math.min(this.stamina, 100)), this.stamina + dt * (moving ? 7 : 14));
+    if (this.stamina > cap && !(this.stimT > 0)) this.stamina = Math.max(cap, this.stamina - dt * 20); // (a dry mouth: the bar drains down to its shorter length, it does not snap)
+    woundTick(this, dt, sprint); if (this.dead || this.downed) return;
+    if (this.action && this.action.kind === 'heal') { this.healNz = (this.healNz || 0) + dt; if (this.healNz > 1) { this.healNz = 0; R.noise(this.pos, WD.noise, 0.2, this); } } // tearing cloth and swearing: it is heard
+    if (this.magSeen && (this.magSeen.t -= dt) <= 0) { this.magSeen = null; R.hud.dirty = true; }
     // bleeding
     if (this.bleed > 0) { this.bleedT = (this.bleedT || 0) + dt; if (this.bleedT > 1) { this.bleedT = 0; this.takeDamage(0.9 * this.bleed * R.bleedMul, { type: 'bleed' }); } }
     this.hurtT = Math.max(0, this.hurtT - dt * 0.9);
@@ -159,8 +188,8 @@ export class Player {
     h.reverse = faceCam && moving && (dx * Math.sin(h.yaw) + dz * Math.cos(h.yaw)) < -0.3;
     h.update(dt);
     // footsteps + noise
-    if (this.speedNow > 0.3) { this.stepDist += this.speedNow * dt; const stride = this.crouch ? 1.0 : sprint ? 2.1 : 1.5; if (this.stepDist > stride) { this.stepDist = 0; const surf = this.indoor ? 'step_wood' : ((W.regs ? !W.wildAt(this.pos.x, this.pos.z) && W.onRoad(this.pos.x, this.pos.z, 3) : W.onRoad(this.pos.x, this.pos.z, 3) || W.def.biome !== 'suburb') ? 'step_concrete' : 'step_dirt'); R.audio.play(surf, { vol: this.crouch ? 0.18 : sprint ? 0.75 : 0.45 }); this.flags.moved = (this.flags.moved || 0) + 1; } }
-    this.noiseT -= dt; if (this.noiseT <= 0 && this.speedNow > 0.3) { this.noiseT = 0.5; R.noise(this.pos, this.crouch ? 3 : sprint ? 26 : 10, 0.25, this); }
+    if (this.speedNow > 0.3) { this.stepDist += this.speedNow * dt; const stride = this.crouch ? 1.0 : sprint ? 2.1 : 1.5; if (this.stepDist > stride) { this.stepDist = 0; const surf = this.indoor ? 'step_wood' : ((W.regs ? !W.wildAt(this.pos.x, this.pos.z) && W.onRoad(this.pos.x, this.pos.z, 3) : W.onRoad(this.pos.x, this.pos.z, 3) || W.def.biome !== 'suburb') ? 'step_concrete' : 'step_dirt'); R.audio.play(surf, { vol: Math.min(1, (this.crouch ? 0.18 : sprint ? 0.75 : 0.45) * enc.nz) }); this.flags.moved = (this.flags.moved || 0) + 1; if (enc.rattle && !this.crouch) { R.audio.beep(1500 + Math.random() * 900, 0.03, { type: 'square', vol: 0.1 }); R.audio.beep(900 + Math.random() * 500, 0.05, { type: 'triangle', vol: 0.12 }); } } }
+    this.noiseT -= dt; if (this.noiseT <= 0 && this.speedNow > 0.3) { this.noiseT = 0.5; R.noise(this.pos, (this.crouch ? 3 : sprint ? 26 : 10) * enc.nz * (this.wd.leg ? 1.2 : 1), 0.25, this); } // (a heavy pack and a dragged leg are both heard further off)
     if (this.crouch) this.flags.crouched = true;
     if (this.knifeWait) knifeWaitTick(R, this, dt);
     // ----- actions
@@ -172,20 +201,21 @@ export class Player {
       if (this.reloadT > 0) {
         this.reloadT -= dt;
         if (this.reloadT <= 0) {
-          const have = bagCount(this.bag, w.def.ammo);
-          if (w.def.shellReload) { if (have > 0 && w.mag < w.def.mag) { w.mag++; bagRemove(this.bag, w.def.ammo, 1); R.audio.play('reload_mag_in', { vol: 0.7 }); if (w.mag < w.def.mag && bagCount(this.bag, w.def.ammo) > 0 && !input.held.fire) this.reloadT = w.def.reload; else R.audio.play('shotgun_pump', { vol: 0.8 }); } }
-          else { const k = Math.min(w.def.mag - w.mag, have); w.mag += k; bagRemove(this.bag, w.def.ammo, k); R.audio.play(w.def.bolt ? 'reload_bolt' : 'reload_mag_in', { vol: 0.8 }); }
-          R.hud.dirty = true;
+          const am = this.round(w), have = bagCount(this.bag, am);
+          if (w.def.shellReload) { if (have > 0 && w.mag < w.def.mag) { w.mag++; bagRemove(this.bag, am, 1); R.audio.play('reload_mag_in', { vol: 0.7 }); if (w.mag < w.def.mag && bagCount(this.bag, am) > 0 && !input.held.fire) this.reloadT = w.def.reload * this.wdReload(); else R.audio.play('shotgun_pump', { vol: 0.8 }); } }
+          else { const k = Math.min(w.def.mag - w.mag, have); w.mag += k; bagRemove(this.bag, am, k); R.audio.play(w.def.bolt ? 'reload_bolt' : 'reload_mag_in', { vol: 0.8 }); }
+          this.magSeen = { w, word: magWord(w.mag, w.def.mag), t: 4 }; R.hud.dirty = true; // (you just filled it: you know)
         }
       } else if ((w.def.auto ? input.held.fire : input.consume('fire')) && this.fireCd <= 0 && !this.action && !R.uiOpen) {
         if (this.safe) { this.fireCd = 0.6; R.toast('Weapons stay cold inside the walls'); } else
         { if (sprint) input.toggles.sprint = false;
-        if (w.mag <= 0) { R.audio.play('dry_fire', { vol: 0.7 }); this.fireCd = 0.3; if (bagCount(this.bag, w.def.ammo)) this.reload(); else R.toast('Out of ' + ITEMS[w.def.ammo].n); }
+        if (w.mag <= 0) { R.audio.play('dry_fire', { vol: 0.7 }); this.fireCd = 0.3; this.magSeen = { w, word: 'EMPTY', t: 4 }; R.hud.dirty = true; if (roundsFor(w.def).some((id) => bagCount(this.bag, id))) this.reload(); else R.toast('Out of ' + ITEMS[w.def.ammo].n); }
         else this._fire(w); }
       }
       if (!w.def.auto) input.pressed.fire = false;
     } else if (input.consume('fire')) R.toast('No weapon');
     if (input.consume('reload')) this.reload();
+    if (input.consume('magcheck')) this.magCheck();
     if (input.consume('swap')) this.swap();
     if (input.consume('w1')) this.swap(0); if (input.consume('w2')) this.swap(1);
     if (input.consume('heal')) this.quickHeal();
@@ -195,9 +225,9 @@ export class Player {
   }
 
   _fire(w) {
-    const R = this.raid, d = w.def; w.mag--; this.fireCd = 60 / d.rpm; this.combatT = 1.6; this.stats.shots++;
+    const R = this.raid, d = shotDef(w.def, this.round(w)); w.mag--; this.fireCd = 60 / d.rpm; this.combatT = 1.6; this.stats.shots++; if (this.magSeen && this.magSeen.w === w) this.magSeen = null; // (the round in the magazine decides what the shot does; and once you fire you are guessing again)
     const cam = R.gfx.camera; cam.getWorldDirection(_f); _o.copy(cam.position);
-    const moving = this.speedNow > 0.5; let spread = THREE.MathUtils.lerp(d.spread, d.adsSpread, this.aimT) * (this.crouch ? 0.75 : 1) * (moving ? 1.5 : 1) * (this.stimT > 0 ? 0.6 : 1) + this.bloom;
+    const moving = this.speedNow > 0.5; let spread = THREE.MathUtils.lerp(d.spread, d.adsSpread, this.aimT) * (this.crouch ? 0.75 : 1) * (moving ? 1.5 : 1) * (this.stimT > 0 ? 0.6 : 1) * (this.spreadMul || 1) + this.bloom;
     const start = this.camDist + 0.4; const mz = this.h.muzzleWorld(_p);
     const n = d.pellets || 1;
     for (let i = 0; i < n; i++) {
@@ -211,10 +241,10 @@ export class Player {
     this.bloom = Math.min(4, this.bloom + d.recoil * 0.35);
     const rk = d.recoil * (1 - this.aimT * 0.35) * (this.crouch ? 0.8 : 1); this.camPitch += rk * 0.0085; this.camYaw += (Math.random() - 0.5) * rk * 0.006; this.kick = Math.min(1, (this.kick || 0) + rk * 0.25);
     this.h.kick(); R.gfx.addShake(0.06 * d.recoil);
-    R.audio.play(d.sfx, { vol: 1 }); if (d.pump) setTimeout(() => R.audio.play('shotgun_pump', { vol: 0.7 }), 260); if (d.bolt) setTimeout(() => R.audio.play('reload_bolt', { vol: 0.6 }), 420);
+    R.audio.play(d.sfx, d.sub ? { vol: 0.42, rate: 0.82 } : { vol: 1 }); if (d.pump) setTimeout(() => R.audio.play('shotgun_pump', { vol: 0.7 }), 260); if (d.bolt) setTimeout(() => R.audio.play('reload_bolt', { vol: 0.6 }), 420);
     setTimeout(() => R.audio.play('shell_casing', { vol: 0.35 }), 380);
     R.noise(this.pos, d.noise, 1, this); this.lit = true; this.litT = 0.25; R.hud.dirty = true;
-    if (w.mag === 0 && bagCount(this.bag, d.ammo) && !d.shellReload) setTimeout(() => this.weapon === w && this.reload(), 350);
+    if (w.mag === 0 && bagCount(this.bag, this.round(w)) && !d.shellReload) setTimeout(() => this.weapon === w && this.reload(), 350);
   }
 
   _camera(dt, input, dead) {
@@ -237,7 +267,9 @@ export class Player {
     if (py + vy * d < 0.25) d = Math.max(0.25, (0.25 - py) / vy);
     const f = d / len; if (this.camF === undefined) this.camF = f; this.camF += (f - this.camF) * Math.min(1, dt * (f < this.camF ? 18 : 5)); this.camDist = len * this.camF;
     cam.position.set(this.pos.x + vx * this.camDist, py + vy * this.camDist, this.pos.z + vz * this.camDist);
-    cam.rotation.set(0, 0, 0); cam.lookAt(cam.position.x + fx * cp, cam.position.y + spt, cam.position.z + fz * cp);
+    // a rung head, a broken arm, real pain: the view drifts (less with the calm-camera setting, never while a panel is up)
+    let sx = 0, sy = 0; if (this.swayAmt > 0 && !dead && !R.uiOpen) { const k = this.swayAmt * (R.app.save && R.app.save.data.settings.calm ? 0.3 : 1) * (0.5 + 0.5 * a), tt = R.time; sx = Math.sin(tt * 1.7) * 0.012 * k; sy = Math.sin(tt * 2.3 + 1) * 0.009 * k; }
+    cam.rotation.set(0, 0, 0); cam.lookAt(cam.position.x + fx * cp + rx * sx, cam.position.y + spt + sy, cam.position.z + fz * cp + rz * sx);
     cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); // the HUD projects tags and barks through this the same frame: it must not wait for the next draw (or go stale when a draw is skipped)
     // hide the body when the camera is inside it
     this.bodyVis = dead || this.camDist > (this.bodyVis === false ? 0.95 : 0.7); this.h.root.visible = this.bodyVis && !this.takenBy && !this.hidden && !this.caged;

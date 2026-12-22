@@ -15,7 +15,10 @@ const fresh = () => ({
 });
 export class Save {
   constructor() { this.data = fresh(); this.ok = true; this.load(); }
-  load() { try { const s = localStorage.getItem(KEY); if (s) { const d = JSON.parse(s); const f = fresh(); this.data = { ...f, ...d, equip: { ...f.equip, ...d.equip }, upgrades: { ...f.upgrades, ...d.upgrades }, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings }, rep: { ...f.rep, ...(d.rep || {}) }, daily: { ...f.daily, ...(d.daily || {}) }, seen: { ...(d.seen || {}) }, open: { ...f.open, ...(d.open || {}) } }; this.migrate(d.settings || {}); } } catch (e) { this.ok = false; } }
+  load() { try { const s = localStorage.getItem(KEY); if (s) { const d = JSON.parse(s); const f = fresh(); this.data = { ...f, ...d, equip: { ...f.equip, ...d.equip }, upgrades: { ...f.upgrades, ...d.upgrades }, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings }, rep: { ...f.rep, ...(d.rep || {}) }, daily: { ...f.daily, ...(d.daily || {}) }, seen: { ...(d.seen || {}) }, open: { ...f.open, ...(d.open || {}) } };
+      // a save cut short or edited by hand: what the game indexes into or walks must be the shape it expects
+      { const D = this.data, obj = (v) => v && typeof v === 'object' && !Array.isArray(v); for (const k of ['stash', 'done', 'seen', 'ins']) if (!obj(D[k])) D[k] = {}; for (const k of ['pages', 'plan', 'claims']) if (!Array.isArray(D[k])) D[k] = []; }
+      this.migrate(d.settings || {}); } } catch (e) { this.ok = false; } }
   // settings saved before aim assist had strengths: ON was what MEDIUM is now
   migrate(old) { const s = this.data.settings; if (old.sv !== 2) { s.sv = 2; if (old.assist === 1) s.assist = 2; } s.assist = Math.max(0, Math.min(3, s.assist | 0)); if (!s.layout || typeof s.layout !== 'object' || Array.isArray(s.layout)) s.layout = {}; }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { this.ok = false; } }

@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { ITEMS, LOOT_NAMES } from '../game/data.js';
 import { SPEAKERS } from '../game/story.js';
 import { bagCount, bagAdd, bagRemove } from '../game/inv.js';
+import { BODY_HTML, vitals, ammoHtml, openWounds, openWheel, openMap, deathCard, bindKeys } from './hudx.js';
+import { attachSay } from '../game/social.js';
+import { tipTick } from '../game/tips.js';
 const GSHORT = { emp: 'EMP', flare: 'FLARE', decoy: 'RATTLE', smoke: 'SMOKE' };
 
 const _v = new THREE.Vector3();
@@ -17,8 +20,8 @@ export class Hud {
     this.el.innerHTML = `
       <div class="h-top"><canvas id="compass" width="1040" height="52"></canvas><div id="guide"></div><div id="objective"></div><div id="detectlabel"></div><div id="detect"><i></i></div><div id="attn"><span>ATTENTION</span><div class="track"><i></i><b></b><b></b><b></b></div></div></div>
       <div id="timer"></div><div id="radio"><div class="who"></div><div class="txt"></div></div><div id="tut" class="hidden"></div>
-      <div class="h-vitals"><div id="pip" class="hidden"></div><div id="status"></div><div class="bar" id="hp"><i></i></div><div class="bar sm" id="st"><i></i></div></div>
-      <div class="h-weapon"><div id="wname"></div><div id="ammo"></div><div id="knife" style="font-size:10px;letter-spacing:.2em;color:var(--dim)"></div></div>
+      <div class="h-vitals"><div id="pip" class="hidden"></div><div id="status"></div>${BODY_HTML}<div class="bar" id="hp"><i></i></div><div class="bar sm" id="st"><i></i></div></div>
+      <div class="h-weapon"><div id="wname"></div><div id="ammo" data-act="magcheck"></div><div id="knife" style="font-size:10px;letter-spacing:.2em;color:var(--dim)"></div></div>
       <div id="cross"><i class="d"></i><i class="l"></i><i class="r"></i><i class="u"></i><i class="b"></i></div><div id="hitm"></div><div id="dmgdir"><i></i></div>
       <div id="prompt" class="hidden"></div><div id="prog" class="hidden"><span></span><div class="bar"><i></i></div></div>
       <div id="toast"></div><div id="banner"><div class="t"></div><div class="s"></div></div><div id="warn"></div><div id="marks"></div>
@@ -28,13 +31,14 @@ export class Hud {
       <button class="tb" id="b-gsel" data-act="gsel">NEXT</button><button class="tb hidden" id="b-ping" data-act="ping">PING</button><button class="tb hidden" id="b-hail" data-act="hail">HAIL</button><button class="tb hidden" id="b-hide" data-act="hide">HIDE</button><div id="hidehint" class="hidden"></div>
       <button class="tb" id="b-bag" data-act="bag">PACK</button><button class="tb" id="b-pause" data-act="pause">II</button><button class="tb hidden" id="b-interact" data-act="interact">USE</button>`;
     const $ = (id) => this.el.querySelector('#' + id);
-    this.$ = { compass: $('compass'), guide: $('guide'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), pip: $('pip'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), knife: $('knife'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
+    this.$ = { compass: $('compass'), guide: $('guide'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), body: $('hbody'), bHail: $('b-hail'), pip: $('pip'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), knife: $('knife'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
     this.ctx = this.$.compass.getContext('2d');
     for (let i = 0; i < 10; i++) { const d = document.createElement('div'); d.className = 'mk hidden'; d.innerHTML = '<i></i><span></span>'; this.$.marks.appendChild(d); this.marks.push(d); }
-    document.body.classList.toggle('kb', !app.input.touch);
+    document.body.classList.toggle('kb', !app.input.touch); bindKeys(app);
   }
-  begin(raid) { this.raid = raid; this.el.classList.remove('hidden'); this.dirty = true; this.$.tut.classList.add('hidden'); this.$.radio.classList.remove('on'); this.$.prog.classList.add('hidden'); this.$.prompt.classList.add('hidden'); this.pings.length = 0; this.tgT = 0; this.hideBtn(null); this._at = -1; this._pip = -1; for (const id of ['b-ping', 'b-hail']) this.el.querySelector('#' + id).classList.toggle('hidden', !raid.ow); this.el.classList.toggle('ow', !!raid.ow); }
-  end() { this.el.classList.add('hidden'); this.closePanels(); if (this.pageEl) { this.pageEl.remove(); this.pageEl = null; } for (const [, el] of this.barks) el.remove(); this.barks.clear(); this.raid = null; }
+  openWounds() { openWounds(this); } openWheel() { openWheel(this); } openMap() { openMap(this); } deathCard(rep) { deathCard(this, rep); } // (hudx.js)
+  begin(raid) { this.raid = raid; this.el.classList.remove('hidden'); this.dirty = true; this.$.tut.classList.add('hidden'); this.$.radio.classList.remove('on'); this.$.prog.classList.add('hidden'); this.$.prompt.classList.add('hidden'); this.pings.length = 0; this.tgT = 0; this.hideBtn(null); this._at = -1; this._pip = -1; this.el.querySelector('#b-ping').classList.toggle('hidden', !raid.ow); this.$.bHail.classList.toggle('hidden', !raid.ow); this._hl = !!raid.ow; this.el.classList.toggle('ow', !!raid.ow); this._vk = -1; this.deathCard(null); attachSay(raid); }
+  end() { this.el.classList.add('hidden'); this.closePanels(); if (this.pageEl) { this.pageEl.remove(); this.pageEl = null; } for (const [, el] of this.barks) el.remove(); this.barks.clear(); this.deathCard(null); this.raid = null; }
 
   toast(m) { const t = this.$.toast; t.textContent = m; t.classList.add('on'); clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('on'), 2600); }
   banner(t, s, bad) { const b = this.$.banner; b.querySelector('.t').textContent = t; b.querySelector('.s').textContent = s || ''; b.classList.toggle('bad', !!bad); b.classList.add('on'); clearTimeout(this._bt); this._bt = setTimeout(() => b.classList.remove('on'), bad ? 2200 : 3600); }
@@ -53,7 +57,9 @@ export class Hud {
   update(raid, dt) {
     const p = raid.player, $ = this.$, cam = raid.gfx.camera, W = window.innerWidth, H = window.innerHeight;
     $.hp.firstChild.style.transform = `scaleX(${Math.max(0, p.hp / p.maxHp)})`; $.hp.classList.toggle('low', p.hp < p.maxHp * 0.35); $.st.firstChild.style.transform = `scaleX(${p.stamina / 100})`; $.st.classList.toggle('low', !!p.winded);
-    const status = (p.bleed > 0 ? 'BLEEDING  ' : '') + (p.stimT > 0 ? 'ADRENAL  ' : '') + (raid.loadout.hungry ? 'HUNGRY' : ''); if (status !== this._st) { this._st = status; $.status.textContent = status; }
+    vitals(this, raid, p); // (status line, the small body, the weight word: hudx.js)
+    tipTick(raid, dt); // (what a new runner is told once, when it first matters: tips.js)
+    { const inp = this.app.input; if (inp.consume('wounds') && !p.dead) this.openWounds(); if (inp.consume('map') && !p.dead) this.openMap(); if (!raid.ow && inp.consume('hail') && !p.dead) this.openWheel(); const hl = !!raid.ow || !!(raid.coop && raid.coop.partners.size); if (hl !== this._hl) { this._hl = hl; $.bHail.classList.toggle('hidden', !hl); } } // (the call button only when there is somebody to call to)
     { const k = raid.tutorial ? 0 : p.selfUsed ? 1 : 2; if (k !== this._pip) { this._pip = k; $.pip.className = k === 2 ? 'on' : k ? 'used' : 'hidden'; $.pip.textContent = k === 2 ? '● SELF-REVIVE' : '○ SELF-REVIVE USED'; } } // one pip: the self-revive, unspent or spent
     // detection meter
     const det = Math.min(1, p.detect); $.detect.style.opacity = det > 0.03 ? 1 : 0; $.detect.firstChild.style.width = (det * 100) + '%'; $.detect.classList.toggle('hot', det >= 1); const dl = det >= 1 ? 'HUNTED' : det > 0.45 ? 'IT IS LOOKING' : det > 0.03 ? 'EXPOSED' : ''; if (dl !== this._dl) { this._dl = dl; $.detectLabel.textContent = dl; $.detectLabel.style.color = det >= 1 ? 'var(--red)' : 'var(--amber)'; }
@@ -67,9 +73,9 @@ export class Hud {
     const inp = this.app.input; $.bCrouch.classList.toggle('act', inp.toggles.crouch); $.bSprint.classList.toggle('act', inp.toggles.sprint); $.bAim.classList.toggle('act', inp.toggles.aim);
     if (this.dirty) {
       this.dirty = false;
-      if (w) { $.wname.textContent = ITEMS[w.def.item].n; $.ammo.innerHTML = `${w.mag}<small> / ${bagCount(p.bag, w.def.ammo)}</small>`; } else { $.wname.textContent = 'Unarmed'; $.ammo.textContent = '—'; }
+      if (w) { $.wname.textContent = ITEMS[w.def.item].n; $.ammo.innerHTML = ammoHtml(this, p, w); } else { $.wname.textContent = 'Unarmed'; $.ammo.textContent = '—'; }
       { const k = p.knife, kt = !k ? '' : k.hp > 0 ? 'KNIFE ' + k.hp + '/' + k.max : 'NO KNIFE'; if (kt !== this._kn) { this._kn = kt; $.knife.textContent = kt; $.knife.style.color = k && k.hp > 1 ? 'var(--dim)' : 'var(--red)'; } }
-      $.medn.textContent = bagCount(p.bag, 'bandage') + bagCount(p.bag, 'medkit') || ''; const gid = p.gadgetId(), gn = gid ? bagCount(p.bag, gid) : 0; $.bGadget.firstChild.textContent = GSHORT[gid] || 'THROW'; $.gadn.textContent = gn || ''; $.bGadget.style.opacity = gn ? 1 : 0.35; $.bGsel.style.opacity = ['emp', 'flare', 'decoy', 'smoke'].filter((g) => bagCount(p.bag, g)).length > 1 ? 1 : 0.25;
+      $.medn.textContent = bagCount(p.bag, 'bandage') + bagCount(p.bag, 'medkit') + bagCount(p.bag, 'tourniquet') + bagCount(p.bag, 'splint') + bagCount(p.bag, 'pills') || ''; /* (everything the button can reach for: player.quickHeal) */ const gid = p.gadgetId(), gn = gid ? bagCount(p.bag, gid) : 0; $.bGadget.firstChild.textContent = GSHORT[gid] || 'THROW'; $.gadn.textContent = gn || ''; $.bGadget.style.opacity = gn ? 1 : 0.35; $.bGsel.style.opacity = ['emp', 'flare', 'decoy', 'smoke'].filter((g) => bagCount(p.bag, g)).length > 1 ? 1 : 0.25;
       const st = raid.currentStep(); let o = ''; if (raid.ow) o = raid.ow.objective(); else if (raid.tut) o = ''; else if (st) o = `${esc(st.text)}${(st.n || 1) > 1 ? ` <b>${st.count}/${st.n}</b>` : ''}`; else o = raid.mission.pen ? 'Get out of the Pens — <b>reach a hatch</b>. Your kit is on the spoil heap.' : raid.steps.length ? '<b>Extract</b> — reach a marked hatch' : 'Free raid — loot and <b>extract</b>'; $.objective.innerHTML = o;
       if (this.panel && this.panel.kind === 'loot') this.renderLoot();
     }

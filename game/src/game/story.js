@@ -4,8 +4,9 @@ export const TITLE = 'HARROW';
 export const TAGLINE = 'They do not hate us. They are gathering.';
 
 export const INTRO_CARDS = [
-  'Day 0.\n\nAt 4:12 in the afternoon every engine, every screen, every light on Earth stopped at once.\n\nWe called it the Quiet. We thought it was the worst thing that could happen.',
-  'Day 3.\n\nThey walked out of the sea in the fog.\n\nThree legs. Taller than the church. They did not fire on the city. They simply began to work — and the work was us.',
+  'For twelve nights the green stars fell, one a night, slow and punctual, into the heath and into the sea.\n\nWe walked out to look at the pits. We took the children.',
+  'Day 0.\n\nAt 4:12 in the afternoon every engine, every clock, every light on Earth stopped at once.\n\nWe called it the Quiet. We thought it was the worst thing that could happen.\n\nIt was only them clearing their throats.',
+  'Day 3.\n\nThey walked up out of the pits and out of the sea in the fog.\n\nThree legs. Taller than the church. What they looked at, burned — and when the roads north were full, they stopped burning, and began to gather.',
   'They sing while they gather. Three notes, falling.\n\nPeople kneel when they hear it. Some walk toward it.\n\nWe call it the Hymn.',
   'Day 49.\n\nSixty-one of us live in the old Marlow subway. We call it the Burrow.\n\nSomebody has to go up for food, for medicine, for news.\n\nTonight it is you.',
 ];
@@ -17,7 +18,46 @@ export const SPEAKERS = {
   you: { n: 'YOU', role: '', c: '#d8d8d8' },
   magpie: { n: 'DACE', role: 'Magpie crew', c: '#c9a24a' },
   sys: { n: '', role: '', c: '#9aa3ad' },
+  band: { n: 'LONG-WAVE', role: 'a voice, far off', c: '#8f9a86' },
 };
+
+// One of these is shown while the street is built: what the Burrow tells a runner on the steps. Each is true of the game.
+export const LOADING = [
+  'When the birds go up, something tall is walking. Look where they came from.',
+  'A dog barking at nothing is barking at something. It hears them first.',
+  'The red weed hides you if you crouch in it. It also slows you, and it tells on you when you stand.',
+  'White weed is dead weed. It breaks like glass and they hear it three streets off.',
+  'Black powder keeps your footprints. Crews read them. Walk round it or be followed.',
+  'Smoke lies in the low places. Go up, not down.',
+  'They do not hurry. You must.',
+  'The far-off cry is not for you. The near one is.',
+  'When the sky goes dark early, that is the sweep. Be underground before it.',
+  'A bell with nobody to ring it is only the wind. Probably.',
+  'Do not look up. If you must look up, do it from a doorway.',
+  'Take from the dead first. They would have wanted the Burrow fed.',
+  'Every fire you see was not burning an hour ago. Things get worse while you are up there.',
+  'Nobody who stayed to watch one of them work has come back to describe it.',
+];
+
+// What the long-wave set picks up while you are on the surface: other people, elsewhere, telling the same six weeks.
+// Played one per few minutes, in order, across raids (bleak.js keeps the place in the save), so the invasion is told
+// from the first green star to the Burrow. Our own words; no real persons.
+export const FRAGMENTS = [
+  '…a green star over the heath again last night. That is the ninth. The Observatory will say only that they are not meteors, and that they are punctual.',
+  '…repeat, the object on the common is a cylinder, some thirty yards across. The lid has come away. The public are asked, are asked most earnestly, to keep back from the edge of…',
+  '…no flame and no report. The deputation was there, and then it was not. We are advised the War Office regards the matter as — one moment. One moment, please.',
+  '…this is the last we shall send from this address. Every clock in the building has stopped at twelve past four. If you can hear this, you are hearing it by hand.',
+  '…all roads north closed by weight of traffic. Do not go to the stations. Do not go to the river. If you have a cellar — no. Strike that. If you have an attic.',
+  '…counted five of them wading in the estuary at first light. They are not hurrying. I say again, they do not hurry. Why would they?',
+  '…battery at the Kessler sidings reports one machine brought down. One. They ask that it be recorded. There is no further signal from the battery.',
+  '…the smoke is heavier than air. It will find the low ground and it will find you in it. Climb. When it is done it leaves a black dust: do not walk in the dust, it keeps your road for anyone to read…',
+  '…ringing the bells so the next parish would know. I think now it only told the machines where the parishes were.',
+  '…the weed has reached the weir. It was at the bridge on Tuesday. If you are drawing water, draw it now and boil it twice. Red water is not water…',
+  '…to any station. To any station. We are forty in the crypt and the singing has stopped outside and I do not know which is worse. To any station…',
+  '…they are taking people alive. Not all. They choose. We do not yet know what the choosing is for and I find I am not eager to.',
+  '…there is a man going round the shelters saying the future is underground. Drains, he says, and the railway. They laughed at him in the crypt. I did not laugh. I am sending this from a tunnel.',
+  '…Marlow calling. Marlow calling. We are sixty-one, we are under the line, and we answer at dusk. If the weed where you are has begun to go white — tell us. Tell everyone. Marlow, listening.',
+];
 
 // ---------------------------------------------------------------- levels
 export const LEVELS = {
@@ -44,28 +84,28 @@ export const LEVELS = {
     roads: { step: [74, 66], width: 10 }, music: 'raid_dusk', amb: 'amb_city_dead_loop',
     buildings: { house_a: 6, house_b: 6, house_ruin: 3, shed: 3, shop_row: 1.4, church: 0.5, gas_station: 0.7, apartment_a: 0.8 },
     landmarks: ['church', 'gas_station', 'shop_row', 'subway_entrance'], density: 0.85,
-    tripods: 1, drones: 1, rivals: ['magpie'], lootMul: 1, bloom: 0, extracts: 2,
+    tripods: 1, drones: 1, aliens: { listener: 1 }, rivals: ['magpie'], lootMul: 1, bloom: 0, extracts: 2,
   },
   kessler: {
     name: 'Kessler Yard', sub: 'Rail freight & works · east bank', biome: 'industrial', size: 340, seed: 9131, env: 'night',
     roads: { step: [92, 84], width: 12 }, music: 'raid_night', amb: 'amb_city_dead_loop',
     buildings: { warehouse: 5, factory: 2, silo_tank: 2, apartment_a: 1, apartment_b: 1, parking_deck: 1, office_ruin: 0.6, water_tower: 1, shop_row: 0.6 },
     landmarks: ['radio_tower', 'factory', 'warehouse', 'tripod_wreck', 'subway_entrance'], density: 0.8, rail: true,
-    tripods: 2, drones: 2, rivals: ['magpie', 'reaver'], lootMul: 1.25, bloom: 0.15, extracts: 2,
+    tripods: 2, drones: 2, aliens: { listener: 1, mender: 1 }, rivals: ['magpie', 'reaver'], lootMul: 1.25, bloom: 0.15, extracts: 2,
   },
   saltmarsh: {
     name: 'Saltmarsh Harbour', sub: 'Container port · the tideline', biome: 'harbour', size: 340, seed: 617, env: 'dawn',
     roads: { step: [88, 96], width: 12 }, music: 'raid_night', amb: 'amb_harbour_loop',
     buildings: { warehouse: 4, crane: 2, silo_tank: 1.5, apartment_b: 1, shop_row: 0.8, house_ruin: 1, pier: 0 },
     landmarks: ['crane', 'warehouse', 'tripod_wreck', 'church', 'subway_entrance'], density: 0.75, water: true, containers: true,
-    tripods: 2, drones: 3, rivals: ['magpie', 'reaver', 'choir'], lootMul: 1.5, bloom: 0.6, extracts: 2,
+    tripods: 2, drones: 3, aliens: { listener: 2, mender: 1, censer: 1 }, rivals: ['magpie', 'reaver', 'choir'], lootMul: 1.5, bloom: 0.6, extracts: 2,
   },
   cradle: {
     name: 'The Cradle', sub: 'City centre · where they first stood', biome: 'urban', size: 320, seed: 3, env: 'storm',
     roads: { step: [80, 80], width: 14 }, music: 'raid_night', amb: 'amb_city_dead_loop',
     buildings: { apartment_a: 4, apartment_b: 4, office_ruin: 3, parking_deck: 1.2, shop_row: 2, church: 0.5, overpass: 0.7 },
     landmarks: ['office_ruin', 'church', 'tripod_wreck', 'subway_entrance'], density: 0.95, crater: true,
-    tripods: 3, drones: 3, rivals: ['reaver', 'choir'], lootMul: 1.9, bloom: 1, extracts: 2,
+    tripods: 3, drones: 3, aliens: { listener: 2, mender: 1, censer: 1, vigil: 1, sower: 1 }, rivals: ['reaver', 'choir'], lootMul: 1.9, bloom: 1, extracts: 2,
   },
   // where the baskets are emptied: you only come here in one
   pens: {
@@ -73,7 +113,7 @@ export const LEVELS = {
     roads: { step: [80, 74], width: 11 }, music: 'raid_night', amb: 'amb_city_dead_loop',
     buildings: { warehouse: 3, silo_tank: 2, factory: 1, office_ruin: 0.6, water_tower: 0.6 },
     landmarks: ['warehouse', 'subway_entrance'], density: 0.7,
-    tripods: 1, drones: 2, rivals: ['choir'], lootMul: 0.5, bloom: 0.8, extracts: 2, pens: true,
+    tripods: 1, drones: 2, aliens: { mender: 1, vigil: 1 }, rivals: ['choir'], lootMul: 0.5, bloom: 0.8, extracts: 2, pens: true,
   },
 };
 
@@ -116,7 +156,7 @@ export const MISSIONS = [
     outro: [['wren', 'It works. I can hear other shelters. Faint. Brighton. Calais. A woman in Oslo reading names.'], ['wren', 'And I can hear them. The machines. They aren\'t singing to us. They\'re singing to each other. Reporting.']],
   },
   {
-    id: 'm3', gleaners: 1, chapter: 1, level: 'marlow', name: 'Magpies', time: 840,
+    id: 'm3', gleaners: 1, chapter: 1, level: 'marlow', name: 'Magpies', time: 840, def: { env: 'ember' }, // (the towns to the south are burning)
     brief: 'Three crates of Burrow supplies went missing from the north cache. Stencilled, numbered, ours.\n\nA Magpie crew has made camp on the Heights. Take the crates back.\n\nOdile says: shoot if you must. Tomas says: every shot is a dinner bell for the Tall Ones.',
     steps: [
       { type: 'collect', item: 'q_supplies', n: 3, kind: 'crate', camp: 'magpie', text: 'Recover Burrow supply crates from the Magpie camp' },
@@ -138,7 +178,7 @@ export const MISSIONS = [
     outro: [['odile', 'Hear that? That hum is every child down here breathing easier.'], ['wren', 'Power means I can run the big antenna. I need recordings — close. Closer than anyone sane would get.']],
   },
   {
-    id: 'm5', gleaners: 1, chapter: 2, level: 'kessler', name: 'What They Leave', time: 900,
+    id: 'm5', gleaners: 1, chapter: 2, level: 'kessler', name: 'What They Leave', time: 900, def: { env: 'murk' }, // (the day after the black smoke)
     brief: 'The army killed one. One. It lies across the Kessler sidings where it fell on Day 9.\n\nWren wants what is inside it: a core, if the cradle is intact. Nobody has brought one back.\n\nThe others come to stand over it sometimes. Nobody knows why.',
     steps: [
       { type: 'reach', site: 'tripod_wreck', text: 'Reach the fallen Tripod on the sidings' },
@@ -173,7 +213,7 @@ export const MISSIONS = [
     outro: [['tomas', 'I was in the row eleven hours. Wren says eleven. It felt like a Sunday afternoon.'], ['tomas', 'It went through me a year at a time. Every street I ever ran. And I watched it take them — not steal them. Copy them. Careful as a clerk.'], ['tomas', 'I can\'t remember my daughter\'s middle name. I knew it yesterday. It knows it now.'], ['odile', 'Then we get it back. All of it. From all of them.']],
   },
   {
-    id: 'm7', gleaners: 1, chapter: 3, level: 'saltmarsh', name: 'Tideline', time: 960,
+    id: 'm7', gleaners: 1, chapter: 3, level: 'saltmarsh', name: 'Tideline', time: 960, def: { env: 'silent' }, // (the hour before dawn)
     brief: 'Four of our runners went to Saltmarsh for fishing gear eight days ago. None came back.\n\nSomething is growing down there. Glass, almost. It spreads from where the machines stand at night.\n\nFind the runners. If you cannot bring them home, bring their tags.',
     steps: [
       { type: 'collect', item: 'q_tags', n: 4, kind: 'body', scatter: true, text: 'Find the lost runners\' packs' },
@@ -184,7 +224,7 @@ export const MISSIONS = [
     outro: [['odile', 'Four more names. The wall is nearly full.'], ['wren', 'Anselm\'s pack had a notebook. He was sketching the growth. He says it grows toward the Cradle. Like it\'s pointing.']],
   },
   {
-    id: 'm8', gleaners: 1, chapter: 3, level: 'saltmarsh', name: 'Lattice', time: 960,
+    id: 'm8', gleaners: 1, chapter: 3, level: 'saltmarsh', name: 'Lattice', time: 960, def: { env: 'squall' }, // (hard rain and thunder)
     brief: 'Wren calls the growth the Bloom. It carries the Hymn the way wire carries current.\n\nIf we can make it carry something else — the Hymn turned inside out — the machines near it may simply stop.\n\nShe needs four living samples, cut from the largest stands. The machines tend those stands like gardeners.',
     steps: [
       { type: 'collect', item: 'q_sample', n: 4, kind: 'alien', text: 'Cut samples from the Bloom' },
@@ -266,6 +306,29 @@ export const PAGES = [
   ['The Pens — scratched on a fence post', 'ROW 14. IF YOU CAN READ THIS YOU ARE STILL YOU. SAY YOUR NAME. SAY YOUR STREET. SAY WHAT YOU ATE ON YOUR BIRTHDAY. KEEP SAYING IT.', 'pen'],
   ['The Pens — a tally on cardboard', 'It comes down the row once a night. It stops at each of us for as long as a song. When it moves on, something I knew is gone and I cannot tell what. Eleven nights. I have stopped being afraid, and that frightens me more than anything.', 'pen'],
   ['The Pens — in a child\'s hand', 'the big one in the middle has all of us in it. mum is in there and she is still talking. I heard her. she is not in mum anymore she is in there', 'pen'],
+  // (new pages are only ever added below this line: saves keep the pages a runner has found by their place in this list)
+  // The six weeks, in order: the falling stars, the first pit, the ray, the roads, the smoke, the weed, the Burrow.
+  ['Twelve nights before — an almanac, margin', 'Green again, a little after midnight, and slow. Not like a shooting star at all. More like something being lowered. That is the fourth. Father says the papers would have told us if it mattered.'],
+  ['Nine nights before — observatory log sheet', '00:14. Seventh object. Same bearing, same hour, same colour. Whatever is sending them keeps better time than we do. I have stopped writing "meteor". I have not yet found the word to put in its place.'],
+  ['Six nights before — picture postcard, unsent', 'We all walked out to the common to see where it came down. There is a great hole and a thing like a boiler lying in it, too hot to go near. A man was selling ginger beer. The children were so good. Wish you were here.'],
+  ['Five nights before — constable\'s pocket book', 'Crowd of perhaps three hundred at the pit. Requested they keep back. At 19:40 the end of the cylinder was observed to be turning. It is being unscrewed. It is being unscrewed from the inside.'],
+  ['Four nights before — on the back of a hymn number card', 'They sent three men down with a white flag on a pole, to show we knew what manners were. There was a light, I think. No noise at all. Then there were three shapes on the sand and the pole was still falling.'],
+  ['Four nights before — scorched page, heath side', 'The pines went all at once, the whole wood, like a struck match. I saw a man run with his coat alight and then I saw his coat go on a little way without him. It makes no sound. Nobody tells you it makes no sound.'],
+  ['Three nights before — territorial\'s letter home', 'We have the guns dug in along the ridge and the major says the thing cannot climb out of its hole, it is too heavy for our air. So do not worry, Mam. We can hear them hammering down there all night. They are building something.'],
+  ['Day 0 — station master\'s board, chalk', '4:12 — ALL SIGNALS DARK. 4:12 — TELEGRAPH DEAD. 4:12 — MY WATCH. Every clock in the station has stopped on the same minute. I have sixty people on platform two asking me when the next train is. There is no next train.'],
+  ['Day 1 — luggage label, tied to a pram', 'IF FOUND: this is Alma Reyes-Whitlow, aged two. Her mother went back for the baby\'s things at the corner of Tanner Row and I could not hold the crowd. Take her NORTH. Do not wait for me as I did not wait.'],
+  ['Day 2 — a carter\'s tally book', 'Six miles since dawn. Road solid, hedge to hedge. A gentleman offered me forty pounds for the cart, then a gold watch, then he tried to take it. Left the piano at the crossroads. Left the old lady\'s trunk at the bridge. God forgive me, nearly left the old lady.'],
+  ['Day 3 — ferry ticket, pencilled over', 'They would not let the gangway up, so many were on it. Then the fog came apart and there it stood in the river to its knees, taller than the cranes, and everyone went quiet together as you do in church. The steamer is still there. I am not sure why I am.'],
+  ['Day 9 — gunner\'s notebook, Kessler sidings', 'We got one. Put that down first so it is written somewhere: number three gun put a shell through the hood and it came down across the sidings like a tree. The other two did not hurry. They stooped over it a while. Then they turned the ray along our line like a man watering a border.'], // (the one machine the army killed: the same that lies across the Kessler sidings in Chapter II. It keeps its place in this list; saves go by place)
+  ['Day 6 — curate\'s sermon notes, struck through', 'I had meant to speak on the patience of Job. I find I cannot. I rang the bell this morning from habit and nine people came, and all through the prayer I could hear it answering from the river, the three notes, coming down. I shall not ring it again. It is cracked now in any case.'],
+  ['Day 9 — chalked on a cellar door, copied', 'BLACK SMOKE CAME DOWN THE HILL ON THE 9TH. IT LIES LIKE WATER — GO UP, NOT DOWN. ATTICS LIVED. CELLARS DID NOT. DO NOT OPEN THIS DOOR. THERE ARE ELEVEN OF US INSIDE AND WE DO NOT NEED TO BE LOOKED AT.'],
+  ['Day 11 — district nurse\'s case book', 'The powder it leaves is fine as soot and it takes a print like snow. I followed a child\'s feet through it for two streets this morning. They went to the end of Cooper\'s Lane. They did not come back and they did not go on.'],
+  ['Day 15 — angler\'s diary', 'The brook is red. Not stained: grown. A weed like nothing in the books, fat and wet, with pods on it, and it has choked the mill race in four days. It likes water. It is in the gutters now. Pulled some. It bleeds, and the smell stays on your hands.'],
+  ['Day 21 — artilleryman, to no one', 'We\'re beat, and the sooner that\'s said the sooner we can start. Not on top — that\'s theirs now. Under. Drains, tunnels, the railway. Men who can keep quiet and keep fit. Not the ones who\'ll want rescuing. I\'ve seen the Marlow line. It\'s dry and it\'s deep.'],
+  ['Day 26 — the same hand, a different pencil', 'Sixty-one, and I did not pick one of them. They just came down the steps and Odile started a list. So much for my race of hard men. We have a schoolmistress, two cooks, a man who tunes pianos. He says the rails carry sound. He may be the most use of all of us.'],
+  ['Day 38 — pressed in a field guide', 'The first of the weed is dying. It goes white from the root and stands there like coral, and it breaks if you look at it — I put my boot through a bank of it and they heard me three streets off. Something of ours is eating it. Something small. I could have wept.'],
+  ['Day 46 — Burrow day-book, Odile', 'Wren heard one of them cry out last night, alone, far to the east, and nothing answered it. She says it went on for an hour. She says she has never heard one unanswered before. I am not writing down what I hope that means. Rations as yesterday.'],
+  ['Day 34 — Anselm\'s notebook, the next leaf', 'Wren will have her name for it, and so in the day-book it is the Bloom. But it is the red weed and nothing else: the same that choked the mill race and reddened the brook, only here, near the place they first stood, it stands thick as a hedge, and it rings.'],
 ];
 
 // the last card depends on how you left things with the Magpies

@@ -12,6 +12,7 @@ import { mulberry32 } from './world.js';
 import { Coop } from './coop.js';
 import { knifeInteract, knifeStrike } from './knife.js';
 import { Extras } from './extras.js';
+import { Aliens } from './aliens.js';
 import { perks, rep as magpieRep } from './people.js';
 import { figureGeo } from './tripodmodel.js';
 import { Open } from './open.js';
@@ -37,7 +38,7 @@ export class Raid {
     const S = app.save.data; this.perk = perks(S); this.rep = magpieRep(S); this.repEv = { kills: 0, broke: 0, trade: 0, freed: 0, dace: false }; this.rescued = 0; this.vipFreed = false;
     // Dace remembers: bad blood voids the truce she offered
     this.truceFaction = mission.truce === 'magpie' && this.rep <= -3 ? null : (mission.truce || null);
-    this.x = new Extras(this);
+    this.x = new Extras(this); this.al = new Aliens(this); // (the support machines: aliens.js)
     this.ow = opts.open ? new Open(this, opts.open) : null; // open-world rules, when this raid is one
   }
 
@@ -47,7 +48,7 @@ export class Raid {
     const actorNames = ['survivor', 'drone', ...new Set(Object.values(WEAPONS).map((w) => w.model)), 'emp_charge'];
     await Promise.all(actorNames.map((n) => Assets.loadScene(n)));
     onProgress(0.15, 'Surveying ' + this.def.name);
-    await this.world.build(this.mission, (p) => onProgress(0.15 + p * 0.7, 'Building the street'));
+    await this.world.build(this.mission, (p, m) => onProgress(0.15 + p * 0.7, m || 'Building the street'));
     const W = this.world; this.x.initSpots(); if (this.ow) this.ow.afterWorld();
     this.player = new Player(this, this.loadout, W.playerSpawn);
     if (this.ow) this.ow.applyTech(); // alien tech already built into the HQ counts from the first step
@@ -77,6 +78,7 @@ export class Raid {
     for (let i = 0; i < nT; i++) { const n = nodes[Math.floor(Math.random() * nodes.length)]; const hold = W.crater ? { x: W.crater.x + Math.cos(i * 2.1) * 70, z: W.crater.z + Math.sin(i * 2.1) * 70, r: 30 } : null; this.tripods.push(new Tripod(this, hold ? { x: hold.x, z: hold.z, links: [] } : n, { id: i, hold: W.crater && i > 0 ? hold : null, type: i >= nT - nG ? 'gleaner' : 'pyre' })); }
     if (this.mission.boss && W.crater) { const m = new Tripod(this, { x: W.crater.x, z: W.crater.z, links: [] }, { id: 9, boss: true, hold: { x: W.crater.x, z: W.crater.z, r: 26 } }); m.isMatriarch = true; this.tripods.push(m); this.boss = m; }
     for (let i = 0; i < def.drones; i++) { const s = W.randomSpot(Math.random, (q) => far(q, 70)); this.drones.push(new Drone(this, s.x, s.z, i)); }
+    this.al.spawn({ ...(def.aliens || {}), ...(this.mission.aliens || {}) });
     // rival crews
     const facs = def.rivals || []; const boost = this.mission.rivalBoost || 0; let sid = 0;
     const crews = facs.length ? facs.length + boost + (this.tier > 1 ? 1 : 0) : 0;
@@ -102,7 +104,7 @@ export class Raid {
       const s = W.randomSpot(this.rng, (q) => { const d = Math.hypot(q.x - ps.x, q.z - ps.z); return d > 42 && d < 85; }) || { x: ps.x + 40, z: ps.z + 30 };
       const c = this.dropLoot(s.x, s.z, 'body', kit, 'The spoil heap — your kit', { mark: true }); if (c) c.markLabel = 'Your kit';
       // the rows: people standing where they were set down
-      const g = figureGeo(), n = 72, im = new THREE.InstancedMesh(g, Mats.char_cloth_b, n), M = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1.15, 1.15, 1.15), e = new THREE.Euler(); const fx = Math.sin(ps.yaw || 0), fz = Math.cos(ps.yaw || 0); let k = 0;
+      const g = figureGeo(), n = 72, im = new THREE.InstancedMesh(g, Mats.char_cloth_b, n), M = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), e = new THREE.Euler(); const fx = Math.sin(ps.yaw || 0), fz = Math.cos(ps.yaw || 0); let k = 0;
       for (let r = -4; r < 4 && k < n; r++) for (let col = -4; col <= 4 && k < n; col++) { if (r === 0 && col === 0) continue; const x = ps.x + fx * r * 2.1 - fz * col * 1.7, z = ps.z + fz * r * 2.1 + fx * col * 1.7; if (!W.navFree(x, z)) continue; e.set(0, (ps.yaw || 0) + (this.rng() - 0.5) * 0.3, (this.rng() - 0.5) * 0.08); q.setFromEuler(e); M.compose(_a.set(x, 0, z), q, sc); im.setMatrixAt(k++, M); }
       im.count = k; im.castShadow = true; im.frustumCulled = false; this.gfx.scene.add(im); this.dynamic.push(im);
     }
@@ -126,7 +128,7 @@ export class Raid {
   }
   get isGuest() { return !!(this.coop && !this.coop.isHost); }
   nearestPlayer(pos) { const a = this.player; let best = a, bd = a.dead || a.downed || a.safe ? 1e9 : Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z); if (this.coop) for (const b of this.coop.list) { if (b.dead || b.downed || !b.net || b.safe) continue; const d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z); if (d < bd) { bd = d; best = b; } } return best; }
-  _clearEnemies() { const sc = this.gfx.scene; for (const T of this.tripods) if (T.group) sc.remove(T.group); for (const D of this.drones) if (D.group) sc.remove(D.group); for (const v of this.rivals) v.h.dispose(); this.tripods = []; this.drones = []; this.rivals = []; this.squads = []; this.boss = null; }
+  _clearEnemies() { for (const T of this.tripods) T.dispose(); for (const D of this.drones) D.dispose(); for (const v of this.rivals) v.h.dispose(); this.tripods = []; this.drones = []; this.rivals = []; this.squads = []; this.boss = null; this.al.clear(); }
   dropLoot(x, z, kind, items, label, o = {}) {
     if (this.isGuest && !o.net && !o.mine) return null; // the host decides what the world drops
     const p = o.net ? [x, z] : (this.world.nearestFree(x, z) || [x, z]); const c = { id: this.world.loot.length, kind, x: p[0], y: o.y > 0.5 ? (o.net ? o.y : this.world.floorAt(p[0], p[1], o.y)) : 0, z: p[1], yaw: o.yaw !== undefined ? o.yaw : Math.random() * 6, items, opened: !!o.opened, label, dropped: true, mark: !!o.mark };
@@ -146,7 +148,7 @@ export class Raid {
   noise(pos, radius, strength, src) {
     radius *= this.x.noiseMul;
     if (this.isGuest) { if (!src || src === this.player) this.coop.noise(pos, radius, strength); return; }
-    this.x.heard(pos, radius, strength, src);
+    this.x.heard(pos, radius, strength, src); this.al.hear(pos, radius, strength, src);
     for (const T of this.tripods) { if (T === src) continue; const d = Math.hypot(T.pos.x - pos.x, T.pos.z - pos.z); if (d < radius * 1.6) T.hear(pos, strength * (1.2 - d / (radius * 1.6))); }
     if (strength >= 1) { for (const D of this.drones) if (!D.dead && Math.hypot(D.pos.x - pos.x, D.pos.z - pos.z) < radius * 0.6) D.hear(pos);
       for (const r of this.rivals) { if (r.dead || r === src || r.state !== 'roam') continue; const d = Math.hypot(r.pos.x - pos.x, r.pos.z - pos.z); if (d < radius * 0.7 && d > 12 && Math.random() < (r.faction === 'reaver' ? 0.5 : 0.2)) { r.setGoal(pos.x + (Math.random() - 0.5) * 14, pos.z + (Math.random() - 0.5) * 14, r.faction === 'reaver'); r.lootTarget = null; } } }
@@ -177,7 +179,7 @@ export class Raid {
     if (!fromNet && Math.random() < 0.6) this.addFire(B.x + (Math.random() - 0.5) * B.hx, B.z + (Math.random() - 0.5) * B.hz, 8);
   }
   onGrabWarn(T) { this.hud.warn('IT IS REACHING FOR YOU', 2.2); this.audio.play('detected_sting', { vol: 0.7 }); if (!this.warnedGrab) { this.warnedGrab = true; this.radio([['tomas', 'A Gleaner. It doesn\'t burn you — it takes you. Put something solid between you and that arm. If it gets hold, fight it. Don\'t stop fighting.']]); } }
-  onGrabbed(h, T) { if (h === this.player) { this.hud.banner('SEIZED', 'Tap FIRE to tear loose before it cages you', true); this.audio.play('hurt_thud', { vol: 1 }); this.gfx.addShake(0.8); this.player.gripSeen = 100; } else if (h.isRival) { this.audio.play('hurt_thud', { pos: h.pos, max: 60, vol: 1 }); if (Math.hypot(h.pos.x - this.player.pos.x, h.pos.z - this.player.pos.z) < 90) this.toast('It has taken one of the ' + h.F.n); } else this.toast('A runner has been seized — shoot the machine'); }
+  onGrabbed(h, T) { if (h === this.player) { this.hud.closePanels(); this.hud.banner('SEIZED', 'Tap FIRE to tear loose before it cages you', true); this.audio.play('hurt_thud', { vol: 1 }); this.gfx.addShake(0.8); this.player.gripSeen = 100; } else if (h.isRival) { this.audio.play('hurt_thud', { pos: h.pos, max: 60, vol: 1 }); if (Math.hypot(h.pos.x - this.player.pos.x, h.pos.z - this.player.pos.z) < 90) this.toast('It has taken one of the ' + h.F.n); } else this.toast('A runner has been seized — shoot the machine'); }
   onProbe(T) { this.hud.warn('SOMETHING IS IN THE BUILDING', 2.6); if (!this.warnedProbe) { this.warnedProbe = true; this.radio([['tomas', 'That\'s its eye-stalk. It looks where the big eye can\'t. Get low, get still, stay out of its light — or shoot the head off it.']]); } }
   onRivalTaken(v) { /* no kill credit, no loot */ }
   // a collector's baskets came open: n strangers, maybe the one we came for, and whoever else it had caged
@@ -195,9 +197,9 @@ export class Raid {
   onRivalDeath(r, info) { this.kills[r.faction] = (this.kills[r.faction] || 0) + 1; if (this.ow && info && info.from && info.from.isPlayer) this.ow.credit('scav', info.from); if (info && info.from === this.player) { this.player.stats.kills++; this.hud.hitmarker(true); } if (info && info.from && info.from.isPlayer && r.faction === 'magpie' && r.squad.wronged) { this.repEv.kills++; if (r.leader) { this.repEv.dace = true; this.toast('Dace goes down. The Magpies will not forget it.'); } } this._checkSteps(); }
   onPlayerDeath(info) {
     if (this.over) return; if (this.ow && this.ow.onDeath(info)) return; this.over = true; if (this.coop) this.coop.leave('dead'); this.x.leave(); this.input.setEnabled(false); this.hud.closePanels(); this.audio.stopAllLoops(); this.audio.setMusic(null, 1); this.audio.sting('sting_death');
-    const cause = info.type === 'taken' ? 'Taken alive by a Gleaner' : info.type === 'fall' ? 'Fell from its grip' : info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'rad' ? 'Cooked by a machine\'s radiation' : info.type === 'crush' ? 'Buried when a machine brought the building down' : info.type === 'bleed' ? 'Bled out' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
+    const cause = info.type === 'taken' ? 'Taken alive by a Gleaner' : info.type === 'fall' ? 'Fell from its grip' : info.type === 'beam' || info.type === 'heat' ? 'Burned by a heat ray' : info.type === 'stomp' ? 'Crushed underfoot' : info.type === 'rad' ? 'Cooked by a machine\'s radiation' : info.type === 'crush' ? 'Buried when a machine brought the building down' : info.type === 'bleed' ? 'Bled out' : info.type === 'choke' ? 'Choked in the black smoke' : info.from && info.from.netName ? (info.from.name ? 'Shot by ' + info.from.name : 'Killed') : info.from && info.from.isRival ? `Shot by ${info.from.name} of the ${info.from.F.n}` : 'Killed';
     const taken = info.type === 'taken' && !this.mission.pen && !this.tutorial; // a closed basket is not the end: you wake in the Pens
-    setTimeout(() => this.app.endRaid({ ok: false, cause, raid: this, taken }), 3200);
+    setTimeout(() => this.app.endRaid({ ok: false, cause, raid: this, taken, info }), 3200); // (info: what the report after a death is written from)
   }
   damageHuman(h, d, info) { h.takeDamage(d, info); }
 
@@ -211,7 +213,7 @@ export class Raid {
     else if (this.ow && shooter === this.player && this.coop) for (const q of this.coop.list) if (!q.dead && q.net && !q.safe && this.ow.foe(q)) testHuman(q); // other squads' players
     for (const r of this.rivals) { if (shooter.isRival && r.faction === shooter.faction) continue; testHuman(r); }
     _a.set(ox, oy, oz);
-    if (shooter.isPlayer) { for (const T of this.tripods) { const t = T.rayHit(_a, dir, best); if (t > 0) { best = t; kind = 'tripod'; target = T; } } for (const D of this.drones) { if (D.dead) continue; const t = D.rayHit(_a, dir, best); if (t > 0) { best = t; kind = 'drone'; target = D; } } }
+    if (shooter.isPlayer) { for (const T of this.tripods) { const t = T.rayHit(_a, dir, best); if (t > 0) { best = t; kind = 'tripod'; target = T; } } for (const D of this.drones) { if (D.dead) continue; const t = D.rayHit(_a, dir, best); if (t > 0) { best = t; kind = 'drone'; target = D; } } const ah = this.al.ray(_a, dir, best); if (ah) { best = ah.t; kind = 'alien'; target = ah.a; } }
     const hp = _b.set(ox + dir.x * best, oy + dir.y * best, oz + dir.z * best);
     if (tracer && muzzle) this.fx.tracer(muzzle, hp, shooter.isPlayer ? 0xffe2b0 : 0xffc890);
     if (this.coop && tracer && muzzle) this.coop.sendShot(muzzle, hp, wdef, !shooter.isPlayer);
@@ -222,6 +224,7 @@ export class Raid {
     if (kind === 'human') { const head = this._hy > 0.86; let dmg = wdef.dmg * fall * (head ? 2.1 : this._hy < 0.4 ? 0.8 : 1); if (!shooter.isPlayer && target.isPlayer) dmg *= 0.8; this.fx.impact(hp, _n.set(-dir.x, 0.3, -dir.z), 'flesh'); this.audio.play('impact_flesh', { pos: hp, max: 40 }); const was = target.dead; target.takeDamage(dmg, { type: 'bullet', from: shooter, head }); if (shooter.isPlayer) { this.hud.hitmarker(target.dead && !was, head); this.combatT = 10; } else if (target.isPlayer) { this.hud.damageFrom(shooter.pos); this.combatT = 10; } }
     else if (kind === 'tripod') { target.hit(hp, wdef.dmg * fall * (shooter.machMul || 1), wdef); this.hud.hitmarker(false); }
     else if (kind === 'drone') { target.hit(hp, wdef.dmg * fall); this.hud.hitmarker(target.dead); }
+    else if (kind === 'alien') { target.hit(hp, wdef.dmg * fall, shooter); this.hud.hitmarker(target.dead); }
     else if (kind) { this.fx.impact(hp, _n, 'concrete'); if (Math.random() < 0.7) this.audio.play(_hit.col && _hit.col.flag === 0 && Math.random() < 0.5 ? 'impact_metal' : 'impact_concrete', { pos: hp, max: 60, vol: 0.7 }); }
     // near miss on the player
     if (!shooter.isPlayer && kind !== 'human') { const p = this.player; const px = p.pos.x - ox, py = p.pos.y + 1.3 - oy, pz = p.pos.z - oz; const t = px * dir.x + py * dir.y + pz * dir.z; if (t > 0 && t < best) { const dx = px - dir.x * t, dy = py - dir.y * t, dz = pz - dir.z * t; if (dx * dx + dy * dy + dz * dz < 6) { this.audio.play('bullet_whiz', { vol: 0.8 }); this.combatT = Math.max(this.combatT, 6); this.hud.damageFrom(shooter.pos, true); } } }
@@ -243,8 +246,8 @@ export class Raid {
       else if (g.kind === 'decoy' || g.kind === 'smoke') { if (g.t > (g.kind === 'smoke' ? 22 : 17)) { this.gfx.scene.remove(g.mesh); this.gadgets.splice(i, 1); } }
       else if (g.kind === 'emp') {
         if (g.t > 0.7) { this.audio.play('emp_blast', { pos: p, max: 300 }); this.fx.explosion(p.clone().setY(1), 2.4, [0.35, 0.85, 1]); this.gfx.flash = 0.7; this.gfx.addShake(0.6);
-          let any = false; for (const T of this.tripods) { if (T.state === 'dead') continue; const d = Math.hypot(T.pos.x - p.x, T.pos.z - p.z); if (d < 30 * T.k) { if (!g.visual) T.stun(); any = true; } } if (!g.visual) for (const D of this.drones) if (!D.dead && D.pos.distanceTo(p) < 34) D.die();
-          this.toast(any ? 'Tripod stunned — its eye is open. FIRE.' : 'The pulse found nothing in range'); if (!g.visual) this.noise(p, 160, 1, null); this.gfx.scene.remove(g.mesh); this.gadgets.splice(i, 1); }
+          let any = false; for (const T of this.tripods) { if (T.state === 'dead') continue; const d = Math.hypot(T.pos.x - p.x, T.pos.z - p.z); if (d < 30 * T.k) { if (!g.visual) T.stun(); any = true; } } if (!g.visual) for (const D of this.drones) if (!D.dead && D.pos.distanceTo(p) < 34) D.die(); const small = this.al.emp(p, g.visual);
+          this.toast(any ? 'Tripod stunned — its eye is open. FIRE.' : small ? 'The pulse drops the small machines' : 'The pulse found nothing in range'); if (!g.visual) this.noise(p, 160, 1, null); this.gfx.scene.remove(g.mesh); this.gadgets.splice(i, 1); }
       } else { // flare
         if (Math.random() < dt * 40) this.fx.glow.spawn(p.x, 0.2, p.z, (Math.random() - 0.5) * 1.5, 2 + Math.random() * 3, (Math.random() - 0.5) * 1.5, 0.5, 0.5, 1, 0.25, 0.1, 0.9, -0.3, 2, 0.3);
         if (Math.random() < dt * 8) this.fx.smoke.spawn(p.x, 0.5, p.z, 0.5, 2, 0.3, 0.8, 4, 0.6, 0.3, 0.3, 0.3, 1.2, -0.1, 0.2);
@@ -407,6 +410,7 @@ export class Raid {
     if (!this.over) {
       for (const T of this.tripods) T.update(dt);
       for (const D of this.drones) D.update(dt);
+      this.al.update(dt);
       for (const r of this.rivals) r.update(dt);
       this._gadgets(dt); this._interact(dt); this.x.update(dt); if (this.ow) this.ow.update(dt);
       if (this.tut) this._tutorial(dt);
@@ -423,7 +427,7 @@ export class Raid {
       for (let i = this.tempFires.length - 1; i >= 0; i--) { const f = this.tempFires[i]; f.t -= dt; if (f.t <= 0) { f.on = false; this.tempFires.splice(i, 1); const k = this.world.fires.indexOf(f); if (k >= 0) this.world.fires.splice(k, 1); continue; } if (Math.hypot(f.x - p.pos.x, f.z - p.pos.z) < 1.2) p.takeDamage(14 * dt, { type: 'heat' }); }
       this._music(dt); this._ambience(dt); this._radio(dt);
     }
-    this.world.update(dt);
+    this.world.update(dt, this);
     this.cullT = (this.cullT || 0) - dt; if (this.cullT <= 0) { this.cullT = 0.2; this.world.cull(this.gfx.camera.position, this.gfx.fog.density); }
     this.fx.update(dt, this.gfx.camera, this.world, p.pos);
     // post fx state
@@ -453,17 +457,17 @@ export class Raid {
   // Result bookkeeping: what comes home.
   haul() {
     const p = this.player; const bag = p.bag.map((s) => ({ ...s }));
-    for (const w of p.weapons) { if (w.mag > 0) bagAdd(bag, w.def.ammo, w.mag, 999); }
+    for (const w of p.weapons) { if (w.mag > 0) bagAdd(bag, w.load || w.def.ammo, w.mag, 999); }
     const out = { bag, weapons: p.weapons.map((w) => w.def.item), value: bagValue(bag) };
     return this.loadout.kit ? stripKit(out, this.loadout.kit) : out; // a scavenger kit's own things are handed back at the hatch: only what was found comes home
   }
   // what is on the runner right now, by item ({ id: n }): the pack, both weapons and the rounds in them
-  carried() { const p = this.player, t = {}; for (const s of p.bag) t[s.id] = (t[s.id] || 0) + s.n; for (const w of p.weapons) { t[w.def.item] = (t[w.def.item] || 0) + 1; if (w.mag > 0) t[w.def.ammo] = (t[w.def.ammo] || 0) + w.mag; } return t;
+  carried() { const p = this.player, t = {}; for (const s of p.bag) t[s.id] = (t[s.id] || 0) + s.n; for (const w of p.weapons) { t[w.def.item] = (t[w.def.item] || 0) + 1; if (w.mag > 0) { const am = w.load || w.def.ammo; t[am] = (t[am] || 0) + w.mag; } } return t;
   }
   dispose() {
     if (this.coop && !this.over) this.coop.leave('left'); if (this.coop) this.coop.disposeAll(); if (this.ow) this.ow.dispose();
     this.disposed = true; this.hud.end(); this.audio.stopAllLoops(); this.gfx.onThunder = null;
-    for (const t of this.tripods) t.dispose(); for (const d of this.drones) d.dispose(); for (const r of this.rivals) r.dispose(); for (const g of this.gadgets) this.gfx.scene.remove(g.mesh); for (const g of this.dynamic) this.gfx.scene.remove(g);
+    for (const t of this.tripods) t.dispose(); for (const d of this.drones) d.dispose(); this.al.dispose(); for (const r of this.rivals) r.dispose(); for (const g of this.gadgets) this.gfx.scene.remove(g.mesh); for (const g of this.dynamic) { this.gfx.scene.remove(g); if (g.isInstancedMesh) g.dispose(); } // (the Pens rows: their instance buffer is theirs, the figure geometry is shared)
     this.x.dispose(); if (this.player) this.player.dispose(); if (this.world) this.world.dispose(); this.fx.clear();
     const u = this.gfx.fu; u.damage.value = 0; u.low.value = 0; u.heat.value = 0; u.scope.value = 0;
   }

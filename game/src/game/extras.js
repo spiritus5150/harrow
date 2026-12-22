@@ -4,12 +4,16 @@ import * as THREE from 'three';
 import { Human } from './character.js';
 import { Tripod, Drone } from './tripod.js';
 import { mulberry32 } from './world.js';
+import { maskUse } from './aliens.js';
 
 const _v = new THREE.Vector3();
 const VEHICLES = new Set(['car_sedan', 'car_hatch', 'car_suv', 'car_pickup', 'van', 'truck', 'bus', 'military_truck', 'car_wreck']);
 const ALARMED = new Set(['car_sedan', 'car_hatch', 'car_suv', 'car_pickup', 'van']);
 export const TIERS = [25, 50, 75, 100];
-export const TIER_NAMES = ['', 'THE STREET IS STIRRING', 'MACHINES CONVERGING', 'THE DISTRICT IS AWAKE', 'THE SWEEP COMES EARLY'];
+// black smoke: metres across at the burst and when spread, seconds to spread and to last, seconds before it bites (arm) and
+// of held breath (grace), health a second after that, seconds one mask buys, how high it reaches, how fast steam clears it
+export const PALL = { r0: 3, r1: 11, grow: 5, life: 40, arm: 0.8, grace: 1.6, dmg: 11, mask: 9, top: 2.2, steam: 7 };
+export const TIER_NAMES =['', 'THE STREET IS STIRRING', 'MACHINES CONVERGING', 'THE DISTRICT IS AWAKE', 'THE SWEEP COMES EARLY'];
 
 // Someone freed from a basket: lands, gets their legs back, runs for the nearest hatch and is gone.
 class Civ {
@@ -30,7 +34,7 @@ class Civ {
 export class Extras {
   constructor(raid) {
     this.raid = raid; const m = raid.mission; this.attention = m.attention || 0; this.tier = 0; this.fired = {}; this.convergeCd = 0; this.lastLoud = new THREE.Vector3(); this.loudSet = false;
-    this.clouds = []; this.ringers = []; this.civs = []; this.spots = []; this.breath = 100; this.exposure = 0; this.gasp = 0; this.barOn = false; this.hideLabel = null;
+    this.clouds = []; this.ringers = []; this.civs = []; this.spots = []; this.breath = 100; this.exposure = 0; this.gasp = 0; this.barOn = false; this.hideLabel = null; this.air = 1; this.maskT = 0;
     let w = m.weather; if (!w) { if (raid.tutorial) w = 'clear'; else { const r = mulberry32((raid.seed | 0) * 13 + 5)(); w = r < 0.2 ? 'rain' : r < 0.36 ? 'fog' : 'clear'; } }
     this.weather = w; this.noiseMul = 1; this.sightMul = w === 'fog' ? 0.6 : 1;
   }
@@ -45,7 +49,7 @@ export class Extras {
     for (const p of W.places) { if (VEHICLES.has(p.model)) this.spots.push({ x: p.x, z: p.z, kind: 'car', r: p.model === 'truck' || p.model === 'bus' || p.model === 'military_truck' ? 4.4 : 3.1, alarm: ALARMED.has(p.model), used: false }); else if (p.model === 'dumpster') this.spots.push({ x: p.x, z: p.z, kind: 'bin', r: 2.4 }); }
     for (const c of W.loot) if (c.kind === 'locker') this.spots.push({ x: c.x, z: c.z, kind: 'locker', r: 2.0 });
   }
-  nearSpot(pos, alarmOnly) { let best = null, bd = 1e9; for (const s of this.spots) { if (alarmOnly && (!s.alarm || s.used)) continue; const d = Math.hypot(s.x - pos.x, s.z - pos.z); if (d < s.r && d < bd) { bd = d; best = s; } } return best; }
+  nearSpot(pos, alarmOnly) { let best = null, bd = 1e9; for (const s of this.spots) { if (s.burned || (alarmOnly && (!s.alarm || s.used))) continue; const d = Math.hypot(s.x - pos.x, s.z - pos.z); if (d < s.r && d < bd) { bd = d; best = s; } } return best; }
 
   // ------------------------------------------------------------ attention
   get tierNow() { let t = 0; for (let i = 0; i < TIERS.length; i++) if (this.attention >= TIERS[i]) t = i + 1; return t; }
@@ -79,11 +83,31 @@ export class Extras {
   cloud(p) { this.clouds.push({ x: p.x, y: 2.2, z: p.z, r: 7.5, t: 22, e: 0 }); this.raid.audio.play('flare_ignite', { pos: p, max: 60, rate: 0.7 }); }
   // does smoke lie across this sight line?
   blocks(ax, ay, az, bx, by, bz) {
-    for (const c of this.clouds) { if (c.t < 1.5 || c.e < 1.2) continue; const dx = bx - ax, dy = by - ay, dz = bz - az; const l2 = dx * dx + dy * dy + dz * dz || 1; let t = ((c.x - ax) * dx + (c.y - ay) * dy + (c.z - az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; const px = ax + dx * t - c.x, py = ay + dy * t - c.y, pz = az + dz * t - c.z; if (px * px + py * py * 0.5 + pz * pz < c.r * c.r * 0.72) return true; }
+    for (const c of this.clouds) { if (c.t < 1.5 || c.e < 1.2) continue; const dx = bx - ax, dy = by - ay, dz = bz - az; const l2 = dx * dx + dy * dy + dz * dz || 1; let t = ((c.x - ax) * dx + (c.y - ay) * dy + (c.z - az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; const px = ax + dx * t - c.x, py = ay + dy * t - c.y, pz = az + dz * t - c.z; if (c.pall && py > 1.4) continue; /* (black smoke lies low: a line that stays above it is clear) */ if (px * px + py * py * 0.5 + pz * pz < c.r * c.r * 0.72) return true; }
     return false;
   }
+  // ---- the Pall: a Censer's black smoke. Heavier than air: it spreads along the ground, fills ground floors and stays
+  // under head height of the first storey. It blocks sight like any smoke, chokes whoever breathes it, and is blown
+  // off by a Tripod's steam. (e: seconds already burnt, for someone who joins late)
+  pall(p, e = 0) { const P = PALL; this.clouds.push({ x: p.x, y: 1.2, z: p.z, r: P.r0, t: P.life - e, e, pall: true }); const R = this.raid; _v.set(p.x, 0.5, p.z); if (e > 1) return; R.audio.thud(_v, { max: 200, rate: 1.3, vol: 0.7 }); R.audio.whine(_v, { nz: 1, n0: 2600, n1: 500, nt: 'lowpass', dur: 3.5, max: 130, vol: 0.9 }); R.fx.dust(_v, 3, 10, 0.1); if (Math.hypot(R.player.pos.x - p.x, R.player.pos.z - p.z) < 30 && !R.player.dead) R.hud.warn('BLACK SMOKE — GET UP HIGH', 3); if (!this.fired.pall && !R.mission.silent && Math.hypot(R.player.pos.x - p.x, R.player.pos.z - p.z) < 60) { this.fired.pall = true; R.radio([['tomas', 'Black smoke. Don\'t breathe it — it sits low, so climb. Stairs, a roof, a bank, anything. A wet rag over your face buys you seconds, no more.']]); } }
+  inPall(pos) { if (pos.y > PALL.top) return null; for (const c of this.clouds) if (c.pall && c.e > PALL.arm && c.t > 1 && Math.hypot(c.x - pos.x, c.z - pos.z) < c.r * 0.92) return c; return null; }
+  _pall(dt) {
+    const R = this.raid, p = R.player, fx = R.fx, P = PALL; let any = false;
+    for (const c of this.clouds) { if (!c.pall) continue; any = true; c.r = P.r0 + (P.r1 - P.r0) * Math.min(1, c.e / P.grow) * Math.min(1, c.t / 4);
+      for (const T of R.tripods) if (T.state !== 'dead' && T.state !== 'stunned' && Math.hypot(T.pos.x - c.x, T.pos.z - c.z) < c.r + 9) { c.t -= dt * P.steam; if (Math.random() < dt * 14) { const a = Math.random() * 6.283, r = Math.random() * c.r; fx.smoke.spawn(c.x + Math.cos(a) * r, 0.5, c.z + Math.sin(a) * r, 0, 2.5 + Math.random() * 2, 0, 2.5, 1.6, 0.85, 0.87, 0.9, 0.35, 2.5, 0, 0.2); } }
+      const dp = Math.hypot(p.pos.x - c.x, p.pos.z - c.z); if (dp > 170) continue; const n = dt * (c.t > 6 ? 30 : 9) * (dp > 70 ? 0.4 : 1); for (let k = Math.random() < n % 1 ? Math.ceil(n) : Math.floor(n); k > 0; k--) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * c.r; fx.smoke.spawn(c.x + Math.cos(a) * r, 0.2 + Math.random() * Math.random() * 2.3, c.z + Math.sin(a) * r, Math.cos(a) * 0.5, 0.02, Math.sin(a) * 0.5, 4.2 + Math.random() * 2, 3.6, 0.035, 0.03, 0.04, 0.82, 0.5, -0.01, 0.5); } }
+    if (!any && this.air >= 1 && !(this.maskT > 0)) return;
+    // me: a few breaths of grace, then it hurts. A mask is more breaths.
+    const c = !p.dead && !p.safe && !p.caged && !p.downed ? this.inPall(p.pos) : null; // (down, you are under the worst of it and breathing shallow: the smoke does not finish you, and you get up with a breath in you)
+    if (c) { if (!(this.maskT > 0) && this.air <= 0.5 && maskUse(p)) { this.maskT = P.mask; R.toast('Mask on. It will not last.'); R.audio.play('cloth_move', { vol: 0.9 }); R.hud.dirty = true; }
+      if (this.maskT > 0) { this.maskT -= dt; R.hud.warn('BLACK SMOKE — MASK ' + Math.ceil(this.maskT) + 's', 0.4, true); if (this.maskT <= 0) R.toast('The mask is soaked through'); }
+      else { this.air = Math.max(0, this.air - dt / P.grace); R.hud.warn(this.air > 0 ? 'BLACK SMOKE — GET UP HIGH' : 'CHOKING — CLIMB OUT OF IT', 0.4, true); if (this.air <= 0) { p.takeDamage(P.dmg * dt, { type: 'choke' }); this.coughT = (this.coughT || 0) - dt; if (this.coughT <= 0) { this.coughT = 1.3; R.audio.play('hurt_thud', { vol: 0.5, rate: 1.5 }); R.noise(p.pos, 22, 0.25, p); R.gfx.addShake(0.12); } } } }
+    else { this.air = Math.min(1, this.air + dt / 3); if (this.maskT > 0 && !any) this.maskT = 0; }
+    // everyone else on the ground breathes it too (host): they run, or they drop
+    if (!R.isGuest) { this.pallT = (this.pallT || 0) - dt; if (this.pallT <= 0) { this.pallT = 0.5; for (const v of R.rivals) { if (v.dead || v.caged || v.grabbed) continue; const k = this.inPall(v.pos); if (!k) continue; R.damageHuman(v, P.dmg * 0.3, { type: 'choke' }); if (!v.dead && v.state !== 'flee') v.flee(k); } } }
+  }
   _clouds(dt) {
-    const fx = this.raid.fx; for (let i = this.clouds.length - 1; i >= 0; i--) { const c = this.clouds[i]; c.t -= dt; c.e += dt; if (c.t <= 0) { this.clouds.splice(i, 1); continue; }
+    const fx = this.raid.fx; this._pall(dt); for (let i = this.clouds.length - 1; i >= 0; i--) { const c = this.clouds[i]; c.t -= dt; c.e += dt; if (c.t <= 0) { if (c.pall) { const W = this.raid.world; if (W.addAsh) W.addAsh(c.x, c.z, Math.max(c.r, (PALL.r0 + (PALL.r1 - PALL.r0) * Math.min(1, c.e / PALL.grow)) * 0.75)); } /* (where black smoke lay, black powder lies: every device settles its own) */ this.clouds.splice(i, 1); continue; } if (c.pall) continue;
       const n = c.t > 3 ? dt * 26 : dt * 6; for (let k = Math.random() < n % 1 ? Math.ceil(n) : Math.floor(n); k > 0; k--) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * c.r * Math.min(1, c.e / 2.5) * 0.85; fx.smoke.spawn(c.x + Math.cos(a) * r, 0.4 + Math.random() * 3.2, c.z + Math.sin(a) * r, (Math.random() - 0.5) * 0.6, 0.15 + Math.random() * 0.3, (Math.random() - 0.5) * 0.6, 3.2 + Math.random() * 1.8, 3.2, 0.62, 0.63, 0.62, 0.55, 0.7, -0.02, 0.3); } }
   }
 

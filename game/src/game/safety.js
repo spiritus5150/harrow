@@ -7,6 +7,14 @@ import { ITEMS } from './data.js';
 // and the kit's own things are handed back at the hatch (found loot is yours).
 export const SCAV_KIT = { w: ['pistol'], bag: [['a9', 18], ['bandage', 1]], knife: 2 };
 export const kitTally = (k = SCAV_KIT) => { const t = {}; for (const [id, n] of k.bag) t[id] = (t[id] || 0) + n; return t; };
+// The same kit in a Raid (the old Scavenger run, now this): the server says what is in it, writes down what is owed back,
+// takes that out of whatever the run banks, and never insures it. cool: ms between kit runs; day: runs a Pacific day;
+// pts: what a kit run's banked points count for where runners can shoot each other; prot: seconds nobody can hurt a kit
+// runner fresh off the tunnel (it ends the moment they fire).
+export const RAIDKIT = { cool: 10 * 60000, day: 8, pts: 0.5, prot: 12 };
+// the kit as the server sent it, checked (weapons this build knows, real items, sane counts), or this build's own if it is not usable
+export function raidKit(k, weapons) { if (!k || typeof k !== 'object' || !Array.isArray(k.w) || !Array.isArray(k.bag)) return SCAV_KIT; const w = k.w.filter((x) => typeof x === 'string' && Object.hasOwn(weapons, x)).slice(0, 2), bag = k.bag.filter((x) => Array.isArray(x) && typeof x[0] === 'string' && Object.hasOwn(ITEMS, x[0]) && x[1] > 0 && x[1] <= 99).slice(0, 8).map((x) => [x[0], Math.floor(x[1])]); return w.length ? { w, bag, knife: Math.max(0, Math.min(5, k.knife | 0)) } : SCAV_KIT; }
+export const kitOwed = (k = SCAV_KIT, items = ITEMS) => { const t = kitTally(k); for (const id in items) if (items[id].weapon && k.w.includes(items[id].weapon)) t[id] = (t[id] || 0) + 1; return t; };
 // what comes home from a kit run: the haul less the kit's own worth of each thing, and less one of each kit weapon
 export function stripKit(haul, kit) {
   const owe = { ...(kit.bag || {}) }, bag = []; for (const s of haul.bag) { const k = Math.min(s.n, owe[s.id] || 0); if (k) owe[s.id] -= k; if (s.n - k > 0) bag.push({ id: s.id, n: s.n - k }); }

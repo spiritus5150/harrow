@@ -44,7 +44,7 @@ const PORT = process.env.PORT || 8099; let fails = 0; const ok = (c, msg, extra)
     const n = W.nodes[Math.floor(W.nodes.length / 2)], V = pl.pos.constructor, AMR = { tripodMul: 1 }, CARB = { tripodMul: 0.06 }, out = {}; let horns = 0, thuds = 0, clangs = 0; const h0 = A.horn.bind(A), t0 = A.thud.bind(A), c0 = A.clang.bind(A); A.horn = (...x) => { horns++; return h0(...x); }; A.thud = (...x) => { thuds++; return t0(...x); }; A.clang = (...x) => { clangs++; return c0(...x); };
     const mk = (boss, id, dx) => { const t = new T(r, { x: n.x + dx, z: n.z, links: [] }, { id, boss }); t._see = () => 0; r.tripods.push(t); return t; }, step = (k) => { for (let i = 0; i < k; i++) { r.update(1 / 30); a.input.endFrame(); } };
     pl.hp = pl.maxHp = 100; pl.dead = false; pl.indoor = null; pl.pos.set(n.x + 70, 0, n.z); const base = mk(undefined, 31, 400), col = mk('colossus', 32, 0); step(30);
-    const leg = (t, i) => t.legs[i].ch.pts[8].clone(), ray = (t, i) => { const q = leg(t, i), o = new V(q.x + 30, q.y, q.z + 3); return t.rayHit(o, q.clone().sub(o).normalize(), 200); };
+    const leg = (t, i) => t.legs[i].ch.pts[8].clone(), ray = (t, i) => { const q = leg(t, i), dx = q.x - t.pos.x, dz = q.z - t.pos.z, dl = Math.hypot(dx, dz) || 1, o = new V(q.x - dz / dl * 30, q.y, q.z + dx / dl * 30); return /* across the knee, side-on, so the shot cannot go on into the hull behind it */ t.rayHit(o, q.clone().sub(o).normalize(), 200); };
     // an ordinary machine: no armour, no stages, the same damage as ever, and bullets still pass between its legs
     out.base = { arm: base.arm === undefined && base.armour === undefined && base.phase === undefined, hull: base.hit(base.pos.clone(), 260, AMR), hp: base.maxHp - base.hp, legRay: ray(base, 0), rage: base.rage, bar: !document.getElementById('bossbar') || document.getElementById('bossbar').textContent.includes('COLOSSUS') };
     out.arrive = { horns, bar: (document.getElementById('bossbar') || {}).textContent || '' };
@@ -93,7 +93,7 @@ const PORT = process.env.PORT || 8099; let fails = 0; const ok = (c, msg, extra)
     await H.evaluate(() => { const t = window.__b; t.coreHit = t.coreCap; }); await Wt(H, () => window.__b.core <= 0 && window.__b.phase === 2, null, 30000); await Wt(G, () => window.__b.core <= 0 && window.__b.phase === 2 && window.__b.arm[0] === 168, null, 30000);
     const g2 = await G.evaluate(() => ({ arm: window.__b.arm.slice(), phase: window.__b.phase, state: window.__b.state, bands: window.__b.armour.shown.slice() })); await H.evaluate(() => window.__b.die()); await Wt(G, () => window.__b.state === 'dead');
     console.log(JSON.stringify({ g0, g1, h1, g2 }));
-    ok(g0.puppet && g0.variant === 'colossus' && g0.arm.join() === '280,280,280' && g0.row === 20, 'co-op: the guest gets the boss as a puppet with its armour on the end of the snapshot row', g0);
+    ok(g0.puppet && g0.variant === 'colossus' && g0.arm.join() === '280,280,280' && g0.row === 21, 'co-op: the guest gets the boss as a puppet with its armour (and after it the one presence-flag field) on the end of the snapshot row', g0);
     ok(g1.arm.join() === '0,280,280' && g1.state !== 'stunned' && h1.lost >= 1040 && h1.by, 'co-op: the guest\'s reported hits strip a leg and wound the open core on the host, credited to the guest', [g1, h1]);
     ok(g2.phase === 2 && g2.arm.join() === '168,168,280' && g2.bands[0] > 0 && g2.bands[0] < 6 && g2.state !== 'stunned', 'co-op: the guest sees it rise, regrow and go up a stage', g2); }
   await b2.close();

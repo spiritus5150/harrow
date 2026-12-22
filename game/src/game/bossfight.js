@@ -22,13 +22,13 @@ export const STAGE = {
   slamR: 15, slam: 34, // rising slam: metres per unit of size, damage at the centre (+8 a stage)
   max: 3,
 };
-const _p = new THREE.Vector3(), _white = new THREE.Color(0xffffff), _c = new THREE.Color(), UPV = new THREE.Vector3(0, 1, 0), SPARK = [1, 0.72, 0.3], ROMAN = ['I', 'II', 'III'];
+const _p = new THREE.Vector3(), _c = new THREE.Color(), UPV = new THREE.Vector3(0, 1, 0), SPARK = [1, 0.72, 0.3], ROMAN = ['I', 'II', 'III'];
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const coreAt = (T, out) => out.set(0, -2.7, 0.2).applyMatrix4(T.hull.matrixWorld);
 
 export function bossInit(T, BV) {
   T.armMax = Math.round(BV.hp * STAGE.armK); T.arm = [T.armMax, T.armMax, T.armMax]; T.bands = null; T.phase = 1; T.core = 0; T.coreHit = 0; T.coreCap = BV.hp * STAGE.cap; T.coreK = 0; T.hornT = 0.8; T.armFlash = 0; T.lastHit = null; T.felledBy = ''; T.riseWarn = false; T.hintT = 0;
-  const m = T.armMat = Mats.alien_joint.clone(); m.color.setHex(BV.tint).lerp(_white, 0.3); m.metalness = 0.65; m.roughness = 0.42; m.emissive = new THREE.Color(BV.eye); m.emissiveIntensity = 0.35; T.armour = new LegArmour(T.group, m);
+  const m = T.armMat = Mats.alien_joint.clone(); m.color.setHex(BV.tint); m.metalness = 0.65; m.roughness = 0.42; m.emissive = new THREE.Color(BV.eye); m.emissiveIntensity = 0.1; /* (the boss's own colour, barely lit: lightened toward white and glowing, the plating read as pastel) */ T.armour = new LegArmour(T.group, m);
   const cm = T.coreMat = Mats.emit_cyan.clone(); cm.emissive.setHex(0xffb24a); cm.emissiveIntensity = 9; T.coreM = coreMesh(cm); T.coreM.position.set(0, -2.7, 0.2); T.coreM.visible = false; T.hull.add(T.coreM);
   _c.setHex(BV.eye); T.barCol = '#' + _c.getHexString();
 }
@@ -112,7 +112,7 @@ export function bossFrame(T, dt) {
     if (live && dp < 200 && Math.random() < dt * 22) { coreAt(T, _p); raid.fx.glow.spawn(_p.x + (Math.random() - 0.5) * 2 * k, _p.y - k, _p.z + (Math.random() - 0.5) * 2 * k, 0, -4, 0, 0.12, 0.7, 1, 0.7, 0.3, 1, 0, 5, 0.3); } }
   if (open && T.core <= STAGE.close && !T.riseWarn) { T.riseWarn = true; A.play('tripod_charge', { pos: T.pos, max: 420, jitter: 0, rate: 0.7 }); if (dp < STAGE.slamR * k + 12 && !lp.indoor) raid.hud.warn('IT IS GETTING UP — GET CLEAR', 1.6); }
   // plating: a flash when struck, and each band that lets go (or grows back) is seen and heard where it was
-  T.armFlash = Math.max(0, T.armFlash - dt * 5); T.armMat.emissiveIntensity = 0.35 + 2.6 * T.armFlash;
+  T.armFlash = Math.max(0, T.armFlash - dt * 5); T.armMat.emissiveIntensity = 0.1 + 2.6 * T.armFlash;
   const sh = T.armour.shown; if (!T.bands) T.bands = sh.slice();
   for (const L of T.legs) { const n = sh[L.i], was = T.bands[L.i]; if (n === was) continue; T.bands[L.i] = n; const P = L.ch.pts[BAND_AT[Math.min(n, was)]];
     if (n < was) { const last = n === 0; raid.fx.sparks(P, last ? 30 : 14, SPARK, true); A.clang(P, last ? { rate: 0.45, dur: 1, vol: 1.4, max: 460 } : { rate: 0.7, dur: 0.5, vol: 1.1, max: 320 }); if (last) { A.play('impact_metal', { pos: P, max: 280, vol: 1, rate: 0.7 }); if (dp < 70) raid.gfx.addShake(0.25); } }

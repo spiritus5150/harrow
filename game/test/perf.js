@@ -5,8 +5,8 @@ const PORT = process.env.PORT || 8099; const list = process.argv.slice(2).map(Nu
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   for (const mi of list) { const p = await b.newPage({ viewport: { width: 852, height: 393 } }); p.on('pageerror', (e) => console.log('ERR', e.message));
-    await p.goto(`http://localhost:${PORT}/index.html?p=perf`); await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 });
-    await p.evaluate((mi) => { const a = window.__app; a.save.reset(); const S = a.save.data; S.started = true; S.equip.w1 = 'w_carbine'; a.gfx.setQuality(+(new URLSearchParams(location.search).get('q') || 1)); a.deploy(window.__dbg.MISSIONS[mi]); }, mi);
+    await p.goto(`http://localhost:${PORT}/index.html?p=perf${process.env.NOBLEAK ? '&nobleak=1' : ''}`); /* NOBLEAK=1: without bleak.js's dressing, for a before/after on the same SEED */ await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 });
+    await p.evaluate((mi) => { const a = window.__app; a.save.reset(); const S = a.save.data; S.started = true; S.equip.w1 = 'w_carbine'; a.gfx.setQuality(+(new URLSearchParams(location.search).get('q') || 1)); a.deploy(window.__dbg.MISSIONS[mi[0]], mi[1] ? { seed: mi[1] } : {}); }, [mi, +(process.env.SEED || 0)]);
     await p.waitForFunction(() => window.__app.mode === 'raid', null, { timeout: 300000 }); await p.waitForTimeout(1500);
     const r = await p.evaluate(() => { const a = window.__app, r = a.raid, g = a.gfx, R = g.renderer; a.mode = 'probe'; r.player.maxHp = r.player.hp = 1e6; g.autoScale = false;
       const out = { mission: r.mission.id, env: g.envName, tripods: r.tripods.length, rivals: r.rivals.length, drones: r.drones.length };

@@ -100,6 +100,34 @@ export class AudioEngine {
     const n = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(); n.buffer = this._noiseBuf(); nf.type = 'highpass'; nf.frequency.value = 2400; ng.gain.setValueAtTime(0.5, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.07); n.connect(nf); nf.connect(ng); ng.connect(v.out); n.start(t, Math.random() * 0.5, 0.1);
     setTimeout(() => { try { v.out.disconnect(); } catch (e) { /* gone */ } }, (dur + 0.4) * 1000);
   }
+  // the support machines' voices (aliens.js): one swept oscillator and/or a swept band of noise. A whistle, a hiss, a grinding, a chirr.
+  whine(pos, o = {}) {
+    const v = this._voice(pos, o.max ?? 160, (o.vol ?? 1) * 0.4, 0); if (!v) return; const c = this.ctx, t = v.t, dur = o.dur ?? 0.6, g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + Math.min(0.05, dur * 0.2)); g.gain.setValueAtTime(1, t + dur * 0.6); g.gain.linearRampToValueAtTime(0, t + dur); g.connect(v.out);
+    if (o.f0) { const os = c.createOscillator(), og = c.createGain(); og.gain.value = o.type && o.type !== 'sine' ? 0.4 : 1; os.type = o.type || 'sine'; os.frequency.setValueAtTime(o.f0, t); os.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1 || o.f0), t + dur); if (o.trem) { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = o.trem; lg.gain.value = o.f0 * 0.06; l.connect(lg); lg.connect(os.frequency); l.start(t); l.stop(t + dur + 0.05); } os.connect(og); og.connect(g); os.start(t); os.stop(t + dur + 0.05); }
+    if (o.nz) { const n = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(); n.buffer = this._noiseBuf(); n.loop = true; nf.type = o.nt || 'bandpass'; nf.Q.value = o.q ?? 1.2; nf.frequency.setValueAtTime(o.n0 || 800, t); nf.frequency.exponentialRampToValueAtTime(Math.max(30, o.n1 || o.n0 || 800), t + dur); ng.gain.value = o.nz; n.connect(nf); nf.connect(ng); ng.connect(g); n.start(t, Math.random() * 0.5); n.stop(t + dur + 0.05); }
+    setTimeout(() => { try { v.out.disconnect(); } catch (e) { /* gone */ } }, (dur + 0.5) * 1000);
+  }
+  // ---- Tripod horn phrases that mean something (they sit on top of the sampled horn, never replace it): 'found' two rising notes, 'lost' one long
+  // falling note, 'calling' three short blasts on one note, 'answer' the single low note of the machine that heard. The boss horn's brass, a fourth up and shorter.
+  call(pos, kind, o = {}) {
+    const P = { found: [[0, 0.55, 1, 1], [0.6, 1.3, 1.335, 1.335]], lost: [[0, 2.6, 1.19, 0.75]], calling: [[0, 0.42, 1.12, 1.12], [0.62, 0.42, 1.12, 1.12], [1.24, 0.7, 1.12, 1.12]], answer: [[0, 1.5, 0.75, 0.75]] }[kind]; if (!P) return;
+    const v = this._voice(pos, o.max ?? 520, (o.vol ?? 1) * 0.34, 0); if (!v) return; const c = this.ctx, t0 = v.t + (o.delay || 0) + Math.min(1.5, v.d / 343), f0 = 82.4 * (o.rate ?? 1); let end = 0;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.value = 1700 - 1200 * v.far; lp.connect(v.out);
+    for (const [at, dur, m0, m1] of P) { const t = t0 + at, g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + Math.min(0.12, dur * 0.3)); g.gain.setValueAtTime(1, t + dur * 0.75); g.gain.linearRampToValueAtTime(0, t + dur); g.connect(lp); end = Math.max(end, at + dur);
+      for (const [m, a, det] of [[1, 0.5, 0], [1.5, 0.22, 6], [2, 0.2, -5]]) { const os = c.createOscillator(), og = c.createGain(); os.type = 'sawtooth'; os.detune.value = det; os.frequency.setValueAtTime(f0 * m * m0, t); os.frequency.linearRampToValueAtTime(f0 * m * m1, t + dur); og.gain.value = a; os.connect(og); og.connect(g); os.start(t); os.stop(t + dur + 0.05); } }
+    setTimeout(() => { try { v.out.disconnect(); } catch (e) { /* gone */ } }, ((o.delay || 0) + end + 2.2) * 1000);
+  }
+  // bursts of shaped noise for the machines' smaller sounds. kind 'rattle': loose things shaken by a footfall (a scatter of bright ticks, more of them the
+  // closer the foot, o.amt 0..1); 'hiss': a hurt machine venting; 'scrape': an arm dragged along a roof or feeling round a window frame
+  rasp(pos, kind, o = {}) {
+    const amt = Math.min(1, o.amt ?? 1), v = this._voice(pos, o.max ?? (kind === 'hiss' ? 240 : 60), (o.vol ?? 1) * (kind === 'rattle' ? 0.3 * amt : 0.4), 0); if (!v) return; const c = this.ctx;
+    const burst = (t, dur, type, f0, f1, q, a) => { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this._noiseBuf(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(a, t + Math.min(0.03, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.001, t + dur); s.connect(f); f.connect(g); g.connect(v.out); s.start(t, Math.random() * 0.4, Math.min(0.55, dur + 0.02)); };
+    if (kind === 'rattle') { const n = 4 + Math.floor(amt * 9); for (let i = 0; i < n; i++) { const f = 1800 + Math.random() * 4200; burst(v.t + 0.04 + Math.random() * 0.5 * (0.4 + amt), 0.05, 'bandpass', f, f, 7, 0.9 * (1 - 0.6 * i / n)); } }
+    else if (kind === 'hiss') { burst(v.t, 0.5, 'highpass', 5200, 2600, 0.7, 0.9); burst(v.t + 0.3, 0.5, 'highpass', 3000, 1800, 0.7, 0.5); }
+    else { burst(v.t, 0.5, 'bandpass', 420 + Math.random() * 200, 1500, 5, 1); burst(v.t + 0.12, 0.4, 'bandpass', 2600, 900, 9, 0.5); }
+    setTimeout(() => { try { v.out.disconnect(); } catch (e) { /* gone */ } }, 1900);
+  }
+  rattle(pos, amt) { this.rasp(pos, 'rattle', { amt }); } hiss(pos, o) { this.rasp(pos, 'hiss', o); } scrape(pos, o) { this.rasp(pos, 'scrape', o); }
   // persistent loop keyed by id
   loop(id, name, vol = 1, pos = null, max = 60, rate = 1) {
     if (!this.ctx) return;

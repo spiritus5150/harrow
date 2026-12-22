@@ -5,8 +5,10 @@ import * as THREE from 'three';
 
 const B = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, L3: 10, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 // in play: button -> action (LT and the sticks are handled apart)
-const PLAY = { [B.RT]: 'fire', [B.A]: 'interact', [B.B]: 'crouch', [B.X]: 'reload', [B.Y]: 'swap', [B.LB]: 'gadget', [B.RB]: 'heal', [B.L3]: 'sprint', [B.R3]: 'hail', [B.UP]: 'ping', [B.DOWN]: 'gsel', [B.LEFT]: 'hide', [B.RIGHT]: 'bag', [B.BACK]: 'bag', [B.START]: 'pause' };
-export const PAD_HELP = 'Controller — left stick move (click to sprint), right stick look, LT aim, RT fire, A use (hold), B crouch, X reload, Y swap weapon, LB throw, RB medical, D-pad: up ping, down next throwable, left hide, right pack. Start pauses. In menus: D-pad or stick to move, A select, B back, right stick scrolls.';
+// two buttons do one thing on a tap and another when held: [tap, held 0.4 s]. The tap is sent when the button comes up.
+const HOLD = { [B.X]: ['reload', 'magcheck'], [B.BACK]: ['wounds', 'map'] }, HOLD_T = 0.4;
+const PLAY = { [B.RT]: 'fire', [B.A]: 'interact', [B.B]: 'crouch', [B.Y]: 'swap', [B.LB]: 'gadget', [B.RB]: 'heal', [B.L3]: 'sprint', [B.R3]: 'hail', [B.UP]: 'ping', [B.DOWN]: 'gsel', [B.LEFT]: 'hide', [B.RIGHT]: 'bag', [B.START]: 'pause' };
+export const PAD_HELP = 'Controller — left stick move (click to sprint), right stick look, LT aim, RT fire, A use (hold), B crouch, X reload (hold X to check the magazine), Y swap weapon, LB throw, RB medical (it picks the treatment), click the right stick for the call wheel, D-pad: up ping, down next throwable, left hide, right pack. Back (View) opens your wounds; hold it for the map, if you carry one. Start pauses. In menus: D-pad or stick to move, A select, B back, right stick scrolls.';
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _hit = {};
 const dz = (v, d) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d));
 // aim assist strength for the setting's four steps (off, low, medium, high); medium is what "on" used to be
@@ -16,7 +18,7 @@ export const assistSlow = (ang, k) => Math.max(0.25, 1 - 0.55 * (1 - ang / 0.15)
 
 export class Pad {
   constructor(app) {
-    this.app = app; this.active = false; this.connected = false; this.prev = []; this.navT = 0; this.navDir = null; this.focus = null; this.lastPt = null; this.lock = null; this.tv = false;
+    this.app = app; this.active = false; this.connected = false; this.prev = []; this.navT = 0; this.navDir = null; this.focus = null; this.lastPt = null; this.lock = null; this.tv = false; this.holdT = {};
     window.addEventListener('gamepadconnected', () => { this.seen = true; }); window.addEventListener('gamepaddisconnected', () => { this.seen = true; });
     document.addEventListener('visibilitychange', () => { if (!document.hidden && this.lock === 'lost') this.lock = null; });
   }
@@ -44,7 +46,7 @@ export class Pad {
     else if (this.playing) this.release();
     this.prev = b;
   }
-  release() { const I = this.app.input; this.playing = false; I.padMove = { x: 0, y: 0 }; I.padAim = false; for (const k in PLAY) I._release(PLAY[k]); }
+  release() { const I = this.app.input; this.playing = false; for (const i in HOLD) this.holdT[i] = -1; I.padMove = { x: 0, y: 0 }; I.padAim = false; for (const k in PLAY) I._release(PLAY[k]); }
 
   // ---------------------------------------------------------------- in play
   play(b, ax, hit, rel, dt) {
@@ -56,6 +58,8 @@ export class Pad {
     let fr = 1; const ak = assistK(S), T = ak ? this.target() : null;
     if (T) { fr = assistSlow(T.ang, ak); if (I.padAim && (rx || ry || m > 0.2)) { const pull = Math.min(1, dt * 5) * Math.min(0.9, 0.55 * ak); I.lookX += T.ax * pull; I.lookY -= T.ay * pull; } }
     const s = (I.sens || 1) * fr; I.lookX += curve(rx) * 2.9 * s * dt; I.lookY += curve(ry) * 1.9 * s * dt * (S.invertY ? -1 : 1);
+    { const T = this.holdT, now = performance.now(); // (timed by the clock, not by frames: a slow frame must not turn a hold into a tap)
+      for (const i in HOLD) { const h = HOLD[i]; if (b[+i]) { if (!this.prev[+i]) T[i] = now; else if (T[i] >= 0 && now - T[i] >= HOLD_T * 1000) { T[i] = -1; I._press(h[1]); I._release(h[1]); } } else if (this.prev[+i] && T[i] >= 0) { T[i] = -1; I._press(h[0]); I._release(h[0]); } } }
     for (const i in PLAY) { const a = PLAY[i]; if (hit(+i)) { I._press(a); if (a === 'sprint') this.sprinting = I.toggles.sprint; } else if (rel(+i)) I._release(a); }
   }
   // nearest hostile close to the crosshair, in view: slows the stick over them and, while aiming, leans toward them.

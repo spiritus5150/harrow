@@ -3,6 +3,8 @@
 import { ITEMS, RECIPES } from './data.js';
 import { OPEN_MAPS, MAP0, DISTRICTS, HQ_UP, ROOM, contractsFor, ptDay } from './opendata.js';
 import { genOf, genBonus, outNote, insure, insDied, insVoid, insPay } from './safety.js';
+import { Home, now } from './home.js';
+import { editBase, harvest, cleanCos, seedOf } from './hqbuild.js';
 
 export const ROAM_TIME = 86400; // no sweep: the clock only orders arrivals and events
 const MISSIONS = {};
@@ -17,7 +19,7 @@ export class LocalApi {
   constructor(save, me) { this.save = save; this.me = me; this.match = null; const S = save.data; const r = S.roam && typeof S.roam === 'object' ? S.roam : {}; S.roam = { ...r, stash: r.stash || {}, up: r.up || {}, room: r.room || {}, claimed: r.claimed || {}, banked: r.banked || 0 }; this.state = null; }
   get ok() { return true; }
   cap() { const s = this.save.data.roam; return HQ_UP.vault.cap[s.up.vault || 0] + genBonus(this.save.data.prestige).vault; }
-  view() { const s = this.save.data.roam, id = this.me(); return { members: [{ id }], stash: s.stash, up: s.up, rooms: { [id]: s.room }, pts: 0, banked: s.banked, cap: this.cap() }; }
+  view() { const s = this.save.data.roam, id = this.me(); return { members: [{ id }], stash: s.stash, up: s.up, rooms: { [id]: s.room }, base: s.base || null, pts: 0, banked: s.banked, cap: this.cap() }; }
   async call(op, b = {}) {
     const s = this.save.data.roam, st = s.stash, mid = this.match ? this.match.id : ''; const out = (x = {}) => { this.save.save(); return (this.state = { ok: true, squad: this.view(), me: { gen: genOf(this.save.data.prestige), ins: s.ins || null, out: s.out || null, claims: s.claims || [] }, ...x }); };
     switch (op) {
@@ -27,6 +29,11 @@ export class LocalApi {
       case 'insure': { const r = insure(s, s, String(b.match || ''), pairs(b.items)); return r.err ? r : out({ cost: r.cost }); }
       case 'ins_died': insDied(s, String(b.match || ''), 0); return out();
       case 'ins_void': insVoid(s, String(b.match || ''), pairs(b.items)); return out();
+      // the compound as a building (hqbuild.js): where the modules stand and how the place is painted. The same rules, costs
+      // and refunds as the game server's, paid from this save's stash.
+      case 'base': { const H = new Home(this.save), L = { ...s.up, ...H.state().lv }, seed = seedOf(H.d.pid), B = s.base && typeof s.base === 'object' ? s.base : (s.base = { plan: null, cos: cleanCos(null) });
+        if (b.a === 'harvest') { const r = harvest(B, L, seed, ptDay(now())); if (r.err) return r; s.banked = (s.banked || 0) + r.got; return out({ got: r.got }); }
+        const r = editBase(B, L, st, b, seed, this.cap()); return r.err ? r : out({ back: r.back || null }); }
       case 'room': { const r = b.room || {}; const rk = rankOf(s.xp | 0), ok = (k, v) => (rk >= (COSMETIC[k][v] || 1) ? v : 0); s.room = { banner: ok('banner', cl(r.banner, ROOM.banner.length)), light: ok('light', cl(r.light, ROOM.light.length)), kit: ok('kit', cl(r.kit, ROOM.kit.length)), motto: String(r.motto || '').slice(0, 40) }; return out(); }
       case 'stash': { const put = pairs(b.put), take = pairs(b.take); const cap = this.cap(); let dv = 0; const got = [], kept = [];
         for (const [id, n] of take) { const k = Math.min(n, st[id] || 0); if (k > 0) { st[id] -= k; if (!st[id]) delete st[id]; dv -= value(id, k); got.push([id, k]); } }
@@ -50,7 +57,7 @@ export const MAX_RANK = 20;
 export const xpFor = (rank) => { const r = Math.max(1, Math.min(MAX_RANK, rank)) - 1; return r * 300 + 100 * r * (r - 1); }; // total XP to hold `rank`
 export function rankOf(xp) { let r = 1; while (r < MAX_RANK && xp >= xpFor(r + 1)) r++; return r; }
 export const RANK_TITLES = ['Stray', 'Runner', 'Pathfinder', 'Scrounger', 'Forager', 'Ridge-walker', 'Packmule', 'Quartermaster', 'Old hand', 'Veteran', 'Night-eyes', 'Hauler', 'Tripod-hunter', 'Lamplighter', 'Vault-keeper', 'Gardener', 'Ironside', 'Watcher', 'Warden', 'Harrower'];
-export const XP = { scav: 15, drone: 25, tripod: 250, boss: 600, free: 40, cache: 80, give: 0.5, scout: 120, drill: 100 }; // bank: 1 per 3 rations of value; contract: half its points
+export const XP = { scav: 15, drone: 25, tripod: 250, boss: 600, free: 40, cache: 80, give: 0.5, scout: 120, drill: 100, machine: 40 }; // bank: 1 per 3 rations of value; contract: half its points
 export const UNLOCKS = [
   [2, 'Bunk: the white banner'], [3, 'Pack: +1 slot'], [4, 'HQ upgrades can reach level 2'], [5, 'A third contract every outing'],
   [6, '+5 max health'], [7, 'Pack: +2 slots · bunk: the green lantern'], [8, 'HQ upgrades can reach level 3'], [9, 'Free kit: a spare bandage and half again the ammunition · bunk: Tinkerer kit'],

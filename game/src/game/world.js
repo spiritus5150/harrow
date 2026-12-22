@@ -1,5 +1,42 @@
+// ---------------------------------------------------------------------------------------------------------------
+// DESIGN NOTE: the world as the invasion left it (the dressing itself lives in bleak.js, the sky in core/gfx.js).
+// Sources read for it, and what each gave us. Our own world and wording throughout; nothing is quoted.
+//  * Wells, The War of the Worlds (1898). The cylinders come as green falling stars, one a night, and lie in pits
+//    they dug in sandy heath, the lid unscrewing from inside        -> green streaks in the night sky; `cyl_pit`.
+//    The heat-ray is invisible, silent and exact: pines flash to flame, people are simply gone, a straight scorched
+//    line is drawn through whatever stood there                     -> burnt woods, glassed scars, cut walls, the
+//                                                                      shapes on walls and roads (never bodies).
+//    The black smoke is heavier than air: it pours into valleys and cellars, and leaves a black powder when it is
+//    done                                                           -> powder pooled in gutters, prints left in it.
+//    The red weed grows wherever there is water, chokes the rivers, climbs, and then dies of our bacteria, bleached
+//    and brittle                                                    -> a living system here: grows, hides, drags
+//                                                                      at the legs, dies white and loud.
+//    The exodus: every road north solid with carts, cabs and people carrying what they could; things dropped as the
+//    panic grew; the last steamers                                  -> one jammed street per map, luggage, prams,
+//                                                                      the steamer at the quay.
+//    The ruined house by the pit, the curate, the artilleryman who means to live in the drains (our Burrow is his
+//    dream made to work); bells rung for the wrong reasons; then silence, dogs, crows, and the one long cry over an
+//    empty city                                                     -> the bell, strays, flocks, the far call.
+//  * Jeff Wayne's version (1978): dread is carried by a motif you learn to hear coming; the weed has its own theme.
+//    -> the tells are audible first: birds go up, dogs give tongue, the cry is always further off than the machine.
+//  * The 1938 broadcast: the story told by interrupted bulletins   -> long-wave fragments (story.js FRAGMENTS).
+//  * Spielberg (2005): empty clothes coming down out of the sky, the burning train that does not stop, the crowd at
+//    the ferry, the cellar                                          -> drifting scraps, `clothes_empty`, the
+//                                                                      derailed train, the quay.
+//  * BBC (2019): the red-brown sky and the dead red earth afterwards -> the `ember` sky; the weed's white end.
+//  * How bleak survival games build dread from place: STALKER (the map is the antagonist; anomalies are learnt by
+//    their tells), The Long Dark (silence is content; weather is the clock), Tarkov (sound is information, and so
+//    is your own noise), The Forever Winter (you are small, the war is elsewhere and enormous: things walk the
+//    skyline that are not here for you), Pacific Drive (the zone worsens while you stay; leaving is the game).
+//    -> every prop is a trace of a person or a machine; every system has a tell a player can learn; the raid clock
+//       is visible in the world itself (weed, fires, smoke on the horizon, the sky going dark for the sweep).
+// Rules kept: deterministic from the map seed with its own random stream (street and loot layouts are unchanged);
+// props with colliders are placed before the walk grid is built and never on a road node, door, stair, extract or
+// compound; everything else has no collider at all.
+// ---------------------------------------------------------------------------------------------------------------
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Bleak } from './bleak.js';
 import { Assets, Mats, setWetness } from '../core/assets.js';
 import { LOOT, LOOT_MODELS, ITEMS } from './data.js';
 import { registerProc, registerStoreys, storeyMesh } from './procmodels.js';
@@ -50,8 +87,8 @@ export class World {
   // ------------------------------------------------------------ placement
   place(model, x, z, yaw = 0, o = {}) {
     const p = { model, x, y: o.y || 0, z, yaw, scale: o.scale || 1, tint: o.tint, dir: ACTOR_STATIC.has(model) ? 'actors' : 'env' };
-    this.places.push(p);
-    const m = this.man(model);
+    this.places.push(p); p.c0 = p.c1 = this.cols.length;
+    const m = this.man(model); if (m && m.markers && m.markers.length) p.keep = true; this.lastPlace = p;
     if (m && !o.noCol) {
       const c = Math.cos(yaw), s = Math.sin(yaw), sc = p.scale;
       const B = m.building && m.enterable ? { i: this.buildings.length, p, x, z, y: p.y, c, s, hx: m.size[0] / 2, hz: m.size[2] / 2, h: m.size[1], r: Math.hypot(m.size[0], m.size[2]) / 2, model, cols: [], segs: [], razed: false } : null; if (B) { this.buildings.push(B); p.bld = B; }
@@ -79,11 +116,28 @@ export class World {
     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = i * 4096 + j; let a = this.hash.get(k); if (!a) this.hash.set(k, a = []); a.push(col); }
     return col;
   }
+  // Take colliders out again (a compound rebuilt, a wall breached): out of the list and out of every hash cell they were filed
+  // under, so a thing that is rebuilt many times leaves nothing behind for every later query to step over. Places remember their
+  // colliders as a run of indices (c0..c1): those are moved down with the list.
+  removeCols(list) {
+    if (!list || !list.length) return; const gone = new Set(list);
+    for (const col of gone) { col.dead = true; const ex = Math.abs(col.hx * col.c) + Math.abs(col.hz * col.s), ez = Math.abs(col.hx * col.s) + Math.abs(col.hz * col.c), x0 = Math.floor((col.x - ex) / CELL), x1 = Math.floor((col.x + ex) / CELL), z0 = Math.floor((col.z - ez) / CELL), z1 = Math.floor((col.z + ez) / CELL);
+      for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = i * 4096 + j, a = this.hash.get(k); if (!a) continue; const q = a.indexOf(col); if (q >= 0) a.splice(q, 1); if (!a.length) this.hash.delete(k); } }
+    const C = this.cols, map = new Int32Array(C.length + 1); let n = 0; for (let i = 0; i < C.length; i++) { map[i] = n; const c = C[i]; if (!gone.has(c)) { c.i = n; C[n++] = c; } } map[C.length] = n; C.length = n;
+    for (const p of this.places) if (p.c0 !== undefined) { p.c0 = map[p.c0]; p.c1 = map[p.c1]; }
+  }
   rectFree(x, z, hx, hz, margin = 1.5) {
     for (const r of this.rects) if (Math.abs(r.x - x) < r.hx + hx + margin && Math.abs(r.z - z) < r.hz + hz + margin) return false;
     return true;
   }
   claim(x, z, hx, hz, tag) { const r = { x, z, hx, hz, tag }; this.rects.push(r); return r; }
+  // Make room for a set-piece: true if a square of half-width r at (x, z) holds nothing but small scattered dressing
+  // (bushes, saplings, bins), which is then taken away. Only valid before the sector meshes and the walk grid are built.
+  clearProps(x, z, r, m = 0.6) {
+    const hit = []; for (const q of this.rects) { if (Math.abs(q.x - x) >= q.hx + r + m || Math.abs(q.z - z) >= q.hz + r + m) continue; if (q.tag !== 'p' || q.hx > 2.7 || !q.pl || q.pl.keep) return false; hit.push(q); }
+    for (const q of hit) { const p = q.pl; for (let i = p.c0; i < p.c1; i++) this.cols[i].dead = true; p.gone = true; q.tag = 'x'; q.hx = q.hz = 0; }
+    if (hit.length) { this.places = this.places.filter((p) => !p.gone); this.rects = this.rects.filter((q) => q.tag !== 'x'); } return true;
+  }
   onRoad(x, z, pad = 0) {
     for (const r of this.roadRects) if (Math.abs(x - r.x) < r.hx + pad && Math.abs(z - r.z) < r.hz + pad) return true;
     return false;
@@ -92,7 +146,7 @@ export class World {
   // ------------------------------------------------------------ generation
   async build(mission, onProgress) {
     const def = this.def, rng = this.rng, H = this.half; this.pendingLoot = [];
-    const W = def.roads.width;
+    const W = def.roads.width; this.waterZ = -H; this.bleak = new Bleak(this); // (what the invasion left: bleak.js)
     // --- road grid
     const xs = [], zs = [];
     const waterZ = def.water ? -H + 78 : -H;
@@ -158,7 +212,7 @@ export class World {
       const area = (blk.x1 - blk.x0) * (blk.z1 - blk.z0); const target = Math.max(1, Math.round(area / 420 * RG.density));
       for (let n = 0, fails = 0; n < target && fails < 6;) { if (tryBuilding(blk, weighted(rng, RG.buildings), 8)) n++; else fails++; }
     }
-    onProgress && onProgress(0.2);
+    onProgress && onProgress(0.2, this.bleak.line);
     // --- extraction points
     const ends = [];
     for (const n of this.nodes) { const border = n.i === 0 || n.j === 0 || n.i === xs.length - 1 || n.j === zs.length - 1; if (border) ends.push(n); }
@@ -186,9 +240,12 @@ export class World {
     }
     // --- rail yard
     if (railZ !== null) {
+      const der = this.bleak.derail(H); // one stretch of one lane is where the train came off: those wagons stand skewed and burning (its own random stream)
       for (let lane = -1; lane <= 1; lane++) {
         let x = -H + 20 + rng() * 30;
-        while (x < H - 30) { if (rng() < 0.62 && !this.onRoad(x, railZ + lane * 5.2, 8)) { const m = rng() < 0.65 ? 'train_boxcar' : 'train_tanker'; this.place(m, x, railZ + lane * 5.2, Math.PI / 2, { tint: CONTAINER_TINTS[Math.floor(rng() * CONTAINER_TINTS.length)] }); if (m === 'train_boxcar' && rng() < 0.5) this.pendingLoot.push({ kind: rng() < 0.5 ? 'crate' : 'tool', x: x + (rng() - 0.5) * 6, z: railZ + lane * 5.2 + 2.6, y: 0, yaw: 0 }); } x += 15.5; }
+        while (x < H - 30) { if (lane === der.lane && x > der.x0 && x < der.x1) { if (rng() < 0.62 && !this.onRoad(x, railZ + lane * 5.2, 8)) { const bx = rng() < 0.65; rng(); if (bx && rng() < 0.5) { rng(); rng(); } } // (the street generator's stream is drawn from exactly as before)
+            if (!this.onRoad(x, railZ + lane * 5.2, 8)) { const z = railZ + lane * 5.2 + (der.rng() - 0.5) * 2.6; this.place(der.rng() < 0.6 ? 'train_boxcar' : 'train_tanker', x, z, Math.PI / 2 + (der.rng() < 0.5 ? 1 : -1) * (0.2 + der.rng() * 0.45), { tint: 0x2a2826 }); this.bleak.derailed(x, z); } }
+          else if (rng() < 0.62 && !this.onRoad(x, railZ + lane * 5.2, 8)) { const m = rng() < 0.65 ? 'train_boxcar' : 'train_tanker'; this.place(m, x, railZ + lane * 5.2, Math.PI / 2, { tint: CONTAINER_TINTS[Math.floor(rng() * CONTAINER_TINTS.length)] }); if (m === 'train_boxcar' && rng() < 0.5) this.pendingLoot.push({ kind: rng() < 0.5 ? 'crate' : 'tool', x: x + (rng() - 0.5) * 6, z: railZ + lane * 5.2 + 2.6, y: 0, yaw: 0 }); } x += 15.5; }
       }
     }
     // --- harbour
@@ -197,16 +254,17 @@ export class World {
       for (let k = 0; k < 5; k++) this.place('boat', -H + 30 + rng() * (this.S - 60), waterZ + 3 + rng() * 5, rng() * 6.28);
       this.addCol(0, waterZ - 34, H + 50, 14, 0, -5, 6, 2);
     }
-    onProgress && onProgress(0.3);
+    onProgress && onProgress(0.3, this.bleak.line);
     this.dressStreets(); this.dressBlocks(mission);
-    onProgress && onProgress(0.4);
+    onProgress && onProgress(0.4, this.bleak.line);
     this.buildPerimeter();
     // --- boundary
     const B = H + 2; this.addCol(0, B + 2, B + 4, 2, 0, -5, 40, 2); this.addCol(0, -B - 2, B + 4, 2, 0, -5, 40, 2); this.addCol(B + 2, 0, 2, B + 4, 0, -5, 40, 2); this.addCol(-B - 2, 0, 2, B + 4, 0, -5, 40, 2);
     // --- loot
     this.spawnLoot(mission);
+    this.bleak.scatter();
     await this.buildMeshes(onProgress);
-    this.buildGround(); this.buildNav();
+    this.buildGround(); this.buildNav(); this.bleak.finish();
     setWetness(this.gfx.env.rain > 0 ? 1 : 0.45);
     onProgress && onProgress(1);
   }
@@ -289,7 +347,7 @@ export class World {
 
   dressBlocks(mission) {
     const rng = this.rng, def = this.def; const ind = def.biome === 'industrial', harb = def.biome === 'harbour';
-    const scatter = (blk, model, n, r, o = {}) => { for (let k = 0, t = 0; k < n && t < n * 6; t++) { const x = blk.x0 + r + rng() * (blk.x1 - blk.x0 - 2 * r), z = blk.z0 + r + rng() * (blk.z1 - blk.z0 - 2 * r); if (!(x > blk.x0 && z > blk.z0) || !this.rectFree(x, z, r, r, 0.5)) continue; this.place(typeof model === 'function' ? model() : model, x, z, o.yaw !== undefined ? o.yaw : (o.grid ? Math.floor(rng() * 4) * Math.PI / 2 : rng() * 6.28), { scale: o.scale ? o.scale() : 1, tint: o.tint ? o.tint() : undefined }); this.claim(x, z, r, r, 'p'); k++; o.after && o.after(x, z); } };
+    const scatter = (blk, model, n, r, o = {}) => { for (let k = 0, t = 0; k < n && t < n * 6; t++) { const x = blk.x0 + r + rng() * (blk.x1 - blk.x0 - 2 * r), z = blk.z0 + r + rng() * (blk.z1 - blk.z0 - 2 * r); if (!(x > blk.x0 && z > blk.z0) || !this.rectFree(x, z, r, r, 0.5)) continue; this.place(typeof model === 'function' ? model() : model, x, z, o.yaw !== undefined ? o.yaw : (o.grid ? Math.floor(rng() * 4) * Math.PI / 2 : rng() * 6.28), { scale: o.scale ? o.scale() : 1, tint: o.tint ? o.tint() : undefined }); const lp = this.lastPlace; lp.c1 = this.cols.length; if (lp.bld) lp.keep = true; this.claim(x, z, r, r, 'p').pl = lp; k++; o.after && o.after(x, z); } };
     const pick = (a) => () => a[Math.floor(rng() * a.length)];
     let campDone = {}; const campAt = new Map(); if (this.regs && def.campList) { const inn = this.blocks.filter((b) => !b.edge), n = def.campList.length; for (let q = 0; q < n; q++) campAt.set(inn[Math.floor((q + 0.5) * inn.length / n)], 1); } // on the great map the camps are spread end to end
     const wantCamp = (mission && mission.steps.some((s) => s.camp)) ? mission.steps.find((s) => s.camp).camp : null;
@@ -374,7 +432,7 @@ export class World {
   async buildMeshes(onProgress) {
     const names = new Map(); for (const p of this.places) names.set(p.dir + '/' + p.model, p);
     let done = 0; const total = names.size;
-    await Promise.all([...names.values()].map((p) => Assets.loadStatic(p.model, p.dir).then((mdl) => { storeyMesh(mdl); done++; onProgress && onProgress(0.4 + 0.5 * done / total); })));
+    await Promise.all([...names.values()].map((p) => Assets.loadStatic(p.model, p.dir).then((mdl) => { storeyMesh(mdl); done++; onProgress && onProgress(0.4 + 0.5 * done / total, this.bleak.line); })));
     // Static batching: everything in a sector that shares a material becomes one mesh. Most props stand alone in their
     // sector, so drawing them per model cost thousands of draw calls a frame; this is a few hundred.
     const groups = new Map(); const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), col = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
@@ -686,7 +744,13 @@ export class World {
     const O = this.openSpots, n = O.length, i0 = Math.floor(rr() * n); let any = null; for (let q = 0; q < n; q++) { const s = O[(i0 + q) % n]; if (!s || s.inside || s.crater || !this.navFree(s.x, s.z)) continue; if (!pred || pred(s)) return s; any = any || s; } return any || O[0]; } // never the same house for everyone
   nearestNode(x, z) { let b = null, bd = 1e9; for (const n of this.nodes) { const d = (n.x - x) ** 2 + (n.z - z) ** 2; if (d < bd) { bd = d; b = n; } } return b; }
 
-  update(dt) { if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } if (this.falling.length) this._fall(dt); }
+  update(dt, raid) { if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } if (this.falling.length) this._fall(dt); if (raid && this.bleak) this.bleak.update(dt, raid); }
+  // ---- red weed and black powder, for whoever needs to ask (tripod units, AI, the HUD). All deterministic from the seed and the raid clock.
+  weedAt(x, z) { return this.bleak ? this.bleak.weedAt(x, z) : 0; } // 0..1: how far up the weed has come here
+  weedDeadAt(x, z) { return !!this.bleak && this.bleak.weedDeadAt(x, z); } // true once it has died back white (it no longer hides anyone, and it is loud)
+  seedWeed(x, z, r = 4, age = 0) { if (this.bleak) this.bleak.seedWeed(x, z, r, age); } // plant a patch that comes up over the next minute (local: send your own event to guests)
+  ashAt(x, z) { return this.bleak ? this.bleak.ashAt(x, z) : 0; } // 0..1: black powder lying here
+  addAsh(x, z, r = 5) { if (this.bleak) this.bleak.addAsh(x, z, r); } // black smoke settled here (local, as above)
 
   // ------------------------------------------------------------ buildings a machine can bring down
   // (only the enterable ones: `buildings` lists them, each with its colliders and its slices of the merged sector meshes)
@@ -713,7 +777,7 @@ export class World {
       if (u >= 1) { for (const pt of F.parts) { pt.from = pt.to = null; pt.geo.computeBoundingSphere(); } this.falling.splice(k, 1); } }
   }
   dispose() {
-    this.gfx.scene.remove(this.group);
+    this.gfx.scene.remove(this.group); if (this.bleak) this.bleak.dispose();
     for (const m of this.sectorMeshes || []) m.geometry.dispose();
     for (const d of this.disposables) d.dispose && d.dispose();
   }

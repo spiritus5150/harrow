@@ -21,10 +21,10 @@ export function sliceOf(seed, xs, zs, rw) { const q = quickSlice(seed, xs.length
 export function sliceHQs(S, xs, zs) { const a = xs[S.i0 + 1] - 23.5, b = xs[S.i1 - 1] + 23.5, lo = zs[S.j0] + 23.5, hi = zs[S.j1] - 23.5; return [[a, hi], [b, hi], [b, lo], [a, lo]].map(([x, z]) => [x, z, S.cx, S.cz]); }
 export const quickDef = (seed) => ({ hqC: (W) => sliceHQs(sliceOf(seed, W.xs, W.zs, W.roadW), W.xs, W.zs) }); // (laid over the level's own definition)
 // The war effort: one goal a week for everybody. Kept by the server; a raid's tally counts once somebody from it banks or is paid a contract.
-export const WAR = { goal: 250, tripod: 5, boss: 10, free: 1, capT: 8, capB: 2, capF: 24, reward: { a556: 30, bandage: 2, medkit: 1 } };
-export const warPts = (w) => (w ? (w.t | 0) * WAR.tripod + (w.b | 0) * WAR.boss + (w.f | 0) * WAR.free : 0);
+export const WAR = { goal: 250, tripod: 5, boss: 10, free: 1, machine: 1, capT: 8, capB: 2, capF: 24, capM: 10, reward: { a556: 30, bandage: 2, medkit: 1 } }; // (a support machine is worth a fifth of a Tripod, ten a raid at most: a help, never the way to the goal)
+export const warPts = (w) => (w ? (w.t | 0) * WAR.tripod + (w.b | 0) * WAR.boss + (w.f | 0) * WAR.free + (w.m | 0) * WAR.machine : 0);
 // the week's goal in a line (the lobby and the radio board both show it); w is what the server sends as `war`
-export function warLine(w) { const h = Math.max(0, Math.floor((w.left || 0) / 3600000)); return Math.min(w.pts, w.goal) + ' of ' + w.goal + (w.pts >= w.goal ? ' — goal met' : '') + ' · ' + (w.t | 0) + ' Tripods felled · ' + (w.f | 0) + ' captives freed · ' + (h >= 24 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h' : h + 'h') + ' left'; }
+export function warLine(w) { const h = Math.max(0, Math.floor((w.left || 0) / 3600000)); return Math.min(w.pts, w.goal) + ' of ' + w.goal + (w.pts >= w.goal ? ' — goal met' : '') + ' · ' + (w.t | 0) + ' Tripods felled · ' + ((w.m | 0) ? (w.m | 0) + ' lesser machines broken · ' : '') + (w.f | 0) + ' captives freed · ' + (h >= 24 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h' : h + 'h') + ' left'; }
 const DAY = 86400000;
 export function isoWeek(t = Date.now()) { const d0 = Math.floor(t / DAY) * DAY, th = d0 + (3 - (new Date(d0).getUTCDay() + 6) % 7) * DAY, y = new Date(th).getUTCFullYear(), j4 = Date.UTC(y, 0, 4), mon1 = j4 - ((new Date(j4).getUTCDay() + 6) % 7) * DAY; return y + '-W' + String(1 + Math.floor((th - mon1) / (7 * DAY))).padStart(2, '0'); }
 export const weekEnd = (t = Date.now()) => { const d0 = Math.floor(t / DAY) * DAY; return d0 + (7 - (new Date(d0).getUTCDay() + 6) % 7) * DAY; }; // the Monday (UTC) that closes this ISO week
@@ -57,6 +57,7 @@ export const CONTRACTS = [
   { id: 'drone', text: 'Shoot down {n} Lantern probes', n: [2, 3, 3], reward: { elec: 6, decoy: 2 }, pts: 100 },
   { id: 'cache', text: 'Carry the marked cache back to your HQ', n: [1, 1, 1], reward: { a308: 12, stim: 1 }, pts: 260 },
   { id: 'tripod', text: 'Bring down a Tripod', n: [1, 1, 1], reward: { a50: 4, emp: 1, medkit: 1 }, pts: 400 },
+  { id: 'machine', text: 'Destroy {n} of the Tripods\' helper machines', n: [2, 2, 3], reward: { mask: 2, elec: 6, a556: 30 }, pts: 180 },
 ];
 export function contractsFor(seed, slot) { let s = (seed * 2654435761 + slot * 40503 + 17) >>> 0; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); const a = Math.floor(r() * CONTRACTS.length); let b = Math.floor(r() * (CONTRACTS.length - 1)); if (b >= a) b++; return [a, b].map((i) => { const c = CONTRACTS[i]; const n = c.n[Math.floor(r() * c.n.length)]; return { ...c, n, text: c.text.replace('{n}', n) }; }); }
 export const FREE_KITS = [

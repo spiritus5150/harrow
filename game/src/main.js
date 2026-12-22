@@ -10,11 +10,14 @@ import { Tripod } from './game/tripod.js';
 import { Hud } from './ui/hud.js';
 import { Menus } from './ui/menus.js';
 import { ITEMS, WEAPONS } from './game/data.js';
-import { SCAV_KIT, kitTally, tally, genBonus, listText } from './game/safety.js';
+import { SCAV_KIT, kitTally, raidKit, tally, genBonus, listText } from './game/safety.js';
 import { INTRO_CARDS, MISSIONS, CHAPTERS, PEN, endingCards } from './game/story.js';
 import { perks, residents, rep as magpieRep, repWord, REP_MIN, REP_MAX, findMission, dayNumber } from './game/people.js';
 import { bagAdd, stashAdd, stashTake } from './game/inv.js';
 import { KNIFE } from './game/knife.js';
+import { deathReport } from './game/report.js';
+import * as wounds from './game/wounds.js';
+import { hear } from './game/social.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,7 +48,6 @@ import { Net } from './core/net.js';
 import { Api, WsNet } from './core/wsnet.js';
 import { Lobby } from './ui/lobby.js';
 import { OPEN_MAPS, MAP0, FREE_KITS, HQ_NAMES, raidLen, quickDef } from './game/opendata.js';
-import { scavKit } from './game/open.js';
 import { Pad } from './core/gamepad.js';
 import { TouchOpts } from './core/touchopts.js';
 import { clock as homeClock, Home } from './game/home.js';
@@ -157,22 +159,22 @@ class App {
     const L = this.lobby, api = this.api; if (L.busy) return; this.goFullscreen(); L.busy = scav ? 'Finding a way in with the Scavengers…' : 'Finding a raid…'; L.msg = ''; L.render();
     const fail = (m) => { L.busy = ''; L.msg = m; L.render(); this.audio.play('ui_error'); };
     const gone = () => this.mode !== 'lobby' || !L.el; // they backed out while it searched
-    if (scav) { const r = await api.call('scav'); if (gone()) { L.busy = ''; return; } if (r.err) return fail(r.err); }
     const f = await api.call('find', { map: mapKey, scav: scav ? 1 : 0, pve: L.S.pve ? 1 : 0, quick: L.S.quick ? 1 : 0 }); if (gone()) { L.busy = ''; return; } if (f.err || !f.match) return fail(f.err || 'No raid would take you.');
+    scav = !!scav || !!f.match.scav; // (the server's word on it: an account whose kit is still out in this raid walks back in on that run, whatever was asked for)
     const net = new WsNet(); let hi; try { hi = await net.connect(api.url, f.match, api.ident().id); } catch (e) { net.close(); if (gone()) { L.busy = ''; return; } return fail('Found a raid but could not get on its wire. Try again.'); }
     if (gone()) { net.close(); L.busy = ''; return; }
     L.busy = ''; L.close(); const M = OPEN_MAPS[f.match.map] || OPEN_MAPS[MAP0]; const up = (f.squad && f.squad.up) || {};
     const mission = { id: 'ow', name: M.n, level: M.level, chapter: 3, time: raidLen(f.match.quick), def: f.match.quick ? quickDef(f.match.seed) : null, steps: [], free: true, open: true, noTomas: true };
     this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.showBoot(true, M.n.toUpperCase()); this.boot(0.02, scav ? 'Pulling a dead man\'s coat on' : 'Reporting to ' + HQ_NAMES[f.match.slot]); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450)); if (this.title) { this.title.dispose(); this.title = null; }
-    const kit = scav ? scavKit() : FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)]; const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, 12);
+    const kit = scav && f.match.rejoin > 1 ? { w: [], bag: [], knife: 0 } /* a dropped connection gets the kit back once (the server then wants two back); after that the quartermaster issues nothing */ : scav ? raidKit(f.match.kit, WEAPONS) : FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)]; const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, 12); const kitNote = scav && f.match.rejoin > 1 ? 'The quartermaster issues one kit a run, and one more for a lost line. You go back in with your hands.' : scav && f.match.rejoin ? 'Lost line: the kit is issued once more. Both are owed back at the bank.' : ''; // (a scavenger kit is whatever the server says it is: it is the server that wants it back)
     const gb = genBonus(f.me && f.me.gen); if (f.insPaid && Object.keys(f.insPaid).length) this.insNote = 'Insured kit is back in the squad stash: ' + listText(f.insPaid);
-    const loadout = { weapons: kit.w.slice(), armor: null, slots: 12 + gb.slots, bag, secure: scav ? 0 : 2 + (up.lockers | 0) + gb.secure, maxHp: 100 + 10 * (up.infirmary | 0), bleedMul: 1 };
+    const loadout = { weapons: kit.w.slice(), armor: null, slots: 12 + gb.slots, bag, secure: scav ? 0 : 2 + (up.lockers | 0) + gb.secure, maxHp: 100 + 10 * (up.infirmary | 0), bleedMul: 1 }; if (scav) { loadout.knife = kit.knife; loadout.kit = { w: kit.w.map((w) => WEAPONS[w].item), bag: kitTally(kit) }; }
     const raid = new Raid(this, mission, loadout, { seed: f.match.seed, open: { api, net, match: f.match, hi, squad: f.squad, scav } });
     try { await raid.load((p, m) => this.boot(p, m)); if (!net.ok) throw new Error('the wire to the server dropped'); } catch (e) { console.error(e); try { raid.dispose(); } catch (x) { /* half built */ } net.close(); this.boot(1, 'Something went wrong at the gate: ' + e.message); setTimeout(() => { this.showBoot(false); this.toLobby(); }, 2500); return; }
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
-    raid.hud.banner(scav ? 'SCAVENGER RUN' : HQ_NAMES[f.match.slot].toUpperCase(), scav ? 'One life. Find a tunnel hatch before the sweep.' : 'Your squad\'s walls until midnight Pacific', false);
-    if (this.insNote) { raid.toast(this.insNote); this.insNote = ''; }
+    raid.hud.banner(scav ? 'SCAVENGER KIT' : HQ_NAMES[f.match.slot].toUpperCase(), scav ? 'Nothing of yours at risk · no pouch · one life · find a tunnel hatch before the sweep' : 'Your squad\'s walls until midnight Pacific', false);
+    if (this.insNote) { raid.toast(this.insNote); this.insNote = ''; } if (kitNote) setTimeout(() => { if (this.raid === raid) raid.toast(kitNote); }, 4200);
   }
   // ---- free roam: the open map for one crew of up to four on the ordinary co-op room; no server
   async toRoam() { this.setMode('title'); await this.ensureTitle(); this.audio.setMusic('theme_main'); this.menus.roam(); }
@@ -195,7 +197,8 @@ class App {
   endOpen(res) {
     const raid = res.raid, ow = res.ow; const fade = $('fade'); fade.classList.add('on'); this.mode = 'result';
     setTimeout(() => {
-      const lines = []; const out = { ok: res.ok, complete: false, list: res.list || [], value: res.value || 0, text: '', btn: ow.roam ? 'BACK' : 'BACK TO THE LOBBY', head: res.ok ? 'BANKED' : 'LOST OUTSIDE THE WALLS', col: ow.roam ? 'INTO YOUR STASH' : 'INTO THE SQUAD STASH', sub: `${raid.def.name} · ${ow.scav ? 'Scavenger run' : HQ_NAMES[ow.slot]}` };
+      const lines = []; const out = { ok: res.ok, complete: false, list: res.list || [], value: res.value || 0, text: '', btn: ow.roam ? 'BACK' : 'BACK TO THE LOBBY', head: res.ok ? 'BANKED' : 'LOST OUTSIDE THE WALLS', col: ow.roam ? 'INTO YOUR STASH' : 'INTO THE SQUAD STASH', sub: `${raid.def.name} · ${ow.scav ? 'Scavenger kit run' : HQ_NAMES[ow.slot]}` };
+      if (!res.ok && res.rep) out.rep = res.rep.rows;
       if (res.ok) lines.push((res.line || 'You are out') + '.', out.list.length ? (ow.roam ? 'Everything you carried is in your stash.' : 'Everything you carried is in the squad stash.') : 'You carried nothing out this time.'); else lines.push(res.cause + '.');
       if (res.note) lines.push(res.note);
       lines.push(ow.roam ? `This outing: ${ow.banked} rations of goods banked · ${ow.deaths} death${ow.deaths === 1 ? '' : 's'}.` : `This raid: ${ow.banked} rations of goods banked · ${ow.pkills} runner${ow.pkills === 1 ? '' : 's'} killed · ${ow.deaths} death${ow.deaths === 1 ? '' : 's'}.`);
@@ -243,9 +246,10 @@ class App {
       } else {
         S.stats.deaths++; out.text = res.cause + '.';
         if (tut) { lines.push('Tomas pulls you back down the hatch by your collar. "Again," he says. "Slower."'); }
-        else if (kitRun) { out.col = 'SCAVENGER KIT · NO SECURE POUCH'; lines.push(res.cause + '.', 'A runner from the east tunnel dragged you to the hatch. You went up with the scavenger kit: nothing of yours was lost, and nothing you found came back.'); for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k); }
+        else if (kitRun) { out.col = 'SCAVENGER KIT · NO SECURE POUCH'; out.rep = deathReport(raid, res.info || {}, { cause: res.cause, kit: true }).rows; lines.push(res.cause + '.', 'A runner from the east tunnel dragged you to the hatch. You went up with the scavenger kit: nothing of yours was lost, and nothing you found came back.'); for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k); }
         else {
           const keep = p.bag.filter((s) => ITEMS[s.id].cat !== 'quest').sort((a, b) => ITEMS[b.id].v * b.n - ITEMS[a.id].v * a.n).slice(0, res.abandoned ? 0 : raid.loadout.secure);
+          if (!res.abandoned) out.rep = deathReport(raid, res.info || {}, { cause: res.cause, insured: cover, kept: keep }).rows;
           // what the policy pays: of each insured thing, as much as was still on you when you fell and did not come home in the pouch
           const lost = raid.carried(); for (const k of ['armor', 'pack']) if (eq[k]) lost[eq[k]] = (lost[eq[k]] || 0) + 1; for (const s of keep) lost[s.id] -= s.n; const back = {}; for (const id in cover) back[id] = Math.min(cover[id], lost[id] || 0);
           for (const s of keep) stashAdd(S.stash, s.id, s.n); out.list = keep; eq.w1 = eq.w2 = eq.armor = eq.pack = null; if (S.plan.length > 6) S.plan.length = 6;
@@ -279,5 +283,5 @@ class App {
   }
 }
 
-const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE, PEN, findMission, dayNumber, homeClock, Home, ITEMS, WEAPONS, LocalApi };
+const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE, PEN, findMission, dayNumber, homeClock, Home, ITEMS, WEAPONS, LocalApi, wounds, deathReport, hear };
 app.start().catch((e) => { console.error(e); $('bootmsg').textContent = 'Failed to start: ' + e.message; });
