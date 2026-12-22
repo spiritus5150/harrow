@@ -9,6 +9,10 @@ const PLAY = { [B.RT]: 'fire', [B.A]: 'interact', [B.B]: 'crouch', [B.X]: 'reloa
 export const PAD_HELP = 'Controller — left stick move (click to sprint), right stick look, LT aim, RT fire, A use (hold), B crouch, X reload, Y swap weapon, LB throw, RB medical, D-pad: up ping, down next throwable, left hide, right pack. Start pauses. In menus: D-pad or stick to move, A select, B back, right stick scrolls.';
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _hit = {};
 const dz = (v, d) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d));
+// aim assist strength for the setting's four steps (off, low, medium, high); medium is what "on" used to be
+export const assistK = (s) => [0, 0.5, 1, 1.5][Math.max(0, Math.min(3, s.assist | 0))];
+// how much of the stick's (or thumb's) turn is kept at this angle off the target: least dead on it, all of it at the cone's edge
+export const assistSlow = (ang, k) => Math.max(0.25, 1 - 0.55 * (1 - ang / 0.15) * k);
 
 export class Pad {
   constructor(app) {
@@ -40,7 +44,7 @@ export class Pad {
     else if (this.playing) this.release();
     this.prev = b;
   }
-  release() { const I = this.app.input; this.playing = false; I.padMove = { x: 0, y: 0 }; I.padAim = false; for (const k in PLAY) I.held[PLAY[k]] = false; }
+  release() { const I = this.app.input; this.playing = false; I.padMove = { x: 0, y: 0 }; I.padAim = false; for (const k in PLAY) I._release(PLAY[k]); }
 
   // ---------------------------------------------------------------- in play
   play(b, ax, hit, rel, dt) {
@@ -49,16 +53,16 @@ export class Pad {
     if (m < 0.35 && this.sprinting) { this.sprinting = false; I.toggles.sprint = false; }
     I.padAim = b[B.LT];
     const rx = dz(ax[2], 0.14), ry = dz(ax[3], 0.14), curve = (v) => v * (0.35 + 0.65 * Math.abs(v));
-    let fr = 1; const T = S.assist === 0 ? null : this.target();
-    if (T) { fr = 0.45 + 0.55 * (T.ang / 0.15); if (I.padAim && (rx || ry || m > 0.2)) { const pull = Math.min(1, dt * 5) * 0.55; I.lookX += T.ax * pull; I.lookY -= T.ay * pull; } }
+    let fr = 1; const ak = assistK(S), T = ak ? this.target() : null;
+    if (T) { fr = assistSlow(T.ang, ak); if (I.padAim && (rx || ry || m > 0.2)) { const pull = Math.min(1, dt * 5) * Math.min(0.9, 0.55 * ak); I.lookX += T.ax * pull; I.lookY -= T.ay * pull; } }
     const s = (I.sens || 1) * fr; I.lookX += curve(rx) * 2.9 * s * dt; I.lookY += curve(ry) * 1.9 * s * dt * (S.invertY ? -1 : 1);
-    for (const i in PLAY) { const a = PLAY[i]; if (hit(+i)) { I._press(a); if (a === 'sprint') this.sprinting = I.toggles.sprint; } else if (rel(+i)) I.held[a] = false; }
+    for (const i in PLAY) { const a = PLAY[i]; if (hit(+i)) { I._press(a); if (a === 'sprint') this.sprinting = I.toggles.sprint; } else if (rel(+i)) I._release(a); }
   }
-  // nearest hostile close to the crosshair, in view: slows the stick over them and, while aiming, leans toward them
+  // nearest hostile close to the crosshair, in view: slows the stick over them and, while aiming, leans toward them.
+  // Machines and AI people only, and never one at truce: another player is never something the game helps you hit.
   target() {
     const R = this.app.raid; if (!R || !R.player || R.player.dead) return null; const cam = R.gfx.camera, list = []; let best = null;
-    for (const v of R.rivals) if (!v.dead && !v.truce && !v.ally && !v.caged) list.push([v.pos, v.crouch ? 0.9 : 1.25]); for (const D of R.drones) if (!D.dead) list.push([D.pos, 0]);
-    if (R.ow && R.coop) for (const rp of R.coop.list) if (!rp.dead && !rp.safe && !R.ow.mate(rp)) list.push([rp.pos, 1.25]);
+    for (const v of R.rivals) if (!v.dead && !v.caged && !v.remote && !v.isPlayer && (v.hostile || (!v.truce && !v.ally))) list.push([v.pos, v.crouch ? 0.9 : 1.25]); for (const D of R.drones) if (!D.dead) list.push([D.pos, 0]);
     for (const [p, h] of list) { _v.set(p.x, p.y + h, p.z).applyMatrix4(cam.matrixWorldInverse); const z = -_v.z; if (z < 2 || z > 85) continue; const axn = Math.atan2(_v.x, z), ayn = Math.atan2(_v.y, z), ang = Math.hypot(axn, ayn); if (ang < 0.15 && (!best || ang < best.ang)) best = { ang, ax: axn, ay: ayn, p, h, z }; }
     if (!best) return null; const o = cam.position; _d.set(best.p.x - o.x, best.p.y + best.h - o.y, best.p.z - o.z); const len = _d.length(); _d.multiplyScalar(1 / len);
     return R.world.raycast(o.x, o.y, o.z, _d.x, _d.y, _d.z, len, _hit) < len - 1.2 ? null : best;

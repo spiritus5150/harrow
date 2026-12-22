@@ -170,19 +170,35 @@ export class Menus {
     this.click(el, '[data-a]', (b) => { const a = b.dataset.a; if (a === 'r') { this.clear(); resume(); } else if (a === 's') this.settings(() => this.pause(resume, abandon)); else this.confirm('Abandon the raid? Everything you are carrying will be lost.', () => { this.clear(); abandon(); }, () => this.pause(resume, abandon)); });
   }
   settings(back) {
-    const s = this.S.settings; const el = this.mount('panel glass', `<div class="p-head"><h2>SETTINGS</h2><span class="sub"></span><button class="x" data-a="b">BACK</button></div><div class="list" style="margin-top:10px;max-width:640px">
-      <div class="set"><span>Graphics</span><div class="seg" data-k="quality">${['PERFORMANCE', 'BALANCED', 'CINEMATIC'].map((n, i) => `<button class="${s.quality === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
-      <div class="set"><span>TV mode</span><div class="seg" data-k="tv">${['WITH CONTROLLER', 'ALWAYS', 'NEVER'].map((n, i) => `<button class="${(s.tv || 0) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
-      <div class="set"><span>TV picture</span><div class="seg" data-k="tvRes">${['STANDARD', 'SHARP', 'NATIVE'].map((n, i) => `<button class="${(s.tvRes ?? 1) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
-      <div class="set"><span>Controller aim assist</span><div class="seg" data-k="assist">${['OFF', 'ON'].map((n, i) => `<button class="${(s.assist === 0 ? 0 : 1) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
-      <div class="set"><span>Controller look</span><div class="seg" data-k="invertY">${['NORMAL', 'INVERTED'].map((n, i) => `<button class="${(s.invertY || 0) === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div></div>
-      <div class="set"><span>Look sensitivity</span><input type="range" min="0.4" max="2.2" step="0.05" value="${s.sens}" data-k="sens"></div>
-      <div class="set"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.music}" data-k="music"></div>
-      <div class="set"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-k="sfx"></div>
+    const s = this.S.settings, keep = this.cur && this.cur.querySelector('.set-list'), top = keep ? keep.scrollTop : 0; // (a tap redraws the screen: stay where the player had scrolled to)
+    const seg = (k, names, cur) => `<div class="seg" data-k="${k}">${names.map((n, i) => `<button class="${cur === i ? 'on' : ''}" data-v="${i}">${n}</button>`).join('')}</div>`;
+    const row = (label, ctl, note) => `<div class="set"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${ctl}</div>`, head = (t) => `<div class="set-h">${t}</div>`;
+    const el = this.mount('panel glass', `<div class="p-head"><h2>SETTINGS</h2><span class="sub"></span><button class="x" data-a="b">BACK</button></div><div class="list set-list" style="margin-top:10px;max-width:680px">
+      ${head('CONTROLS')}
+      ${row('Aim assist', seg('assist', ['OFF', 'LOW', 'MEDIUM', 'HIGH'], s.assist | 0), 'Touch and controller. Machines and AI only, never other players.')}
+      ${row('Auto-fire', seg('autoFire', ['OFF', 'ON'], s.autoFire ? 1 : 0), 'Touch: fires when the crosshair rests on a hostile in range.')}
+      ${row('Crouch button', seg('holdCrouch', ['TOGGLE', 'HOLD'], s.holdCrouch ? 1 : 0))}
+      ${row('Aim button', seg('holdAim', ['TOGGLE', 'HOLD'], s.holdAim ? 1 : 0))}
+      ${row('Gyro aiming', seg('gyro', ['OFF', 'WHILE AIMING', 'ALWAYS'], s.gyro | 0), 'Tilt the phone for fine aim. Needs a motion sensor.')}
+      ${row('Gyro sensitivity', `<input type="range" min="0.2" max="2.5" step="0.05" value="${s.gyroSens ?? 1}" data-k="gyroSens">`)}
+      ${row('Touch controls', '<button class="x" data-a="edit">EDIT CONTROLS</button>', 'Move and resize every button, opacity, left-handed.')}
+      ${row('Controller look', seg('invertY', ['NORMAL', 'INVERTED'], s.invertY || 0))}
+      ${row('Look sensitivity', `<input type="range" min="0.4" max="2.2" step="0.05" value="${s.sens}" data-k="sens">`)}
+      ${head('ACCESSIBILITY')}
+      ${row('HUD text', seg('textSize', ['NORMAL', 'LARGE'], s.textSize ? 1 : 0))}
+      ${row('Colour-blind marks', seg('cb', ['OFF', 'ON'], s.cb ? 1 : 0), 'Hostile, friendly and objective marks in magenta, blue and amber.')}
+      ${row('Reduce shake and flash', seg('calm', ['OFF', 'ON'], s.calm ? 1 : 0))}
+      ${head('PICTURE AND SOUND')}
+      ${row('Graphics', seg('quality', ['PERFORMANCE', 'BALANCED', 'CINEMATIC'], s.quality))}
+      ${row('TV mode', seg('tv', ['WITH CONTROLLER', 'ALWAYS', 'NEVER'], s.tv || 0))}
+      ${row('TV picture', seg('tvRes', ['STANDARD', 'SHARP', 'NATIVE'], s.tvRes ?? 1))}
+      ${row('Music', `<input type="range" min="0" max="1" step="0.05" value="${s.music}" data-k="music">`)}
+      ${row('Sound effects', `<input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-k="sfx">`)}
       <div class="set"><span style="color:var(--dim);font-size:12px">Controls — left thumb moves, right thumb looks. Hold FIRE and drag to track a target. Push the stick far forward to sprint. Keyboard: WASD, mouse, Shift sprint, C crouch, R reload, E use, Q medical, G throw, X next throwable, V hide (beside a vehicle, bin or locker), F swap, Tab pack.</span></div>
       <div class="set"><span style="color:var(--dim);font-size:12px">${esc(PAD_HELP)} TV picture: Sharp draws more pixels and crisps the edges; Native draws at the screen's full resolution (hotter, and the game lowers it again by itself if the frame rate sags). To play on a TV: mirror the phone's screen (Control Centre → Screen Mirroring) or use a USB-C to HDMI cable, which has less lag, and pair a controller in Bluetooth settings.</span></div></div>`);
-    this.click(el, '[data-a=b]', back, 'ui_back');
-    this.click(el, '.seg button', (b) => { s[b.parentElement.dataset.k] = +b.dataset.v; this.app.applySettings(); if (this.app.pad) this.app.pad.applyTv(); this.app.save.save(); this.settings(back); });
+    el.querySelector('.set-list').scrollTop = top;
+    this.click(el, '[data-a=b]', back, 'ui_back'); this.click(el, '[data-a=edit]', () => this.app.opts.edit(() => this.settings(back)));
+    this.click(el, '.seg button', (b) => { const k = b.parentElement.dataset.k; s[k] = +b.dataset.v; if (k === 'gyro' && s.gyro) this.app.opts.gyroAsk(); this.app.applySettings(); if (this.app.pad) this.app.pad.applyTv(); this.app.save.save(); this.settings(back); }); // (gyroAsk here: iOS only grants motion from inside a tap)
     el.querySelectorAll('input[type=range]').forEach((inp) => { inp.oninput = () => { s[inp.dataset.k] = parseFloat(inp.value); this.app.applySettings(); }; inp.onchange = () => this.app.save.save(); });
   }
 }

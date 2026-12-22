@@ -213,9 +213,9 @@ export class World {
 
   // Four walled compounds, one in each corner. Slot order: NW, NE, SE, SW. Each has one gate, facing along the edge road.
   buildHQs() {
-    const H = this.half, d = H - 22, hs = 14; const C = [[-d, d], [d, d], [d, -d], [-d, -d]];
-    C.forEach(([x, z], i) => {
-      const sx = Math.sign(x), sz = Math.sign(z); this.claim(x, z, hs + 1.5, hs + 1.5, 'hq');
+    const H = this.half, d = H - 22, hs = 14; const C = this.def.hqC ? this.def.hqC(this) : [[-d, d], [d, d], [d, -d], [-d, -d]]; // (a Quick Raid moves them to the corners of its slice: opendata.js)
+    C.forEach(([x, z, ox = 0, oz = 0], i) => {
+      const sx = Math.sign(x - ox), sz = Math.sign(z - oz); this.claim(x, z, hs + 1.5, hs + 1.5, 'hq');
       const L = (lx, lz) => [x - sx * lx, z - sz * lz]; // local axes point at the middle of the map
       // walls: seven slabs a side, the gate is the gap in the middle of the inward x face
       for (let k = -3; k <= 3; k++) { const o = k * 4.1; this.place('concrete_wall', x + o, z + sz * hs, 0); this.place('concrete_wall', x + o, z - sz * hs, 0); this.place('concrete_wall', x + sx * hs, z + o, Math.PI / 2); if (k !== 0) this.place('concrete_wall', x - sx * hs, z + o, Math.PI / 2); }

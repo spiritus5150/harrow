@@ -99,10 +99,11 @@ export class Hud {
     for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12; const rel = norm(a - p.camYaw); if (Math.abs(rel) > span / 2) continue; const x = X(rel); const major = i % 6 === 0; c.strokeStyle = `rgba(233,230,223,${major ? 0.9 : 0.4})`; c.beginPath(); c.moveTo(x, major ? 26 : 32); c.lineTo(x, 40); c.stroke(); if (major) { c.fillStyle = 'rgba(233,230,223,.9)'; c.fillText(['N', 'W', 'S', 'E'][i / 6], x, 20); } }
     c.strokeStyle = 'rgba(233,230,223,.35)'; c.beginPath(); c.moveTo(0, 41); c.lineTo(Wc, 41); c.stroke();
     const mark = (x, z, col, shape) => { const rel = norm(Math.atan2(x - p.pos.x, z - p.pos.z) - p.camYaw); const cx = Math.max(10, Math.min(Wc - 10, X(Math.max(-span / 2, Math.min(span / 2, rel))))); c.fillStyle = col; c.beginPath(); if (shape === 'dia') { c.moveTo(cx, 42); c.lineTo(cx + 7, 49); c.lineTo(cx, 52); c.lineTo(cx - 7, 49); } else c.arc(cx, 47, 5, 0, 6.3); c.fill(); };
-    for (const t of tg) mark(t.x, t.z, t.c === 'ex' ? '#9fc08a' : t.c === 'bad' ? '#e0503c' : '#e2b36b', t.c === 'ex' ? 'dot' : 'dia');
+    const P = this.app.pal || { ex: '#9fc08a', bad: '#e0503c', obj: '#e2b36b', hunt: '#ff3a22' }; // (the colour-blind setting swaps these)
+    for (const t of tg) mark(t.x, t.z, t.c === 'ex' ? P.ex : t.c === 'bad' ? P.bad : P.obj, t.c === 'ex' ? 'dot' : 'dia');
     const radioLv = raid.ow ? (raid.ow.up('watch') >= 2 ? 2 : 0) : this.app.save.data.upgrades.radio;
     for (let i = this.pings.length - 1; i >= 0; i--) { const g = this.pings[i]; g.t -= dt; if (g.t <= 0) { this.pings.splice(i, 1); continue; } if (radioLv >= 2) { c.globalAlpha = Math.min(1, g.t / 3); mark(g.x, g.z, '#7fd6e0', 'dot'); c.globalAlpha = 1; } }
-    for (const T of raid.tripods) if (T.state === 'hunt' && T.target === p) mark(T.pos.x, T.pos.z, '#ff3a22', 'dot');
+    for (const T of raid.tripods) if (T.state === 'hunt' && T.target === p) mark(T.pos.x, T.pos.z, P.hunt, 'dot');
     c.fillStyle = '#fff'; c.beginPath(); c.moveTo(Wc / 2, 44); c.lineTo(Wc / 2 - 5, 52); c.lineTo(Wc / 2 + 5, 52); c.fill();
   }
 

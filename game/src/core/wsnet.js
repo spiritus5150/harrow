@@ -20,7 +20,7 @@ export class Api {
   ident() { const S = this.store; if (!S.id || !/^[a-z0-9]{8,24}$/.test(S.id)) { S.id = rid(12); S.key = rid(16); } return S; }
   async call(op, x = {}) {
     if (!this.url) return { err: 'Raid is not online yet.' }; const I = this.ident(); this.busy++;
-    try { const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000); const r = await fetch(this.url + '/api', { method: 'POST', body: JSON.stringify({ op, id: I.id, key: I.key, ...(clock.off ? { clk: clock.off } : {}), ...x }), signal: ctl.signal }); clearTimeout(to); const j = await r.json(); if (j && j.ok) this.state = j; return j && typeof j === 'object' ? j : { err: 'The server sent something unreadable.' }; }
+    try { const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000); const r = await fetch(this.url + '/api', { method: 'POST', body: JSON.stringify({ op, id: I.id, key: I.key, ...(clock.off ? { clk: clock.off } : {}), ...x }), signal: ctl.signal }); clearTimeout(to); const j = await r.json(); if (j && j.ok) { this.state = j; if (j.warPaid) this.paid = j.warPaid; } /* (the war effort's reward is announced once: keep it for the lobby) */ return j && typeof j === 'object' ? j : { err: 'The server sent something unreadable.' }; }
     catch (e) { return { err: 'Could not reach the server. Check your signal.' }; } finally { this.busy--; }
   }
 }

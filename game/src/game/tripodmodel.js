@@ -134,6 +134,32 @@ export class Chain {
   dispose() { this.mesh.parent && this.mesh.parent.remove(this.mesh); this.mesh.dispose(); }
 }
 
+// ---------------------------------------------------------------- raid-boss leg armour and core
+// Armour is a set of heavy studded bands riding the leg chains (one instanced mesh for all three legs). They are shot away a
+// band at a time, lowest first, so how much plating a leg has left can be read from across the street.
+let _band = null;
+function bandGeo() { if (_band) return _band; // unit length along +Y, radius 1 = the vertebra it sits on
+  const parts = [xf(new THREE.CylinderGeometry(1.36, 1.62, 0.9, 8, 1), 0, 0.5, 0), xf(new THREE.TorusGeometry(1.6, 0.15, 4, 8), 0, 0.1, 0, Math.PI / 2, 0, 0), xf(new THREE.TorusGeometry(1.38, 0.1, 4, 8), 0, 0.94, 0, Math.PI / 2, 0, 0)];
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; parts.push(xf(new THREE.ConeGeometry(0.3, 0.75, 4), Math.sin(a) * 1.62, 0.5, Math.cos(a) * 1.62, Math.PI / 2, a, 0)); }
+  return (_band = mergeGeometries(parts.map((g) => shade(g, 0.55)))); }
+export const BAND_AT = [1, 3, 5, 8, 10, 12]; // which chain segments carry a band (hip to ankle)
+export class LegArmour {
+  constructor(parent, mat, legs = 3) { this.per = BAND_AT.length; this.mesh = new THREE.InstancedMesh(bandGeo(), mat, legs * this.per); this.mesh.castShadow = true; this.mesh.frustumCulled = false; parent.add(this.mesh); this.shown = new Array(legs).fill(this.per); }
+  // how many bands a leg with this fraction of its armour still wears
+  count(frac) { return frac <= 0 ? 0 : Math.max(1, Math.ceil(frac * this.per - 1e-6)); }
+  // lay leg i's bands along its chain (call after the chain is laid); minR keeps the ankle bands from shrinking to nothing
+  lay(i, chain, r0, r1, frac, minR) {
+    const P = chain.pts, n = chain.n, keep = this.count(frac); this.shown[i] = keep;
+    for (let j = 0; j < this.per; j++) { const s = BAND_AT[j], o = i * this.per + j; if (j >= keep) { _m.makeScale(0, 0, 0); this.mesh.setMatrixAt(o, _m); continue; }
+      _v.subVectors(P[s + 1], P[s]); const len = _v.length() || 1e-4; _q.setFromUnitVectors(UP, _v.multiplyScalar(1 / len)); const r = Math.max(minR, r0 + (r1 - r0) * (s / (n - 1))); _m.compose(P[s], _q, _s.set(r, len * 1.25, r)); this.mesh.setMatrixAt(o, _m); }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+  dispose() { this.mesh.parent && this.mesh.parent.remove(this.mesh); this.mesh.dispose(); }
+}
+// the core: shut away inside the hull until the machine is brought to its knees, then hung out under the belly in a cradle of ribs
+export function coreMesh(glowMat) { const g = new THREE.Group(); const d = [xf(new THREE.TorusGeometry(1.75, 0.2, 5, 16), 0, 0.5, 0, Math.PI / 2, 0, 0)]; for (let i = 0; i < 5; i++) { const a = i * 1.2566; d.push(tube([[Math.cos(a) * 1.7, 0.6, Math.sin(a) * 1.7], [Math.cos(a) * 2.0, -0.6, Math.sin(a) * 2.0], [Math.cos(a) * 1.2, -1.9, Math.sin(a) * 1.2]], (t) => 0.17 * (1 - t) + 0.04, 5, 8, 0.6)); }
+  const m = new THREE.Mesh(mergeGeometries(d.map((x) => shade(x))), Mats.alien_joint), e = new THREE.Mesh(shade(sphere(1.45, 16, 12), 1), glowMat); m.castShadow = true; m.frustumCulled = e.frustumCulled = false; g.add(m, e); return g; }
+
 let _foot = null;
 export function footMesh() { if (!_foot) { const parts = [xf(new THREE.CylinderGeometry(0.75, 1.15, 0.9, 9), 0, 0.5, 0), xf(sphere(0.8, 10, 8), 0, 1.0, 0)];
     for (let i = 0; i < 3; i++) { const a = i * 2.094; const c = Math.sin(a), s = Math.cos(a); parts.push(tube([[c * 0.6, 0.75, s * 0.6], [c * 1.9, 0.95, s * 1.9], [c * 2.9, 0.35, s * 2.9], [c * 3.35, 0.02, s * 3.35]], (t) => 0.42 * (1 - t) ** 0.7 + 0.04, 6, 10, 0.7)); }

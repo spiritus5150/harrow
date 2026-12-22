@@ -98,6 +98,11 @@ export class FX {
     for (let i = 0; i < (alien ? 10 : 5); i++) this.glow.spawn(p.x, p.y, p.z, n.x * 3 + (Math.random() - 0.5) * 6, n.y * 3 + Math.random() * 4, n.z * 3 + (Math.random() - 0.5) * 6, 0.07, 0.25 + Math.random() * 0.35, alien ? 0.4 : 1, alien ? 0.9 : 0.7, alien ? 1 : 0.3, 1, 0, 12, 0.5);
     if (!alien) for (let i = 0; i < 4; i++) this.smoke.spawn(p.x, p.y, p.z, n.x * 1.5 + (Math.random() - 0.5), n.y * 1.5 + Math.random(), n.z * 1.5 + (Math.random() - 0.5), 0.25, 0.9, 0.5 + fc.r * 0.3, 0.48 + fc.g * 0.3, 0.45 + fc.b * 0.3, 0.3, 1.4, 0.4, 1.5);
   }
+  // armour giving way: a spray of hot sparks that fall and bounce out; `big` (a plate let go) adds a flash and a puff of metal dust
+  sparks(p, n = 8, c = [1, 0.72, 0.3], big = false) {
+    const s = big ? 13 : 7; for (let i = 0; i < n; i++) this.glow.spawn(p.x, p.y, p.z, (Math.random() - 0.5) * s, (Math.random() - 0.2) * s * 0.8, (Math.random() - 0.5) * s, 0.06 + Math.random() * (big ? 0.14 : 0.07), 0.35 + Math.random() * 0.6, c[0], c[1], c[2], 1, 0, 18, 0.5);
+    if (big) { this.light(p, 0xffb060, 90, 0.3, 40); for (let i = 0; i < 6; i++) this.smoke.spawn(p.x, p.y, p.z, (Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4, 0.8, 1.4 + Math.random(), 0.2, 0.2, 0.22, 0.4, 1.8, 1.5, 0.8); }
+  }
   dust(p, r, n = 14, dark = 0.5) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = 1 + Math.random() * 3; this.smoke.spawn(p.x + Math.cos(a) * r * 0.3, 0.2 + Math.random() * 0.6, p.z + Math.sin(a) * r * 0.3, Math.cos(a) * s * r * 0.5, 0.6 + Math.random() * 1.6, Math.sin(a) * s * r * 0.5, 1.2 + Math.random() * 1.5, 2.2 + Math.random() * 2, dark, dark * 0.96, dark * 0.9, 0.28, 2.6, -0.05, 0.9); } }
   explosion(p, size = 1, color = [1, 0.6, 0.2]) {
     for (let i = 0; i < 26; i++) { const a = Math.random() * 6.283, e = Math.random() * 1.5, s = (2 + Math.random() * 8) * size; this.glow.spawn(p.x, p.y, p.z, Math.cos(a) * Math.cos(e) * s, Math.sin(e) * s, Math.sin(a) * Math.cos(e) * s, 0.6 * size + Math.random(), 0.35 + Math.random() * 0.4, color[0], color[1], color[2], 0.9, 2, 0, 2); }

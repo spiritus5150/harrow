@@ -10,7 +10,7 @@ import { bagAdd, bagValue } from './inv.js';
 import { XP, UNLOCKS, UP_RANK, COSMETIC, RANK_TITLES, FEATS, rankKit, roamContracts } from './roam.js';
 import { OPEN_MAPS } from './opendata.js';
 import { Defence } from './siege.js';
-import { HQ_NAMES, SQUAD_TINTS, SQUAD_COL, HQ_UP, ROOM, FREE_KITS, MATCH_TIME, BOSSES, BOSS_KEYS, DISTRICTS, contractsFor } from './opendata.js';
+import { HQ_NAMES, SQUAD_TINTS, SQUAD_COL, HQ_UP, ROOM, FREE_KITS, MATCH_TIME, BOSSES, BOSS_KEYS, DISTRICTS, WAR, contractsFor, raidLen, sliceOf, warLine } from './opendata.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _hit = {};
@@ -22,6 +22,7 @@ export function scavKit() { const w = ['pistol', 'shotgun', 'smg', 'pistol'][Mat
 export class Open {
   constructor(raid, o) {
     this.raid = raid; this.api = o.api; this.net = o.net; this.match = o.match; this.slot = o.match.slot | 0; this.sid = String(o.hi.sid || ''); this.scav = !!o.scav; this.roam = !!o.roam; this.coopIn = o.coop || null; this.names = {}; this.myName = String(o.name || 'Runner').slice(0, 16); this.squad = o.squad || { members: [], stash: {}, up: {}, rooms: {} };
+    this.pve = !this.roam && !!o.match.pve; this.quick = !this.roam && !!o.match.quick; this.len = raidLen(this.quick); this.slice = null; // Co-op raid: no runner can hurt another. Quick Raid: fifteen minutes inside a cordon.
     this.endAt = performance.now() + (o.hi.left || 0) * 1000; this.pk = o.hi.pk && typeof o.hi.pk === 'object' ? o.hi.pk : {};
     this.prog = o.prog || null; this.perk = this.prog ? this.prog.perks : null; this.owed = 0; this.xpGot = 0; this.rank0 = this.prog ? this.prog.rank : 0; this.mapMul = (this.roam && OPEN_MAPS[this.match.map] && OPEN_MAPS[this.match.map].xp) || 1;
     this.contracts = this.scav ? [] : (this.roam ? roamContracts(this.match.seed, this.slot, this.perk ? this.perk.contracts : 2) : contractsFor(this.match.seed, this.slot)).map((c) => ({ ...c, have: 0, paid: false }));
@@ -44,23 +45,43 @@ export class Open {
   meId() { return this.net.me || 'me'; }
   isMate(id) { if (this.roam) { const c = this.raid.coop; return id === this.meId() || (!!c && c.partners.has(id)); } const w = this.who(id); return !!w && w.sid === this.sid; } // (HQ Defense: only those actually in this raid with you)
   mate(rp) { return this.isMate(rp.peer); }
+  friend(rp) { return this.isMate(rp.peer) || (this.pve && !!this.who(rp.peer)); } // in a Co-op raid every runner is on your side: no bullets between you, and anyone can pull anyone up
+  foe(rp) { return !this.friend(rp); }
   nameOf(id) { const w = this.who(id); return w ? String(w.name || 'Runner').slice(0, 16) : 'Someone'; }
   tintOf(id) { const w = this.who(id); return w && w.scav ? FACTIONS.scav.tint : SQUAD_TINTS[(w ? w.slot : 0) % 4]; }
   dress(rp) { const w = this.who(rp.peer); rp.name = this.nameOf(rp.peer) + (this.stars && this.stars[rp.peer] ? ' ★' + this.stars[rp.peer] : ''); rp.F = { n: w ? String(w.sname || 'crew').slice(0, 20) : 'crew' }; rp.scavRun = !!(w && w.scav); }
   up(k) { return (this.squad.up && this.squad.up[k]) | 0; }
-  elapsed() { return (this.raid.timeTotal || MATCH_TIME) - this.raid.timeLeft; }
+  elapsed() { return (this.roam ? this.raid.timeTotal || MATCH_TIME : this.len) - this.raid.timeLeft; }
+  inS(q, pad = 0) { const S = this.slice; return !S || (q.x > S.x0 + pad && q.x < S.x1 - pad && q.z > S.z0 + pad && q.z < S.z1 - pad); } // inside the Quick Raid's cordon (anywhere, when there is none)
+  mid() { return this.slice ? { x: this.slice.cx, z: this.slice.cz } : { x: 0, z: 0 }; }
   coopOpts() { if (this.roam) return this.coopIn; let host = null; for (const p of this.net.peers()) { const g = p.pres && p.pres.g; if (g && typeof g === 'object' && g.s === 'raid' && g.host && g.rid === this.match.id && (!host || p.id < host)) host = p.id; } return host ? { role: 'guest', host, rid: this.match.id, max: 16 } : { role: 'host', rid: this.match.id, max: 16 }; }
 
   // ------------------------------------------------------------ setting up
   afterWorld() {
-    const R = this.raid, W = R.world; this.hq = W.hqs[this.slot] || W.hqs[0];
-    if (this.scav) { const s = W.randomSpot(Math.random, (q) => W.hqs.every((h) => Math.hypot(q.x - h.x, q.z - h.z) > 110)) || { x: 0, z: 0 }; W.playerSpawn = { x: s.x, z: s.z, yaw: Math.random() * 6.28 }; }
+    const R = this.raid, W = R.world; this.hq = W.hqs[this.slot] || W.hqs[0]; if (this.quick) this.cordon();
+    if (this.scav) { const s = W.randomSpot(Math.random, (q) => W.hqs.every((h) => Math.hypot(q.x - h.x, q.z - h.z) > (this.quick ? 70 : 110))) || this.mid(); W.playerSpawn = { x: s.x, z: s.z, yaw: Math.random() * 6.28 }; }
     else W.playerSpawn = { ...this.hq.spawn };
     // a flag over every compound, in its squad's colour
     for (const h of W.hqs) { const g = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 11, 6), new THREE.MeshLambertMaterial({ color: 0x55585a })); pole.position.y = 5.5; g.add(pole);
       const flag = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.8), new THREE.MeshBasicMaterial({ color: SQUAD_COL[h.i], side: THREE.DoubleSide })); flag.position.set(1.65, 9.9, 0); g.add(flag); g.position.set(h.flag.x, 0, h.flag.z); g.rotation.y = h.i * 0.7; R.gfx.scene.add(g); R.dynamic.push(g); }
     if (!this.scav) this.dressBunks();
     if (this.def) this.def.build();
+  }
+  // Quick Raid: the map ends at a cordon round one slice of it (the same slice on every device: it comes off the room seed).
+  // The world outside is still standing but nothing can be reached: a wall nobody walks or shoots through, no ground to
+  // path over, no road for a machine to walk, and no hatch, camp or open ground left on the lists the rest of the game draws from.
+  cordon() {
+    const R = this.raid, W = R.world, S = this.slice = sliceOf(this.match.seed, W.xs, W.zs, W.roadW), hx = (S.x1 - S.x0) / 2, hz = (S.z1 - S.z0) / 2, T = 1.5, TALL = 60;
+    for (const [x, z, a, b] of [[S.cx, S.z0 - T, hx + 2 * T, T], [S.cx, S.z1 + T, hx + 2 * T, T], [S.x0 - T, S.cz, T, hz], [S.x1 + T, S.cz, T, hz]]) { W.addCol(x, z, a, b, 0, 0, TALL, 2);
+      const g = new THREE.Group(), across = a > b, len = 2 * (across ? a : b); g.position.set(across ? x : x + (x < S.cx ? T : -T), 0, across ? z + (z < S.cz ? T : -T) : z); if (!across) g.rotation.y = Math.PI / 2;
+      const veil = new THREE.Mesh(new THREE.PlaneGeometry(len, 34), new THREE.MeshBasicMaterial({ color: 0xff6a3a, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false, fog: false })); veil.position.y = 17; g.add(veil);
+      const line = new THREE.Mesh(new THREE.BoxGeometry(len, 0.35, 0.35), new THREE.MeshBasicMaterial({ color: 0xff8a4a, fog: false })); line.position.y = 0.2; g.add(line);
+      for (let u = -len / 2; u <= len / 2 + 0.1; u += len / 12) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 9, 0.3), line.material); post.position.set(u, 4.5, 0); g.add(post); }
+      R.gfx.scene.add(g); R.dynamic.push(g); }
+    if (W.nav) { const N = W.N, off = W.navOff; for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = i + 0.5 - off, z = j + 0.5 - off; if (x < S.x0 || x > S.x1 || z < S.z0 || z > S.z1) W.nav[i + j * N] = 1; } }
+    const keep = new Set(W.nodes.filter((n) => n.i >= S.i0 && n.i <= S.i1 && n.j >= S.j0 && n.j <= S.j1)); for (const n of keep) { n.links = n.links.filter((m) => keep.has(m)); n.rim = n.i === S.i0 || n.i === S.i1 || n.j === S.j0 || n.j === S.j1; } W.nodes = [...keep];
+    W.openSpots = W.openSpots.filter((q) => this.inS(q, 3)); for (const k of Object.keys(W.camps)) if (!this.inS(W.camps[k], 12)) delete W.camps[k];
+    W.extracts = W.extracts.filter((e) => this.inS(e, 2)); if (!W.extracts.length) { const n = W.nearestNode(S.cx, S.cz); W.extracts.push({ x: n.x + 3.2, z: n.z - 3.4, name: 'Tunnel hatch', r: 2.6 }); R._addProp('hatch', n.x + 3.2, n.z - 3.4, 0); }
   }
   // each squad member's bunk shows what they picked in the lobby
   dressBunks() {
@@ -78,16 +99,22 @@ export class Open {
   // believed they were first build the same list and can hand over cleanly.
   spawn() {
     const R = this.raid, W = R.world, rng = mulberry32(this.match.seed * 31 + 5); const clear = (q, d = 90) => W.hqs.every((h) => Math.hypot(q.x - h.x, q.z - h.z) > d);
-    const nT = this.makePlan(rng), nS = 32 - nT;
+    const nT = this.makePlan(rng), nS = (this.quick ? 13 : 32) - nT, nD = this.quick ? Math.min(3, R.def.drones || 0) : R.def.drones || 0; // (a Quick Raid's slice is under a quarter of the ground)
     const camps = Object.keys(W.camps).filter((k) => /^scav/.test(k)).map((k) => W.camps[k]); let sid = 0;
-    while (R.rivals.length < nS) { const n = Math.min(nS - R.rivals.length, 3 + (rng() < 0.5 ? 1 : 0)); const camp = camps[sid]; const s = camp && clear(camp, 60) ? camp : W.randomSpot(rng, (q) => clear(q)) || { x: 0, z: 0 }; const squad = { id: sid++, faction: 'scav', members: [] };
+    while (R.rivals.length < nS) { const n = Math.min(nS - R.rivals.length, 3 + (rng() < 0.5 ? 1 : 0)); const camp = camps[sid]; const s = camp && clear(camp, 60) ? camp : W.randomSpot(rng, (q) => clear(q, this.quick ? 60 : 90)) || this.mid(); const squad = { id: sid++, faction: 'scav', members: [] };
       for (let k = 0; k < n; k++) { const p = W.nearestFree(s.x + (rng() - 0.5) * 7, s.z + (rng() - 0.5) * 7) || [s.x, s.z]; const wpn = [['pistol', 'pistol', 'smg', 'shotgun', 'carbine', 'hunting_rifle'], ['pistol', 'smg', 'shotgun', 'carbine', 'carbine', 'hunting_rifle'], ['smg', 'shotgun', 'carbine', 'carbine', 'hunting_rifle', 'hunting_rifle']][R.def.danger | 0][Math.floor(rng() * 6)]; const v = new Rival(R, 'scav', p[0], p[1], squad, R.rivals.length, WEAPONS[wpn] ? wpn : 'pistol'); v.t = rng() * 20; squad.members.push(v); R.rivals.push(v); }
       R.squads.push(squad); }
-    for (let i = 0; i < (R.def.drones || 0); i++) { const s = W.randomSpot(rng, (q) => clear(q, 70)) || { x: 0, z: 0 }; R.drones.push(new Drone(R, s.x, s.z, i)); }
+    for (let i = 0; i < nD; i++) { const s = W.randomSpot(rng, (q) => clear(q, 70)) || this.mid(); R.drones.push(new Drone(R, s.x, s.z, i)); }
   }
   // 3 to 5 machines walk in over the first two thirds of the raid, two raid bosses after them, and six drops and
   // caches (minutes 5 to 35). Same on every device (it is all off the seed).
+  // A Quick Raid is the same shape in a third of the time: one or two machines (the second about five minutes in), one
+  // boss at about seven minutes, and three drops and caches at about two, five and a half and nine and a half minutes.
   makePlan(rng = mulberry32(this.match.seed * 31 + 5)) {
+    if (this.quick) { const T = this.len, n = 1 + Math.floor(rng() * 2), b = BOSS_KEYS[Math.floor(rng() * BOSS_KEYS.length)]; this.plan = [];
+      for (let i = 0; i < n; i++) this.plan.push({ id: 100 + i, at: i === 0 ? 20 + rng() * 25 : T * 0.3 + rng() * 60, type: i % 2 ? 'gleaner' : 'pyre', node: Math.floor(rng() * 1e6) });
+      this.plan.push({ id: 900, at: T * 0.44 + rng() * 45, type: BOSSES[b].type, boss: b, node: Math.floor(rng() * 1e6) });
+      this.events = [{ k: 'drop', at: 110 + rng() * 30 }, { k: 'cache', at: 320 + rng() * 40 }, { k: 'drop', at: 560 + rng() * 40 }].map((e, i) => ({ ...e, i, s: Math.floor(rng() * 1e6) })); return n; }
     const nT = Math.min(5, 3 + Math.floor(rng() * 3)); this.plan = [];
     for (let i = 0; i < nT; i++) this.plan.push({ id: 100 + i, at: i === 0 ? 25 + rng() * 40 : (i / nT) * MATCH_TIME * 0.62 + rng() * 120, type: i % 2 ? 'gleaner' : 'pyre', node: Math.floor(rng() * 1e6) });
     // raid bosses: two different ones in a Raid, at about a third and two thirds of the clock; in HQ Defense one every twenty minutes
@@ -102,7 +129,7 @@ export class Open {
     const R = this.raid; if (R.disposed || this.ended) return;
     if (k === 'kills') { if (m.pk && typeof m.pk === 'object') this.pk = m.pk; const of = String(m.of || ''), by = m.by ? String(m.by) : null; if (by === this.net.me) { this.pkills++; R.player.stats.kills++; R.hud.hitmarker(true); R.hud.banner(m.bounty ? 'BOUNTY COLLECTED' : 'RUNNER DOWN', this.nameOf(of) + (m.bounty ? ' had a price on them' : ''), false); }
       else if (of !== this.net.me) R.toast(by ? this.nameOf(by) + ' killed ' + this.nameOf(of) : this.nameOf(of) + ' is dead');
-      if ((this.pk[this.net.me] || 0) >= 2 && !this.wantedTold) { this.wantedTold = true; R.hud.warn('THERE IS A PRICE ON YOU', 4); } if (!(this.pk[this.net.me] >= 2)) this.wantedTold = false; }
+      if (this.pve) this.pk = {}; /* nobody is ever wanted in a Co-op raid */ if ((this.pk[this.net.me] || 0) >= 2 && !this.wantedTold) { this.wantedTold = true; R.hud.warn('THERE IS A PRICE ON YOU', 4); } if (!(this.pk[this.net.me] >= 2)) this.wantedTold = false; }
     else if (k === 'roster') { if (R.coop) for (const rp of R.coop.list) this.dress(rp); }
     else if (k === 'over') this.matchOver();
     else if (k === 'lost') { if (R.over || !R.player) return; if (R.player.safe) this.leave('The wire to the server dropped'); else this.finish({ ok: false, cause: 'Lost the wire to the server. Whatever you carried stayed out there' }); }
@@ -110,9 +137,9 @@ export class Open {
   matchOver() { const R = this.raid; if (R.over || this.ended) return; if (!this.scav && R.world.hqAt(R.player.pos.x, R.player.pos.z) === this.hq && !R.player.dead) this.leave('The sweep passed over the walls'); else this.finish({ ok: false, cause: 'The sweep took everything still outside the walls' }); }
 
   // ------------------------------------------------------------ player versus player
-  pvpHit(target, dmg, head, hp) { const p = this.raid.player; this.combatAt = this.raid.time; this.net.send('pvp', { d: r1(dmg), h: head ? 1 : 0, x: r1(p.pos.x), z: r1(p.pos.z) }, target.peer); }
+  pvpHit(target, dmg, head, hp) { const p = this.raid.player; if (this.pve) return; this.combatAt = this.raid.time; this.net.send('pvp', { d: r1(dmg), h: head ? 1 : 0, x: r1(p.pos.x), z: r1(p.pos.z) }, target.peer); }
   onPvp(d, from) {
-    const R = this.raid, pl = R.player; if (R.over || pl.dead || pl.safe || this.isMate(from) || !this.who(from)) return; const dmg = Math.max(0, Math.min(160, +d.d || 0)); if (!dmg) return;
+    const R = this.raid, pl = R.player; if (this.pve || R.over || pl.dead || pl.safe || this.isMate(from) || !this.who(from)) return; const dmg = Math.max(0, Math.min(160, +d.d || 0)); if (!dmg) return;
     const src = { pos: new THREE.Vector3(+d.x || 0, 0, +d.z || 0), netName: true, name: this.nameOf(from), peer: from, isPlayer: false }; this.lastHit = { peer: from, t: R.time }; this.combatAt = R.time;
     if (pl.downed) { this.downBuf -= dmg; if (this.downBuf > 0) { R.hud.damageFrom(src.pos); pl.hurtT = 1; return; } pl.downed = false; pl.h.downed = false; pl.hp = 0; pl.dead = true; pl.h.die(); R.onPlayerDeath({ type: 'bullet', from: src }); return; }
     pl.takeDamage(dmg, { type: 'bullet', from: src, head: !!d.h }); R.hud.damageFrom(src.pos); R.combatT = 10;
@@ -140,6 +167,7 @@ export class Open {
   update(dt) {
     const R = this.raid, p = R.player, W = R.world, now = performance.now(); if (this.ended) return;
     if (!this.roam) { R.timeLeft = Math.max(0, (this.endAt - now) / 1000); if (now - this.endAt > 52000) { this.matchOver(); return; } } // (the server calls time; this is for when its word never arrives)
+    if (this.slice) this.hold(dt);
     // safe inside your own walls, once the fight has been left behind for a few seconds
     if (!p.downed) this.downBuf = 40; // a downed runner takes a little finishing
     const here = W.hqAt(p.pos.x, p.pos.z); const mine = !!here && here === this.hq && !this.scav; if (p.lit || p.hurtT > 0.3) this.combatAt = Math.max(this.combatAt, R.time - 1);
@@ -155,19 +183,27 @@ export class Open {
     this.evT -= dt; if (this.evT <= 0) { this.evT = 1; this.district(); if (!R.isGuest) this.hostTick(); this.checkContracts(); if (this.roam && R.coop && (this.nmT = (this.nmT || 0) - 1) <= 0) { this.nmT = 8; this.net.send('nm', { n: this.myName, h: this.prog ? this.prog.d.stats.siege | 0 : 0 }); } if (this.def) this.def.tick(); }
     if (this.def) this.def.update(dt);
   }
+  // Quick Raid: nothing crosses the cordon. Runners and Scavengers are stopped by the wall and the walk grid; this is the
+  // net under that, and what turns back a machine or a probe that was chasing somebody along the line.
+  hold(dt) {
+    const R = this.raid, p = R.player, S = this.slice, fix = (v, m) => { const x = Math.max(S.x0 + m, Math.min(S.x1 - m, v.x)), z = Math.max(S.z0 + m, Math.min(S.z1 - m, v.z)); if (x === v.x && z === v.z) return false; v.x = x; v.z = z; return true; };
+    fix(p.pos, 0.35); for (const T of R.tripods) if (T.state !== 'dead') fix(T.pos, 5); for (const D of R.drones) if (!D.dead) fix(D.pos, 2); for (const v of R.rivals) if (!v.dead) fix(v.pos, 0.35);
+    this.lineT = (this.lineT || 0) - dt; if (this.lineT <= 0 && !p.dead && !this.inS(p.pos, 2.2)) { this.lineT = 8; R.toast('The cordon. This raid is fought inside the line.'); }
+    if (!this.toldQ && R.time > 5) { this.toldQ = true; R.toast('Quick Raid · fifteen minutes · the burning line is the edge of the map'); }
+  }
   hostTick() {
     const R = this.raid, W = R.world, el = this.elapsed(); if (!this.plan) { this.makePlan(); for (const e of this.events) if (e.at < el - 15) this.fired[e.i] = true; } // took over as host: what has already walked in is on the map
-    for (const pl of this.plan) { if (el < pl.at || R.tripods.some((t) => t.id === pl.id)) continue; const edge = W.nodes.filter((n) => (n.i === 0 || n.j === 0 || n.i === W.xs.length - 1 || n.j === W.zs.length - 1) && W.hqs.every((h) => Math.hypot(n.x - h.x, n.z - h.z) > 70)); const n = edge[pl.node % edge.length] || W.nodes[0];
+    for (const pl of this.plan) { if (el < pl.at || R.tripods.some((t) => t.id === pl.id)) continue; const edge = W.nodes.filter((n) => (this.slice ? n.rim : n.i === 0 || n.j === 0 || n.i === W.xs.length - 1 || n.j === W.zs.length - 1) && W.hqs.every((h) => Math.hypot(n.x - h.x, n.z - h.z) > 70)); const n = edge[pl.node % edge.length] || W.nodes[0];
       if (pl.boss && R.tripods.some((t) => t.variant && t.state !== 'dead')) { pl.at = el + 120; continue; } // one boss on the map at a time
       const T = new Tripod(R, n, { id: pl.id, type: pl.type, boss: pl.boss }); R.tripods.push(T); if (R.coop) R.coop.sendLate(T, 't'); this.announce({ k: 'tripod', x: Math.round(n.x), z: Math.round(n.z), g: pl.type === 'gleaner' ? 1 : 0, b: pl.boss }); }
-    for (const e of this.events) { if (this.fired[e.i] || el < e.at) continue; this.fired[e.i] = true; const rng = mulberry32(e.s); const s = W.randomSpot(rng, (q) => W.hqs.every((h) => Math.hypot(q.x - h.x, q.z - h.z) > 120) && Math.hypot(q.x, q.z) < W.half * 0.7) || { x: 0, z: 0 };
+    for (const e of this.events) { if (this.fired[e.i] || el < e.at) continue; this.fired[e.i] = true; const rng = mulberry32(e.s); const s = W.randomSpot(rng, (q) => (this.slice ? this.inS(q, 30) && W.hqs.every((h) => Math.hypot(q.x - h.x, q.z - h.z) > 80) : W.hqs.every((h) => Math.hypot(q.x - h.x, q.z - h.z) > 120) && Math.hypot(q.x, q.z) < W.half * 0.7)) || this.mid();
       const items = e.k === 'cache' ? [{ id: 'strongbox', n: 1 }, { id: 'jewelry', n: 2 }, { id: 'a50', n: 4 }] : [{ id: ['w_carbine', 'w_rifle', 'w_shotgun'][Math.floor(rng() * 3)], n: 1 }, { id: 'a556', n: 60 }, { id: 'medkit', n: 2 }, { id: 'emp', n: 1 }, { id: 'smoke', n: 2 }, { id: 'a308', n: 20 }].filter((it) => ITEMS[it.id]);
       const c = R.dropLoot(s.x, s.z, e.k === 'cache' ? 'crate' : 'weapon', items, e.k === 'cache' ? 'Sealed strongbox' : 'Supply drop', { mark: true, markLabel: e.k === 'cache' ? 'Strongbox' : 'Supply drop' }); if (c) this.announce({ k: e.k, i: e.i, x: Math.round(c.x), z: Math.round(c.z) }); }
   }
   announce(d) { this.net.send('owev', d); this.showEvent(d); }
   onEvent(d, from) { const co = this.raid.coop; if (!co || from !== co.hostPeer) return; if (typeof d.i === 'number') this.fired[d.i | 0] = true; this.showEvent(d); }
   showEvent(d) {
-    const R = this.raid, p = R.player, x = +d.x || 0, z = +d.z || 0; const dir = COMPASS[Math.round(Math.atan2(x - p.pos.x, z - p.pos.z) / (Math.PI / 4) + 8) % 8]; const far = Math.round(Math.hypot(x - p.pos.x, z - p.pos.z) / 10) * 10;
+    if (d.k === 'bossdown') return Tripod.felled(this.raid, d); const R = this.raid, p = R.player, x = +d.x || 0, z = +d.z || 0; const dir = COMPASS[Math.round(Math.atan2(x - p.pos.x, z - p.pos.z) / (Math.PI / 4) + 8) % 8]; const far = Math.round(Math.hypot(x - p.pos.x, z - p.pos.z) / 10) * 10;
     if (d.k === 'tripod' && BOSSES[d.b]) { const BV = BOSSES[d.b]; R.hud.banner('RAID BOSS · ' + BV.n.toUpperCase(), BV.line + ' From the ' + dir + ' · ' + far + ' m · marked for every crew', true); R.audio.play('tripod_hymn', { pos: _v.set(x, 20, z), max: 2400, vol: 1, rate: 0.8 }); R.audio.sting('sting_chapter', 0.6); }
     else if (d.k === 'tripod') { R.hud.banner(d.g ? 'A COLLECTOR WALKS IN' : 'A TRIPOD WALKS IN', 'From the ' + dir + ' · ' + far + ' m', true); R.audio.play('tripod_hymn', { pos: _v.set(x, 20, z), max: 900, vol: 0.9 }); }
     else if (d.k === 'drop') { R.hud.banner('SUPPLY DROP', 'Down to the ' + dir + ' · ' + far + ' m' + (this.up('watch') ? ' · marked' : ''), false); R.audio.play('radio_blip', { vol: 0.9 }); R.spawnGadget('flare', new THREE.Vector3(x, 30, z), new THREE.Vector3(0, 0, 0), true); }
@@ -177,8 +213,9 @@ export class Open {
   // ------------------------------------------------------------ contracts
   // which district of the Reach the player is standing in: its name on arrival, its air, and a mark towards the 'three districts' feat
   district() { const R = this.raid, W = R.world; if (!W.regs || !R.player) return; const b = W.biomeAt(R.player.pos.x, R.player.pos.z); if (b === this.dist) return; const first = this.dist === null; this.dist = b; this.seen[b] = 1; R.gfx.district({ suburb: 'dusk', forest: 'forest', mountain: 'alpine' }[b]); if (!first) R.hud.banner(DISTRICTS[b].toUpperCase(), { suburb: 'The town · rebar for the ramparts', forest: 'The pines · timber for the bracing', mountain: 'The ridge · quarry steel, and the richest pickings' }[b], false); }
-  creditBoss() { this.award('boss', 1); this.net.send('xpb', {}); } // a raid boss is the whole crew's kill, like any machine
-  credit(kind, who, n = 1) { if (!who) return; if (who === this.raid.player) { this.progress(kind, n); if (kind !== 'tripod') this.award(kind, n); } else if (who.remote) this.net.send('kc', { k: kind, n }, who.peer); if (kind === 'tripod') { this.award('tripod', 1); this.net.send('xpk', {}); } } // a Tripod is the whole crew's kill
+  creditBoss() { this.award('boss', 1); this.net.send('xpb', {}); this.warAdd('boss'); } // a raid boss is the whole crew's kill, like any machine
+  warAdd(k, n = 1) { if (!this.roam) this.net.send('war', { k, n }); } // the week's shared goal: the device running the AI tells the match server, which keeps (and caps) the raid's count
+  credit(kind, who, n = 1) { if (kind === 'tripod' || kind === 'free') this.warAdd(kind, n); if (!who) return; if (who === this.raid.player) { this.progress(kind, n); if (kind !== 'tripod') this.award(kind, n); } else if (who.remote) this.net.send('kc', { k: kind, n }, who.peer); if (kind === 'tripod') { this.award('tripod', 1); this.net.send('xpk', {}); } } // a Tripod is the whole crew's kill
   // free roam: XP, feats and rank for what was just done
   award(kind, n = 1) {
     const P = this.prog, R = this.raid; if (!P || R.disposed) return; const was = P.rank, pk = P.perks, feats = [];
@@ -201,7 +238,7 @@ export class Open {
   // ------------------------------------------------------------ markers
   targets(out) {
     const R = this.raid, p = R.player, W = R.world, co = R.coop;
-    if (co) for (const rp of co.list) { if (rp.dead || !rp.net) continue; if (this.mate(rp)) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.1, label: rp.downed ? rp.name + ' DOWN' : rp.name, c: rp.downed ? 'bad' : 'ex', who: 1 }); else if ((this.pk[rp.peer] || 0) >= 2 && !rp.safe) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.3, label: 'WANTED · ' + rp.name, c: 'bad', who: 1 }); }
+    if (co) for (const rp of co.list) { if (rp.dead || !rp.net) continue; if (this.friend(rp)) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.1, label: rp.downed ? rp.name + ' DOWN' : rp.name, c: rp.downed ? 'bad' : 'ex', who: 1 }); else if ((this.pk[rp.peer] || 0) >= 2 && !rp.safe) out.push({ x: rp.pos.x, z: rp.pos.z, y: 2.3, label: 'WANTED · ' + rp.name, c: 'bad', who: 1 }); }
     for (const g of this.pings) out.push({ x: g.x, z: g.z, y: 1, label: g.n, c: 'obj' });
     if (this.up('watch') >= 1 || (this.perk && this.perk.marks)) for (const c of W.loot) if (c.mark && !c.opened) out.push({ x: c.x, z: c.z, y: 1, label: c.markLabel || 'Cache', c: 'obj' });
     for (const T of R.tripods) if (T.variant && T.state !== 'dead') out.push({ x: T.pos.x, z: T.pos.z, y: 22, label: T.bossName, c: 'obj' });
@@ -234,7 +271,7 @@ export class Open {
   setSquad(v) { if (!v || typeof v !== 'object') return; const rooms = JSON.stringify(this.squad.rooms || {}); this.squad = v; if (this.stashC) this.stashC.items = this.stashItems(); if (this.def && this.def.srv) this.def.sync(v); const R = this.raid; if (R.player) { R.loadout.secure = 2 + this.up('lockers') + (this.perk ? this.perk.secure : 0); const mh = 100 + 10 * this.up('infirmary') + (this.perk ? this.perk.hp : 0); if (mh !== R.player.maxHp) { R.player.maxHp = mh; R.player.hp = Math.min(R.player.hp, mh); } this.applyTech(); } if (this.hq && rooms !== JSON.stringify(v.rooms || {})) this.dressBunks(); R.hud.dirty = true; }
   stashItems() { const st = this.squad.stash || {}; return Object.keys(st).filter((id) => ITEMS[id] && st[id] > 0).sort((a, b) => (ITEMS[a].cat < ITEMS[b].cat ? -1 : ITEMS[a].cat > ITEMS[b].cat ? 1 : ITEMS[b].v - ITEMS[a].v)).map((id) => ({ id, n: st[id] })); }
   async stashCall(x, undo) {
-    if (this.busy) { this.raid.toast('The quartermaster is still counting'); return null; } this.busy = true; const r = await this.api.call('stash', x); this.busy = false; const R = this.raid; if (R.disposed) return null;
+    if (this.busy) { this.raid.toast('The quartermaster is still counting'); return null; } this.busy = true; const r = await this.api.call('stash', { ...x, match: this.match.id }); this.busy = false; const R = this.raid; if (R.disposed) return null;
     if (!r || !r.ok) { undo && undo(); R.toast((r && r.err) || 'The stash did not answer'); R.audio.play('ui_error'); R.hud.dirty = true; return null; }
     this.setSquad(r.squad); // only what was found out there counts: taking kit out of the stash and putting it back earns nothing
     let gain = 0; if (r.dv < 0) this.owed += -r.dv; else if (r.dv > 0) { gain = Math.max(0, r.dv - this.owed); this.owed = Math.max(0, this.owed - r.dv); }
@@ -272,7 +309,8 @@ export class Open {
     if (this.roam) { const co = this.raid.coop; if (this.prog) { const B = this.prog.bar(); this.row(P.body, 'Rank ' + B.rank + ' · ' + B.title, (B.max ? 'Top rank.' : B.into + ' / ' + B.span + ' XP to rank ' + (B.rank + 1)) + (B.next ? ' · Rank ' + B.next[0] + ' brings: ' + B.next[1] : '') + ' · ' + this.xpGot + ' XP this outing', '', true, () => {}); const dn = FEATS.filter((f) => this.prog.d.feats[f.id]).length; const nx = FEATS.find((f) => !this.prog.d.feats[f.id]); this.row(P.body, 'Feats · ' + dn + ' of ' + FEATS.length, nx ? 'Next: ' + nx.n + ' — ' + nx.d + ' (' + Math.min(nx.need, Math.floor(this.prog.d.stats[nx.stat] || 0)) + '/' + nx.need + ')' : 'All done.', '', true, () => {}); } this.row(P.body, 'Your crew', [this.myName + ' (you)'].concat(co ? co.list.map((rp) => rp.name + (rp.dead ? ' — dead' : rp.downed ? ' — down' : '')) : []).join(', '), '', true, () => {}); this.row(P.body, 'This outing', 'Banked ' + this.banked + ' rations of goods · ' + this.deaths + ' deaths', '', true, () => {}); return; }
     const squads = {}; for (const r of this.net.roster) { const s = squads[r.sid] || (squads[r.sid] = { n: String(r.sname || 'crew').slice(0, 20), slot: r.slot | 0, who: [] }); s.who.push(String(r.name || 'Runner').slice(0, 16) + (r.scav ? ' (scavenging)' : '') + ((this.pk[r.id] || 0) >= 2 ? ' — WANTED' : '')); }
     for (const sid in squads) { const s = squads[sid]; const b = this.row(P.body, s.n + ' · ' + HQ_NAMES[s.slot] + (sid === this.sid ? ' · yours' : ''), s.who.join(', ') + ' · ' + (this.net.kills[sid] || 0) + ' kills this raid', '', true, () => {}); b.style.borderLeft = '3px solid ' + SQUAD_COL[s.slot % 4]; }
-    this.row(P.body, 'This raid', 'Banked ' + this.banked + ' rations of goods · ' + this.pkills + ' runners killed · ' + this.deaths + ' deaths · season points ' + (this.squad.pts || 0), '', true, () => {});
+    this.row(P.body, 'This raid' + (this.quick ? ' · Quick' : '') + (this.pve ? ' · Co-op' : ''), 'Banked ' + this.banked + ' rations of goods · ' + (this.pve ? 'no runner can hurt another here · ' : this.pkills + ' runners killed · ') + this.deaths + ' deaths · season points ' + (this.squad.pts || 0), '', true, () => {});
+    const w = this.api.state && this.api.state.war; if (w) this.row(P.body, 'The war effort · ' + w.week, warLine(w) + ' · a Tripod is worth ' + WAR.tripod + ', a raid boss ' + (WAR.tripod + WAR.boss) + ', a captive ' + WAR.free + ' · this raid\'s count goes on the board when somebody banks', '', true, () => {});
   }
   openBunk() {
     const P = this.panel('YOUR BUNK', this.roam ? 'Yours to keep' : 'Yours across seasons · anyone in your compound sees it'); const room = { banner: 0, light: 0, kit: 0, motto: '', ...((this.squad.rooms || {})[this.meId()] || {}) }; let t = null;

@@ -186,7 +186,7 @@ export class Gfx {
     this.scene.environment = this.envCache[e.hdr] || null;
   }
 
-  addShake(a) { this.shake = Math.min(1.6, this.shake + a); }
+  addShake(a) { this.shake = Math.min(1.6, this.shake + a * (this.calm ? 0.2 : 1)); } // (calm: the "reduce shake and flash" setting)
 
   render(dt, focus) {
     if (this.rsz) { this.rsz = false; this._resize(); }
@@ -197,10 +197,10 @@ export class Gfx {
     // storm lightning
     if (this.env.rain >= 1 && Math.random() < dt * 0.06) { this.lightning = 1; this.onThunder && this.onThunder(); }
     this.lightning = Math.max(0, this.lightning - dt * 2.5);
-    const lf = this.lightning * (0.5 + 0.5 * Math.sin(this.time * 60));
+    const lf = this.calm ? this.lightning * 0.12 : this.lightning * (0.5 + 0.5 * Math.sin(this.time * 60));
     this.skyMat.uniforms.flash.value = lf * 2;
     this.hemi.intensity = this.env.hemi + lf * 2.5;
-    this.flash = Math.max(0, this.flash - dt * 3); u.flash.value = this.flash * 0.6;
+    this.flash = Math.max(0, this.flash - dt * 3); u.flash.value = this.flash * (this.calm ? 0.12 : 0.6);
     if (focus) {
       const d = 120;
       // only moved on the frames the shadow map is redrawn, so shadows never slide against the ground

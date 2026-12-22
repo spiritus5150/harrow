@@ -2,13 +2,13 @@
 // (npx wrangler dev --port 8787 --var TEST:1 in game/server; public/ on 8099).
 // Covers the lobby line, giving at the flag (server ledger shared by the squad), a drill, and the Sunday siege with its payout.
 const { chromium, devices } = require('playwright');
-const PORT = process.env.PORT || 8099; const out = process.env.OUT || '/tmp';
+const PORT = process.env.PORT || 8099; const out = process.env.OUT || '/tmp'; const SRV = process.env.SRV ? '&srv=' + process.env.SRV : '';
 let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL ') + msg + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 320) : '')); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'] });
   const ctx = await b.newContext({ viewport: { width: 852, height: 393 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, userAgent: devices['iPhone 15 Pro'].userAgent });
   const errs = []; const run = Date.now() % 1000000;
-  const mk = async (n) => { const p = await ctx.newPage(); p.on('console', (m) => { if ((m.type() === 'error' || /net handler/.test(m.text())) && !/404|WebSocket/.test(m.text())) errs.push(n + ': ' + m.text().slice(0, 300)); }); p.on('pageerror', (e) => errs.push(n + ' PAGEERROR ' + (e.stack || e.message).slice(0, 700))); await p.goto(`http://localhost:${PORT}/index.html?p=${n}${run}`); await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 }); return p; };
+  const mk = async (n) => { const p = await ctx.newPage(); p.on('console', (m) => { if ((m.type() === 'error' || /net handler/.test(m.text())) && !/404|WebSocket/.test(m.text())) errs.push(n + ': ' + m.text().slice(0, 300)); }); p.on('pageerror', (e) => errs.push(n + ' PAGEERROR ' + (e.stack || e.message).slice(0, 700))); await p.goto(`http://localhost:${PORT}/index.html?p=${n}${run}${SRV}`); await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 }); return p; };
   const W = (p, f, a, t = 180000) => p.waitForFunction(f, a, { timeout: t, polling: 100 });
   const E = (p, f, a) => p.evaluate(f, a);
   const toDay = (p, idx) => E(p, (idx) => { const D = window.__dbg, H = new D.Home(null, {}); let n = 0; while (H.dayIndex() !== idx && n++ < 8) D.homeClock.off += 86400000; const r = window.__app.raid; if (r && r.ow && r.ow.def) r.ow.def.changed(); return H.dayIndex(); }, idx);

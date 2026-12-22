@@ -8,6 +8,26 @@ export const OPEN_MAPS = {
 export const DISTRICTS = { suburb: 'Ashgrove', forest: 'Hollow Pines', mountain: 'Kestrel Ridge' };
 export const HQ_NAMES = ['North Gate', 'East Yard', 'South Works', 'West Depot'];
 export const SQUAD_MAX = 4, MATCH_SQUADS = 4, MATCH_TIME = 45 * 60, JOIN_CUTOFF = 12 * 60;
+// Kinds of raid. Two switches set in the lobby; the server keeps each combination in rooms of its own.
+//   Co-op (pve): no runner can hurt another. Points banked there count for a little less, and the board says how many.
+//   Quick: fifteen minutes on one 4 x 4 block slice of the Reach, with the four compounds moved to its corners.
+export const QUICK_TIME = 15 * 60, QUICK_CUTOFF = 6 * 60, PVE_PTS = 0.75;
+export const raidLen = (quick) => (quick ? QUICK_TIME : MATCH_TIME);
+// which slice a Quick Raid is played on: one of nine (three positions each way), off the room seed so every device agrees
+export function quickSlice(seed, nx, nz) { const w = Math.min(4, nx), d = Math.min(4, nz), k = (Math.imul((seed | 0) + 7, 0x9e3779b1) >>> 16) % 9, i0 = [0, (nx - w) >> 1, nx - w][k % 3], j0 = [0, (nz - d) >> 1, nz - d][Math.floor(k / 3)]; return { k, i0, i1: i0 + w, j0, j1: j0 + d }; }
+// the slice in metres, from the map's road lines (xs, zs) and road width: it ends just outside its boundary roads
+export function sliceOf(seed, xs, zs, rw) { const q = quickSlice(seed, xs.length - 1, zs.length - 1), m = rw / 2 + 2, x0 = xs[q.i0] - m, x1 = xs[q.i1] + m, z0 = zs[q.j0] - m, z1 = zs[q.j1] + m; return { ...q, x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2 }; }
+// its four compounds (slot order NW, NE, SE, SW): in the corner blocks, each gate opening on the first road in
+export function sliceHQs(S, xs, zs) { const a = xs[S.i0 + 1] - 23.5, b = xs[S.i1 - 1] + 23.5, lo = zs[S.j0] + 23.5, hi = zs[S.j1] - 23.5; return [[a, hi], [b, hi], [b, lo], [a, lo]].map(([x, z]) => [x, z, S.cx, S.cz]); }
+export const quickDef = (seed) => ({ hqC: (W) => sliceHQs(sliceOf(seed, W.xs, W.zs, W.roadW), W.xs, W.zs) }); // (laid over the level's own definition)
+// The war effort: one goal a week for everybody. Kept by the server; a raid's tally counts once somebody from it banks or is paid a contract.
+export const WAR = { goal: 250, tripod: 5, boss: 10, free: 1, capT: 8, capB: 2, capF: 24, reward: { a556: 30, bandage: 2, medkit: 1 } };
+export const warPts = (w) => (w ? (w.t | 0) * WAR.tripod + (w.b | 0) * WAR.boss + (w.f | 0) * WAR.free : 0);
+// the week's goal in a line (the lobby and the radio board both show it); w is what the server sends as `war`
+export function warLine(w) { const h = Math.max(0, Math.floor((w.left || 0) / 3600000)); return Math.min(w.pts, w.goal) + ' of ' + w.goal + (w.pts >= w.goal ? ' — goal met' : '') + ' · ' + (w.t | 0) + ' Tripods felled · ' + (w.f | 0) + ' captives freed · ' + (h >= 24 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h' : h + 'h') + ' left'; }
+const DAY = 86400000;
+export function isoWeek(t = Date.now()) { const d0 = Math.floor(t / DAY) * DAY, th = d0 + (3 - (new Date(d0).getUTCDay() + 6) % 7) * DAY, y = new Date(th).getUTCFullYear(), j4 = Date.UTC(y, 0, 4), mon1 = j4 - ((new Date(j4).getUTCDay() + 6) % 7) * DAY; return y + '-W' + String(1 + Math.floor((th - mon1) / (7 * DAY))).padStart(2, '0'); }
+export const weekEnd = (t = Date.now()) => { const d0 = Math.floor(t / DAY) * DAY; return d0 + (7 - (new Date(d0).getUTCDay() + 6) % 7) * DAY; }; // the Monday (UTC) that closes this ISO week
 export const SQUAD_TINTS = [[0.42, 0.6, 0.78], [0.8, 0.56, 0.3], [0.5, 0.72, 0.42], [0.74, 0.44, 0.62]];
 export const SQUAD_COL = ['#6fa8dc', '#e6a15a', '#8fca72', '#d07fb0'];
 // HQ upgrades: bought with materials out of the squad stash, shared by the squad, wiped with the season.

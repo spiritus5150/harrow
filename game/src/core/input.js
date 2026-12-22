@@ -8,6 +8,8 @@ export class Input {
     this.enabled = false; this.sens = 1; this.locked = false;
     this.stick = null; this.lookId = null; this.lookLast = null; this.btnPointers = new Map();
     this.keys = {};
+    this.hold = { crouch: false, aim: false }; // true: the action lasts only while its button is down (settings)
+    this.lefty = false; this.stickFix = null; this.stickR = 58; this.lookTouch = false; // (touchopts.js sets the first three from the saved layout)
     this.layer = document.getElementById('touch');
     this.stickEl = document.getElementById('stick'); this.knobEl = document.getElementById('knob');
     this._bindTouch(); this._bindKeys();
@@ -15,13 +17,17 @@ export class Input {
   setEnabled(v) {
     if (v && !this.enabled) this.pressed = {}; // a key tapped in a menu must not fire when play resumes
     this.enabled = v;
-    if (!v) { this.move.x = this.move.y = 0; this.held = {}; this.stick = null; this.lookId = null; this.stickEl.style.opacity = 0; this.btnPointers.clear(); if (document.pointerLockElement) document.exitPointerLock(); }
+    if (!v) { this.move.x = this.move.y = 0; this.held = {}; this.stick = null; this.lookId = null; this.btnPointers.clear(); for (const a in this.hold) if (this.hold[a]) this.toggles[a] = false; if (document.pointerLockElement) document.exitPointerLock(); }
+    this.stickRest();
   }
+  // nobody on the stick: a placed one waits, faint, where the player put it; a floating one is not drawn
+  stickRest() { const f = this.stickFix, st = this.stickEl.style; if (this.stick) return; if (f && this.enabled) { st.left = f.x + 'px'; st.top = f.y + 'px'; st.opacity = 0.85; this.knobEl.style.transform = 'translate(-50%,-50%)'; } else st.opacity = 0; }
   consume(name) { const v = this.pressed[name]; this.pressed[name] = false; return !!v; }
-  endFrame() { this.lookX = 0; this.lookY = 0; }
+  endFrame() { this.lookX = 0; this.lookY = 0; this.lookTouch = false; }
+  _release(a) { if (a === 'fire2') a = 'fire'; this.held[a] = false; if (this.hold[a]) this.toggles[a] = false; }
   _press(a) {
     if (a === 'crouch' || a === 'sprint' || a === 'aim') {
-      this.toggles[a] = !this.toggles[a];
+      this.toggles[a] = this.hold[a] ? true : !this.toggles[a];
       if (a === 'sprint' && this.toggles.sprint) this.toggles.crouch = false;
       if (a === 'crouch' && this.toggles.crouch) this.toggles.sprint = false;
     }
@@ -40,37 +46,33 @@ export class Input {
         const a = btn.dataset.act; this.btnPointers.set(e.pointerId, { a, x: e.clientX, y: e.clientY, look: a === 'fire' || a === 'fire2' || a === 'aim' });
         btn.classList.add('on'); this._press(a); return;
       }
-      if (e.clientX < window.innerWidth * 0.42 && !this.stick) {
-        this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY };
-        this.stickEl.style.left = e.clientX + 'px'; this.stickEl.style.top = e.clientY + 'px'; this.stickEl.style.opacity = 1;
-        this.knobEl.style.transform = 'translate(-50%,-50%)';
+      if ((this.lefty ? e.clientX > window.innerWidth * 0.58 : e.clientX < window.innerWidth * 0.42) && !this.stick) {
+        // a stick the player has placed stays put and is taken by a thumb landing on or near it; anywhere else on that side it floats as before
+        const f = this.stickFix, at = f && Math.hypot(e.clientX - f.x, e.clientY - f.y) < this.stickR * 1.8 ? f : { x: e.clientX, y: e.clientY };
+        this.stick = { id: e.pointerId, x: at.x, y: at.y };
+        this.stickEl.style.left = at.x + 'px'; this.stickEl.style.top = at.y + 'px'; this.stickEl.style.opacity = 1;
+        this.knobEl.style.transform = 'translate(-50%,-50%)'; if (at === f) this._stickMove(e);
       } else if (this.lookId === null) { this.lookId = e.pointerId; this.lookLast = { x: e.clientX, y: e.clientY }; }
     }, opts);
     L.addEventListener('pointermove', (e) => {
       if (!this.enabled || e.pointerType === 'mouse') return;
       e.preventDefault();
-      if (this.stick && e.pointerId === this.stick.id) {
-        let dx = e.clientX - this.stick.x, dy = e.clientY - this.stick.y; const R = 58; const d = Math.hypot(dx, dy);
-        if (d > R) { dx *= R / d; dy *= R / d; }
-        const dz = 0.14, m = Math.min(1, d / R), k = m < dz ? 0 : (m - dz) / (1 - dz) / (m || 1); this.move.x = dx / R * k; this.move.y = dy / R * k;
-        this.knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-        // push hard up = sprint
-        this.autoSprint = d > R * 1.75 && dy < -R * 0.8;
-      } else if (e.pointerId === this.lookId) {
-        this.lookX += (e.clientX - this.lookLast.x) * 0.0052 * this.sens; this.lookY += (e.clientY - this.lookLast.y) * 0.0044 * this.sens;
+      if (this.stick && e.pointerId === this.stick.id) this._stickMove(e);
+      else if (e.pointerId === this.lookId) {
+        this.lookX += (e.clientX - this.lookLast.x) * 0.0052 * this.sens; this.lookY += (e.clientY - this.lookLast.y) * 0.0044 * this.sens; this.lookTouch = true;
         this.lookLast.x = e.clientX; this.lookLast.y = e.clientY;
       } else {
         const b = this.btnPointers.get(e.pointerId);
-        if (b && b.look) { this.lookX += (e.clientX - b.x) * 0.0052 * this.sens; this.lookY += (e.clientY - b.y) * 0.0044 * this.sens; b.x = e.clientX; b.y = e.clientY; }
+        if (b && b.look) { this.lookX += (e.clientX - b.x) * 0.0052 * this.sens; this.lookY += (e.clientY - b.y) * 0.0044 * this.sens; this.lookTouch = true; b.x = e.clientX; b.y = e.clientY; }
       }
     }, opts);
     const up = (e) => {
       if (e.pointerType === 'mouse') return;
       this.lastTouch = performance.now();
-      if (this.stick && e.pointerId === this.stick.id) { this.stick = null; this.move.x = this.move.y = 0; this.stickEl.style.opacity = 0; this.autoSprint = false; }
+      if (this.stick && e.pointerId === this.stick.id) { this.stick = null; this.move.x = this.move.y = 0; this.autoSprint = false; this.stickRest(); }
       if (e.pointerId === this.lookId) this.lookId = null;
       const b = this.btnPointers.get(e.pointerId);
-      if (b) { this.held[b.a === 'fire2' ? 'fire' : b.a] = false; this.btnPointers.delete(e.pointerId); L.querySelectorAll(`[data-act="${b.a}"]`).forEach((el) => el.classList.remove('on')); }
+      if (b) { this._release(b.a); this.btnPointers.delete(e.pointerId); L.querySelectorAll(`[data-act="${b.a}"]`).forEach((el) => el.classList.remove('on')); }
     };
     L.addEventListener('pointerup', up, opts); L.addEventListener('pointercancel', up, opts);
     L.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -78,6 +80,16 @@ export class Input {
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('touchmove', (e) => { if (this.enabled) e.preventDefault(); }, { passive: false });
   }
+  _stickMove(e) {
+    let dx = e.clientX - this.stick.x, dy = e.clientY - this.stick.y; const R = this.stickR; const d = Math.hypot(dx, dy);
+    if (d > R) { dx *= R / d; dy *= R / d; }
+    const dz = 0.14, m = Math.min(1, d / R), k = m < dz ? 0 : (m - dz) / (1 - dz) / (m || 1); this.move.x = dx / R * k; this.move.y = dy / R * k;
+    this.knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    // push hard up = sprint
+    this.autoSprint = d > R * 1.75 && dy < -R * 0.8;
+  }
+  // is a thumb on a fire button right now? (auto-fire must not let go of a trigger the player is holding)
+  get fireDown() { for (const b of this.btnPointers.values()) if (b.a === 'fire' || b.a === 'fire2') return true; return false; }
   _bindKeys() {
     const map = { KeyE: 'interact', KeyR: 'reload', KeyQ: 'heal', KeyC: 'crouch', Tab: 'bag', KeyG: 'gadget', KeyF: 'swap', Digit1: 'w1', Digit2: 'w2', Escape: 'pause', KeyX: 'gsel', KeyV: 'hide', KeyM: 'bag', KeyT: 'ping', KeyH: 'hail' };
     window.addEventListener('keydown', (e) => {
@@ -88,7 +100,7 @@ export class Input {
       if (map[e.code]) this._press(map[e.code]);
     });
     window.addEventListener('blur', () => { this.keys = {}; }); // the key-up goes elsewhere when the window loses focus
-    window.addEventListener('keyup', (e) => { this.keys[e.code] = false; if (map[e.code]) this.held[map[e.code]] = false; });
+    window.addEventListener('keyup', (e) => { this.keys[e.code] = false; if (map[e.code]) this._release(map[e.code]); });
     const canvas = document.getElementById('view');
     const ghost = () => this.lastTouch && performance.now() - this.lastTouch < 1200;
     this.layer.addEventListener('mousedown', (e) => {

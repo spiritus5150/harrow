@@ -43,9 +43,10 @@ class TitleScene {
 import { Net } from './core/net.js';
 import { Api, WsNet } from './core/wsnet.js';
 import { Lobby } from './ui/lobby.js';
-import { OPEN_MAPS, MAP0, FREE_KITS, MATCH_TIME, HQ_NAMES } from './game/opendata.js';
+import { OPEN_MAPS, MAP0, FREE_KITS, HQ_NAMES, raidLen, quickDef } from './game/opendata.js';
 import { scavKit } from './game/open.js';
 import { Pad } from './core/gamepad.js';
+import { TouchOpts } from './core/touchopts.js';
 import { clock as homeClock, Home } from './game/home.js';
 import { LocalApi, Progress, rankKit, roamMission, roamSlot } from './game/roam.js';
 class App {
@@ -59,7 +60,7 @@ class App {
 
   async start() {
     this.boot(0.05, 'Waking the Burrow');
-    buildMaterials(this.gfx.renderer); this.fx = new FX(this.gfx); this.hud = new Hud(this); this.menus = new Menus(this); this.pad = new Pad(this); this.pad.applyTv(); this.api = new Api(this.save.data.open); this.lobby = new Lobby(this);
+    buildMaterials(this.gfx.renderer); this.fx = new FX(this.gfx); this.hud = new Hud(this); this.opts = new TouchOpts(this); this.menus = new Menus(this); this.pad = new Pad(this); this.pad.applyTv(); this.api = new Api(this.save.data.open); this.lobby = new Lobby(this);
     await Assets.loadManifests(); this.boot(0.3, 'Counting heads');
     await Promise.all([Assets.loadScene('survivor'), this.gfx.setEnv('dusk')]); this.boot(0.8, 'Listening for the Hymn');
     this.applySettings(); this.fx.setEnv(this.gfx.env);
@@ -76,7 +77,7 @@ class App {
     const go = () => { A.unlock(); if (A.ctx.state === 'running') done(); else A.ctx.resume().then(done, () => {}); };
     for (const ev of EV) window.addEventListener(ev, go, true);
   }
-  applySettings() { const s = this.save.data.settings; if (this.gfx.quality !== s.quality) this.gfx.setQuality(s.quality); this.input.sens = s.sens; this.audio.vol.music = s.music; this.audio.vol.sfx = s.sfx; this.audio.applyVol(); }
+  applySettings() { const s = this.save.data.settings; if (this.gfx.quality !== s.quality) this.gfx.setQuality(s.quality); this.input.sens = s.sens; this.audio.vol.music = s.music; this.audio.vol.sfx = s.sfx; this.audio.applyVol(); if (this.opts) this.opts.apply(); }
   goFullscreen() { try { const el = document.documentElement; const f = el.requestFullscreen || el.webkitRequestFullscreen; if (f && !document.fullscreenElement && this.input.touch) { const p = f.call(el); if (p && p.catch) p.catch(() => {}); } } catch (e) { /* refused */ } }
 
   async ensureTitle(env = 'dusk') { if (!this.title) { await this.gfx.setEnv(env); this.fx.setEnv(this.gfx.env); this.title = new TitleScene(this); } }
@@ -149,11 +150,11 @@ class App {
     const fail = (m) => { L.busy = ''; L.msg = m; L.render(); this.audio.play('ui_error'); };
     const gone = () => this.mode !== 'lobby' || !L.el; // they backed out while it searched
     if (scav) { const r = await api.call('scav'); if (gone()) { L.busy = ''; return; } if (r.err) return fail(r.err); }
-    const f = await api.call('find', { map: mapKey, scav: scav ? 1 : 0 }); if (gone()) { L.busy = ''; return; } if (f.err || !f.match) return fail(f.err || 'No raid would take you.');
+    const f = await api.call('find', { map: mapKey, scav: scav ? 1 : 0, pve: L.S.pve ? 1 : 0, quick: L.S.quick ? 1 : 0 }); if (gone()) { L.busy = ''; return; } if (f.err || !f.match) return fail(f.err || 'No raid would take you.');
     const net = new WsNet(); let hi; try { hi = await net.connect(api.url, f.match, api.ident().id); } catch (e) { net.close(); if (gone()) { L.busy = ''; return; } return fail('Found a raid but could not get on its wire. Try again.'); }
     if (gone()) { net.close(); L.busy = ''; return; }
     L.busy = ''; L.close(); const M = OPEN_MAPS[f.match.map] || OPEN_MAPS[MAP0]; const up = (f.squad && f.squad.up) || {};
-    const mission = { id: 'ow', name: M.n, level: M.level, chapter: 3, time: MATCH_TIME, steps: [], free: true, open: true, noTomas: true };
+    const mission = { id: 'ow', name: M.n, level: M.level, chapter: 3, time: raidLen(f.match.quick), def: f.match.quick ? quickDef(f.match.seed) : null, steps: [], free: true, open: true, noTomas: true };
     this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.showBoot(true, M.n.toUpperCase()); this.boot(0.02, scav ? 'Pulling a dead man\'s coat on' : 'Reporting to ' + HQ_NAMES[f.match.slot]); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450)); if (this.title) { this.title.dispose(); this.title = null; }
     const kit = scav ? scavKit() : FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)]; const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, 12);
@@ -254,7 +255,7 @@ class App {
 
   loop(t) {
     requestAnimationFrame((x) => this.loop(x));
-    let dt = (t - this.last) / 1000; this.last = t; if (dt > 0.1) dt = 0.1; if (dt <= 0) return; this.frame++; if (this.pad) this.pad.poll(dt);
+    let dt = (t - this.last) / 1000; this.last = t; if (dt > 0.1) dt = 0.1; if (dt <= 0) return; this.frame++; if (this.opts) this.opts.tick(dt); if (this.pad) this.pad.poll(dt);
     if (this.mode === 'raid' && this.raid) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); }
     else if (this.mode === 'paused' && this.raid) { if (this.raid.coop && this.raid.coop.list.length && !this.raid.over) { this.raid.update(dt); this.gfx.render(dt, this.raid.player.pos); this.input.endFrame(); } else this.gfx.render(0.0001, this.raid.player.pos); }
     else if (this.title && (this.mode === 'title' || this.frame % 2 === 0)) { const d = this.mode === 'title' ? dt : dt * 2; this.title.update(d); this.gfx.fu.fade.value = this.mode === 'title' ? 0 : 0.55; this.gfx.render(d, this.title.tripod.pos); this.gfx.fu.fade.value = 0; }

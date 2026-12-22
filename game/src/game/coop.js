@@ -65,7 +65,7 @@ export class Coop {
   // to: one peer; omitted: everyone in this raid (receivers ignore senders that are not in their raid)
   send(t, d, to) { this.net.send(t, d, to || undefined); }
   get partner() { return this.list[0] || null; }
-  get anyUp() { const ow = this.raid.ow; for (const p of this.list) if (!p.dead && !p.downed && p.net && (!ow || ow.mate(p))) return true; return false; }
+  get anyUp() { const ow = this.raid.ow; for (const p of this.list) if (!p.dead && !p.downed && p.net && (!ow || ow.friend(p))) return true; return false; }
   players() { return [this.raid.player, ...this.list]; }
   _ensure(id) { let rp = this.partners.get(id); if (rp || !id || id === this.net.me || this.partners.size >= this.max - 1) return rp || null; rp = new RemotePlayer(this.raid, id, this.nJoined++); if (this.raid.ow) this.raid.ow.dress(rp); this.partners.set(id, rp); this.list = [...this.partners.values()]; this._pub(); return rp; }
   _pub() { const R = this.raid; if (this.gone || R.over) return; this.net.presence({ g: this.isHost ? { s: 'raid', host: 1, mi: R.mission.id, seed: R.seed, rid: this.rid, full: this.partners.size >= this.max - 1 ? 1 : 0 } : { s: 'raid', host: 0, rid: this.rid } }); }
@@ -148,7 +148,7 @@ export class Coop {
   _snapshot() {
     const R = this.raid; const P = [this.net.me, ...this.partners.keys()]; const pid = (t) => (t === R.player ? 10 : t && t.remote ? 10 + Math.max(0, P.indexOf(t.peer)) : t ? 3 : 0);
     const w = { t: Math.round(R.timeLeft), k: R.kills, sw: R.sweep ? 1 : 0, a: Math.round(R.x.attention), P,
-      T: R.tripods.map((T) => [T.id, r1(T.pos.x), r1(T.pos.z), r2(T.yaw), T_STATES.indexOf(T.state), T_ATT.indexOf(T.attack), Math.round(T.hp), r1(T.lookPt.x), r1(T.lookPt.z), r1(T.beamPt.x), r1(T.beamPt.z), r2(T.suspicion), pid(T.target), r1(T.speed), r2(T.attackP || 0), ...(T.tents ? T.netExtra(pid) : [])]),
+      T: R.tripods.map((T) => [T.id, r1(T.pos.x), r1(T.pos.z), r2(T.yaw), T_STATES.indexOf(T.state), T_ATT.indexOf(T.attack), Math.round(T.hp), r1(T.lookPt.x), r1(T.lookPt.z), r1(T.beamPt.x), r1(T.beamPt.z), r2(T.suspicion), pid(T.target), r1(T.speed), r2(T.attackP || 0), ...(T.tents ? T.netExtra(pid) : []), ...(T.arm ? T.netBoss() : [])]),
       R: R.rivals.map((v, i) => v.netRow(i)), // [i, x, z, yaw, flags, speed] + y when off the ground (carried, or on an upper floor): see Rival.netRow
       D: R.drones.map((D) => [D.id, r1(D.pos.x), r1(D.pos.z), r2(D.yaw), D.dead ? 2 : D.state === 'alert' ? 1 : 0, r2(D.suspicion)]) };
     // a player's shared state is capped at 4 KiB: on a crowded map send rivals and drones in alternating halves
