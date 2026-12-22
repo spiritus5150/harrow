@@ -94,7 +94,8 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   ok(/SAVED IN YOUR SECURE POUCH/.test(r.col) && r.rows.length === 3 && S.stash.jewelry === 4, 'an ordinary run still has its secure pouch', { col: r.col, rows: r.rows });
   const a556 = S.stash.a556 || 0;
   // the next climb (on the kit: no weapon is left): a heat ray ends a downed runner outright; and the claim comes home when it is over
-  await deploy({}); r = await E(() => { const a = window.__app, R = a.raid, pl = R.player; const o = { kit: !!R.loadout.kit, claims: a.save.data.claims.length }; pl.takeDamage(5000, { type: 'bullet' }); o.down = pl.downed; pl.takeDamage(1, { type: 'heat', from: R.tripods[0] }); o.dead = pl.dead; return o; });
+  await deploy({}); r = await E(() => { const a = window.__app, R = a.raid, pl = R.player; const o = { kit: !!R.loadout.kit, claims: a.save.data.claims.length }; o.can = ['heat', 'beam', 'stomp', 'crush', 'rad', 'bullet'].map((k) => pl.canSelf({ type: k })).join(); pl.takeDamage(5000, { type: 'bullet' }); o.down = pl.downed; pl.takeDamage(1, { type: 'heat', from: R.tripods[0] }); o.dead = pl.dead; return o; });
+  ok(r.can === 'false,false,false,false,false,true', 'a machine\'s killing blow is final on a runner still standing: only other deaths leave them down', r.can);
   ok(r.kit && r.claims === 1 && r.down && r.dead, 'a Tripod\'s heat ray on a downed runner is final, however little of it', r);
   r = await toHub(); S = await E(() => window.__app.save.data);
   ok(S.stash.w_carbine === 1 && (S.stash.a556 || 0) === a556 + want.a556 && S.claims.length === 0 && !S.stash.w_pistol && /insured kit: .*Patrol Carbine/.test(r.text), 'after the next climb the insured kit is back in the stash (and the kit pistol is not)', { stash: S.stash, text: r.text.slice(-200) });

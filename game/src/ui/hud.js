@@ -74,10 +74,10 @@ export class Hud {
       if (this.panel && this.panel.kind === 'loot') this.renderLoot();
     }
     // markers
-    this.tgT -= dt; if (this.tgT <= 0) { this.tgT = 0.5; this.targets = raid.questTargets(); }
+    this.tgT -= dt; if (this.tgT <= 0) { this.tgT = 0.5; this.targets = raid.questTargets(); this.people = this.targets.filter((t) => t.who); }
     const tg = this.targets || [];
     for (let i = 0; i < this.marks.length; i++) {
-      const el = this.marks[i], t = tg[i]; if (!t || !t.who || raid.uiOpen) { el.classList.add('hidden'); continue; } // (people only: places and things are on the compass, which cannot point the wrong way)
+      const el = this.marks[i], t = this.people ? this.people[i] : null; /* (by person, not by place in the whole list: a long list of objectives must not use the tags up) */ if (!t || raid.uiOpen) { el.classList.add('hidden'); continue; } // (people only: places and things are on the compass, which cannot point the wrong way)
       _v.set(t.x, t.y, t.z).project(cam); const d = Math.hypot(t.x - p.pos.x, t.z - p.pos.z);
       if (_v.z > 1 || Math.abs(_v.x) > 0.96 || Math.abs(_v.y) > 0.92 || d < 2.5) { el.classList.add('hidden'); continue; }
       el.className = 'mk ' + t.c; el.style.transform = `translate(${((_v.x + 1) / 2 * W) | 0}px, ${((1 - _v.y) / 2 * H) | 0}px) translate(-50%,-50%)`; el.lastChild.textContent = (t.label ? t.label + ' · ' : '') + Math.round(d) + 'm';

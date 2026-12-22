@@ -49,7 +49,7 @@ export class Player {
   // Self-revive: once a raid, a runner who would die with nobody to pull them up goes down instead, and after a few seconds
   // can hold USE to get up again: hurt, bleeding and loud. A heat ray, a stomp, a falling building or enough of anything
   // else while down is still the end, and so is the second time.
-  canSelf(info = {}) { return !this.selfUsed && !this.raid.tutorial && !this.grabbed && !this.caged && info.type !== 'taken'; }
+  canSelf(info = {}) { return !this.selfUsed && !this.raid.tutorial && !this.grabbed && !this.caged && info.type !== 'taken' && !FINAL[info.type] && info.type !== 'rad'; } // (what a machine does to you is the end of you: nobody gets up from a heat ray)
   goSelf() { this.selfDown = true; this.selfUsed = true; this.downT = SELF.time; this.downWait = SELF.wait; this.downBuf = SELF.buf; this.raid.hud.dirty = true; this.raid.hud.banner('YOU ARE DOWN', 'Nobody is coming. Hold USE to get back up — once a raid', true); }
   downHit(d, info = {}) { if (info.type === 'bleed') return; this.downBuf -= d; this.hurtT = 1; if (FINAL[info.type] || this.downBuf <= 0) this.finish(info); }
   finish(info) { if (this.dead) return; this.downed = false; this.selfDown = false; this.h.downed = false; this.hp = 0; this.dead = true; this.h.die(); this.raid.hud.dirty = true; this.raid.onPlayerDeath(info); }
@@ -238,6 +238,7 @@ export class Player {
     const f = d / len; if (this.camF === undefined) this.camF = f; this.camF += (f - this.camF) * Math.min(1, dt * (f < this.camF ? 18 : 5)); this.camDist = len * this.camF;
     cam.position.set(this.pos.x + vx * this.camDist, py + vy * this.camDist, this.pos.z + vz * this.camDist);
     cam.rotation.set(0, 0, 0); cam.lookAt(cam.position.x + fx * cp, cam.position.y + spt, cam.position.z + fz * cp);
+    cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); // the HUD projects tags and barks through this the same frame: it must not wait for the next draw (or go stale when a draw is skipped)
     // hide the body when the camera is inside it
     this.bodyVis = dead || this.camDist > (this.bodyVis === false ? 0.95 : 0.7); this.h.root.visible = this.bodyVis && !this.takenBy && !this.hidden && !this.caged;
     R.audio.setListener(cam.position, this.camYaw + Math.PI);
