@@ -210,3 +210,34 @@ body.tv .panel .it, body.tv .panel .x { font-size: 14px; } body.tv .rm-row { fon
 
 .rm-def { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 6px; font-size: 12px; } .rm-def b { color: var(--amber); font-weight: 600; margin-right: 4px; } body.tv .rm-def { font-size: 14px; }
 .panel.wrap .it .n span { white-space: normal; overflow: visible; line-height: 1.35; } .panel.wrap .it .a { white-space: nowrap; }
+
+/* ------------------------------------------------ settings sections, touch and accessibility options (src/core/touchopts.js) */
+.set-h { font-size: 10px; letter-spacing: .26em; color: var(--amber); padding: 14px 0 4px; border-bottom: 1px solid var(--line); } .set-h:first-child { padding-top: 2px; }
+.set span small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; } .set .x, .set .seg { flex: none; }
+#safeprobe { position: fixed; left: var(--sal); top: var(--sat); right: var(--sar); bottom: var(--sab); visibility: hidden; pointer-events: none; }
+/* all touch buttons faded together (a filter, so each button's own opacity still counts); only when the slider is below full */
+body.tbo #hud .tb, body.tbo #stick { -webkit-filter: opacity(var(--tbo, 1)); filter: opacity(var(--tbo, 1)); }
+/* left-handed: the buttons are mirrored by script; the readouts they would land on change sides with them */
+body.lefty .h-vitals { left: auto; right: calc(var(--sar) + 16px); } body.lefty #radio { left: auto; right: calc(var(--sar) + 14px); } body.lefty #timer { right: auto; left: calc(var(--sal) + 62px); }
+body.lefty:not(.kb) .h-weapon { right: auto; left: calc(50% + 22px); text-align: left; }
+@media (orientation: portrait) { body.lefty #timer { left: calc(var(--sal) + 14px); } }
+/* the layout editor: stand-ins for every control over a dimmed view, the real ones out of sight */
+body.editing #hud .tb, body.editing #stick { visibility: hidden; } body.editing #coop { display: none; }
+.panel.edit { background: rgba(4, 6, 7, .8); padding: 0; touch-action: none; }
+.ed-bar { position: absolute; z-index: 1; left: 50%; top: calc(var(--sat) + 6px); transform: translateX(-50%); width: min(540px, 72vw); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: rgba(0, 0, 0, .6); border: 1px solid var(--line); font-size: 11px; }
+.ed-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .ed-row .x { padding: 8px 11px; font-size: 10px; letter-spacing: .14em; } .ed-sel { flex: 1; min-width: 120px; color: var(--ink); letter-spacing: .04em; } .ed-row input[type=range] { flex: 1; min-width: 80px; accent-color: var(--amber); }
+.ed-field { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.ed-b { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; border: 1px dashed rgba(255, 255, 255, .55); background: rgba(10, 12, 13, .55); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 9px; letter-spacing: .08em; color: rgba(255, 255, 255, .9); opacity: var(--tbo, 1); }
+.ed-b.stick { border-style: dotted; background: rgba(255, 255, 255, .05); padding: 0 12px; line-height: 1.4; } .ed-b.sel { border: 2px solid var(--amber); color: var(--amber); background: rgba(226, 179, 107, .2); z-index: 1; opacity: 1; }
+/* large HUD text */
+body.big #hud { font-size: 16px; } body.big #objective { font-size: 15px; } body.big #guide { font-size: 13.5px; min-height: 16px; } body.big #timer { font-size: 19px; } body.big #ammo { font-size: 30px; } body.big #ammo small { font-size: 16px; } body.big #wname { font-size: 12.5px; }
+body.big #prompt { font-size: 14px; padding: 8px 14px; } body.big #toast { font-size: 16px; } body.big #radio .who { font-size: 12px; } body.big #radio .txt { font-size: 17px; } body.big #tut { font-size: 17px; } body.big #status { font-size: 12.5px; height: 16px; }
+body.big #detectlabel { font-size: 12.5px; height: 15px; } body.big #attn span { font-size: 11px; } body.big .mk { font-size: 12.5px; } body.big .bark { font-size: 15px; } body.big .bark b { font-size: 11px; } body.big #banner .s { font-size: 14px; } body.big #warn { font-size: 18px; }
+body.big #prog { font-size: 12.5px; width: 220px; } body.big #knife { font-size: 12.5px !important; } body.big #hidehint { font-size: 13px; } body.big .tb { font-size: 10.5px; } body.big .tb small { font-size: 11px; min-width: 18px; height: 18px; line-height: 18px; border-radius: 9px; }
+/* colour-blind palette: hostile magenta, friendly and exits sky blue, objectives stay amber (shapes already differ) */
+body.cb { --red: #ff6ec7; --green: #56b4e9; } body.cb #dmgdir i { background: radial-gradient(ellipse at 50% 100%, rgba(255, 110, 199, .95), transparent 70%); }
+body.cb #hitm.kill { filter: none; background: linear-gradient(45deg, transparent 44%, #ff6ec7 44%, #ff6ec7 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, #ff6ec7 44%, #ff6ec7 56%, transparent 56%); }
+/* reduced shake and flash: nothing pulses */
+body.calm #warn.on, body.calm #coop.go, body.calm #boot.gate #bootmsg { animation: none; }
+/* measuring where the stylesheet puts the buttons (one synchronous pass, never painted): must stay last, it has to beat body.pad */
+body.lay-m #hud { display: block !important; visibility: hidden; } body.lay-m #hud .tb { display: flex !important; }
