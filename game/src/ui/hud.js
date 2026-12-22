@@ -17,7 +17,7 @@ export class Hud {
     this.el.innerHTML = `
       <div class="h-top"><canvas id="compass" width="1040" height="52"></canvas><div id="guide"></div><div id="objective"></div><div id="detectlabel"></div><div id="detect"><i></i></div><div id="attn"><span>ATTENTION</span><div class="track"><i></i><b></b><b></b><b></b></div></div></div>
       <div id="timer"></div><div id="radio"><div class="who"></div><div class="txt"></div></div><div id="tut" class="hidden"></div>
-      <div class="h-vitals"><div id="status"></div><div class="bar" id="hp"><i></i></div><div class="bar sm" id="st"><i></i></div></div>
+      <div class="h-vitals"><div id="pip" class="hidden"></div><div id="status"></div><div class="bar" id="hp"><i></i></div><div class="bar sm" id="st"><i></i></div></div>
       <div class="h-weapon"><div id="wname"></div><div id="ammo"></div><div id="knife" style="font-size:10px;letter-spacing:.2em;color:var(--dim)"></div></div>
       <div id="cross"><i class="d"></i><i class="l"></i><i class="r"></i><i class="u"></i><i class="b"></i></div><div id="hitm"></div><div id="dmgdir"><i></i></div>
       <div id="prompt" class="hidden"></div><div id="prog" class="hidden"><span></span><div class="bar"><i></i></div></div>
@@ -28,12 +28,12 @@ export class Hud {
       <button class="tb" id="b-gsel" data-act="gsel">NEXT</button><button class="tb hidden" id="b-ping" data-act="ping">PING</button><button class="tb hidden" id="b-hail" data-act="hail">HAIL</button><button class="tb hidden" id="b-hide" data-act="hide">HIDE</button><div id="hidehint" class="hidden"></div>
       <button class="tb" id="b-bag" data-act="bag">PACK</button><button class="tb" id="b-pause" data-act="pause">II</button><button class="tb hidden" id="b-interact" data-act="interact">USE</button>`;
     const $ = (id) => this.el.querySelector('#' + id);
-    this.$ = { compass: $('compass'), guide: $('guide'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), knife: $('knife'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
+    this.$ = { compass: $('compass'), guide: $('guide'), objective: $('objective'), detect: $('detect'), detectLabel: $('detectlabel'), timer: $('timer'), radio: $('radio'), tut: $('tut'), status: $('status'), pip: $('pip'), hp: $('hp'), st: $('st'), wname: $('wname'), ammo: $('ammo'), knife: $('knife'), cross: $('cross'), hitm: $('hitm'), dmg: $('dmgdir'), prompt: $('prompt'), prog: $('prog'), toast: $('toast'), banner: $('banner'), warn: $('warn'), marks: $('marks'), interact: $('b-interact'), medn: $('medn'), gadn: $('gadn'), bCrouch: $('b-crouch'), bSprint: $('b-sprint'), bAim: $('b-aim'), bGadget: $('b-gadget'), bGsel: $('b-gsel'), bHide: $('b-hide'), hideHint: $('hidehint'), attn: $('attn') };
     this.ctx = this.$.compass.getContext('2d');
     for (let i = 0; i < 10; i++) { const d = document.createElement('div'); d.className = 'mk hidden'; d.innerHTML = '<i></i><span></span>'; this.$.marks.appendChild(d); this.marks.push(d); }
     document.body.classList.toggle('kb', !app.input.touch);
   }
-  begin(raid) { this.raid = raid; this.el.classList.remove('hidden'); this.dirty = true; this.$.tut.classList.add('hidden'); this.$.radio.classList.remove('on'); this.$.prog.classList.add('hidden'); this.$.prompt.classList.add('hidden'); this.pings.length = 0; this.tgT = 0; this.hideBtn(null); this._at = -1; for (const id of ['b-ping', 'b-hail']) this.el.querySelector('#' + id).classList.toggle('hidden', !raid.ow); this.el.classList.toggle('ow', !!raid.ow); }
+  begin(raid) { this.raid = raid; this.el.classList.remove('hidden'); this.dirty = true; this.$.tut.classList.add('hidden'); this.$.radio.classList.remove('on'); this.$.prog.classList.add('hidden'); this.$.prompt.classList.add('hidden'); this.pings.length = 0; this.tgT = 0; this.hideBtn(null); this._at = -1; this._pip = -1; for (const id of ['b-ping', 'b-hail']) this.el.querySelector('#' + id).classList.toggle('hidden', !raid.ow); this.el.classList.toggle('ow', !!raid.ow); }
   end() { this.el.classList.add('hidden'); this.closePanels(); if (this.pageEl) { this.pageEl.remove(); this.pageEl = null; } for (const [, el] of this.barks) el.remove(); this.barks.clear(); this.raid = null; }
 
   toast(m) { const t = this.$.toast; t.textContent = m; t.classList.add('on'); clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('on'), 2600); }
@@ -54,6 +54,7 @@ export class Hud {
     const p = raid.player, $ = this.$, cam = raid.gfx.camera, W = window.innerWidth, H = window.innerHeight;
     $.hp.firstChild.style.transform = `scaleX(${Math.max(0, p.hp / p.maxHp)})`; $.hp.classList.toggle('low', p.hp < p.maxHp * 0.35); $.st.firstChild.style.transform = `scaleX(${p.stamina / 100})`; $.st.classList.toggle('low', !!p.winded);
     const status = (p.bleed > 0 ? 'BLEEDING  ' : '') + (p.stimT > 0 ? 'ADRENAL  ' : '') + (raid.loadout.hungry ? 'HUNGRY' : ''); if (status !== this._st) { this._st = status; $.status.textContent = status; }
+    { const k = raid.tutorial ? 0 : p.selfUsed ? 1 : 2; if (k !== this._pip) { this._pip = k; $.pip.className = k === 2 ? 'on' : k ? 'used' : 'hidden'; $.pip.textContent = k === 2 ? '● SELF-REVIVE' : '○ SELF-REVIVE USED'; } } // one pip: the self-revive, unspent or spent
     // detection meter
     const det = Math.min(1, p.detect); $.detect.style.opacity = det > 0.03 ? 1 : 0; $.detect.firstChild.style.width = (det * 100) + '%'; $.detect.classList.toggle('hot', det >= 1); const dl = det >= 1 ? 'HUNTED' : det > 0.45 ? 'IT IS LOOKING' : det > 0.03 ? 'EXPOSED' : ''; if (dl !== this._dl) { this._dl = dl; $.detectLabel.textContent = dl; $.detectLabel.style.color = det >= 1 ? 'var(--red)' : 'var(--amber)'; }
     // attention: how awake the district is

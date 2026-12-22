@@ -9,7 +9,8 @@ import { Raid } from './game/raid.js';
 import { Tripod } from './game/tripod.js';
 import { Hud } from './ui/hud.js';
 import { Menus } from './ui/menus.js';
-import { ITEMS } from './game/data.js';
+import { ITEMS, WEAPONS } from './game/data.js';
+import { SCAV_KIT, kitTally, tally, genBonus, listText } from './game/safety.js';
 import { INTRO_CARDS, MISSIONS, CHAPTERS, PEN, endingCards } from './game/story.js';
 import { perks, residents, rep as magpieRep, repWord, REP_MIN, REP_MAX, findMission, dayNumber } from './game/people.js';
 import { bagAdd, stashAdd, stashTake } from './game/inv.js';
@@ -128,19 +129,26 @@ class App {
     this.showBoot(true, mission.name.toUpperCase()); this.boot(0.02, 'Climbing the stairwell'); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450));
     if (this.title) { this.title.dispose(); this.title = null; }
-    const stash0 = JSON.stringify(S.stash), raids0 = S.stats.raids; const pen = !!mission.pen, pk = perks(S); const slots = eq.pack && !pen ? ITEMS[eq.pack].slots : 6; const bag = [];
-    if (!pen) for (const p of S.plan) { const n = Math.min(p.n, S.stash[p.id] || 0); if (n > 0) { const left = bagAdd(bag, p.id, n, slots); if (n - left > 0) stashTake(S.stash, p.id, n - left); } }
-    const weapons = pen ? [] : [eq.w1, eq.w2].filter(Boolean).map((id) => ITEMS[id].weapon);
-    let loaner = false; if (!weapons.length && !mission.tutorial && !pen) { weapons.push('pistol'); bagAdd(bag, 'a9', 24, slots + 1); loaner = true; }
+    const stash0 = JSON.stringify(S.stash), raids0 = S.stats.raids, ins0 = JSON.stringify(S.ins || {}); const pen = !!mission.pen, pk = perks(S), gb = genBonus(S.prestige);
+    // The free scavenger kit: asked for, or all there is when no weapon is equipped. A worn pistol, a few rounds, a bandage and a
+    // blunt knife. Nothing of your own goes up (so nothing of yours can be lost), there is no secure pouch, and the kit's own
+    // things are handed back at the hatch; whatever you find is yours.
+    const kit = !pen && !mission.tutorial && (!!opts.kit || !(eq.w1 || eq.w2)); const slots = (eq.pack && !pen && !kit ? ITEMS[eq.pack].slots : 6) + gb.slots; const bag = [];
+    if (kit) for (const [id, n] of SCAV_KIT.bag) bagAdd(bag, id, n, slots);
+    else if (!pen) for (const p of S.plan) { const n = Math.min(p.n, S.stash[p.id] || 0); if (n > 0) { const left = bagAdd(bag, p.id, n, slots); if (n - left > 0) stashTake(S.stash, p.id, n - left); } }
+    const weapons = pen ? [] : kit ? SCAV_KIT.w.slice() : [eq.w1, eq.w2].filter(Boolean).map((id) => ITEMS[id].weapon);
+    // insurance is written down here, at the hatch, against what is actually going up: never afterwards
+    const ins = {}; if (!pen && !kit && !mission.tutorial) { const have = tally(bag); for (const k of ['w1', 'w2', 'armor', 'pack']) if (eq[k]) have[eq[k]] = (have[eq[k]] || 0) + 1; for (const id in S.ins || {}) { const n = Math.min(S.ins[id] | 0, have[id] || 0); if (n > 0) ins[id] = n; } S.ins = {}; }
     if (S.upgrades.infirmary >= 2 && !pen) bagAdd(bag, 'bandage', 1, slots); if (pk.freeDecoy && !pen && !mission.tutorial) bagAdd(bag, 'decoy', pk.freeDecoy, slots);
-    const loadout = { weapons, armor: pen ? null : eq.armor, slots, bag, secure: pen ? 0 : 2 + S.upgrades.lockers, maxHp: 100 + S.upgrades.infirmary * 10 + pk.hpAdd - (S.hungry ? 15 : 0), bleedMul: S.upgrades.infirmary >= 3 ? 0.6 : 1, hungry: S.hungry, loaner };
+    const loadout = { weapons, armor: pen || kit ? null : eq.armor, slots, bag, secure: pen || kit ? 0 : 2 + S.upgrades.lockers + gb.secure, maxHp: 100 + S.upgrades.infirmary * 10 + pk.hpAdd - (S.hungry ? 15 : 0), bleedMul: S.upgrades.infirmary >= 3 ? 0.6 : 1, hungry: S.hungry, kit: kit ? { w: SCAV_KIT.w.map((w) => WEAPONS[w].item), bag: kitTally() } : null, ins };
     // the knife on your belt keeps its wear between raids; come home without one and the Burrow finds you a spare, or a blunt one
-    if (pen) loadout.knife = 0; else if (!mission.tutorial && S.knife !== undefined) { if (!(S.knife > 0)) S.knife = stashTake(S.stash, 'knife', 1) ? KNIFE.uses : KNIFE.dull; loadout.knife = S.knife; }
+    if (pen) loadout.knife = 0; else if (kit) loadout.knife = SCAV_KIT.knife; else if (!mission.tutorial && S.knife !== undefined) { if (!(S.knife > 0)) S.knife = stashTake(S.stash, 'knife', 1) ? KNIFE.uses : KNIFE.dull; loadout.knife = S.knife; }
     S.stats.raids++; this.save.save();
     let raid; try { raid = new Raid(this, mission, loadout, { seed: opts.seed, captive: opts.captive, coop: pen ? null : opts.coop || (this.net.ok && !mission.tutorial ? { role: 'host' } : null) }); await raid.load((p, m) => this.boot(p, m)); }
-    catch (e) { console.error(e); try { if (raid) raid.dispose(); } catch (x) { /* half built */ } S.stash = JSON.parse(stash0); S.stats.raids = raids0; this.save.save(); this.boot(1, 'Something went wrong on the stairs: ' + e.message); setTimeout(() => { this.showBoot(false); this.toHub(); }, 2500); return; } // the kit goes back on the shelf
+    catch (e) { console.error(e); try { if (raid) raid.dispose(); } catch (x) { /* half built */ } S.stash = JSON.parse(stash0); S.ins = JSON.parse(ins0); S.stats.raids = raids0; this.save.save(); this.boot(1, 'Something went wrong on the stairs: ' + e.message); setTimeout(() => { this.showBoot(false); this.toHub(); }, 2500); return; } // the kit goes back on the shelf
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
     if (raid.joinFailed) raid.toast('Could not reach the raid — you are on your own. They may need to share the page with you as “can interact”.'); else if (raid.coop && !raid.coop.isHost) raid.toast('You are topside with your crew');
+    if (kit) raid.hud.banner('SCAVENGER KIT', 'Nothing of yours is at risk · no secure pouch · what you find is yours', false);
     if (CHAPTERS[mission.chapter] && !mission.free && !mission.pen && !mission.daily && !S.done[mission.id]) this.audio.sting('sting_chapter', 0.8);
   }
   // ---- open world: lobby -> server finds a raid -> connect -> build the map -> play -> back to the lobby
@@ -158,11 +166,13 @@ class App {
     this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.showBoot(true, M.n.toUpperCase()); this.boot(0.02, scav ? 'Pulling a dead man\'s coat on' : 'Reporting to ' + HQ_NAMES[f.match.slot]); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450)); if (this.title) { this.title.dispose(); this.title = null; }
     const kit = scav ? scavKit() : FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)]; const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, 12);
-    const loadout = { weapons: kit.w.slice(), armor: null, slots: 12, bag, secure: scav ? 0 : 2 + (up.lockers | 0), maxHp: 100 + 10 * (up.infirmary | 0), bleedMul: 1 };
+    const gb = genBonus(f.me && f.me.gen); if (f.insPaid && Object.keys(f.insPaid).length) this.insNote = 'Insured kit is back in the squad stash: ' + listText(f.insPaid);
+    const loadout = { weapons: kit.w.slice(), armor: null, slots: 12 + gb.slots, bag, secure: scav ? 0 : 2 + (up.lockers | 0) + gb.secure, maxHp: 100 + 10 * (up.infirmary | 0), bleedMul: 1 };
     const raid = new Raid(this, mission, loadout, { seed: f.match.seed, open: { api, net, match: f.match, hi, squad: f.squad, scav } });
     try { await raid.load((p, m) => this.boot(p, m)); if (!net.ok) throw new Error('the wire to the server dropped'); } catch (e) { console.error(e); try { raid.dispose(); } catch (x) { /* half built */ } net.close(); this.boot(1, 'Something went wrong at the gate: ' + e.message); setTimeout(() => { this.showBoot(false); this.toLobby(); }, 2500); return; }
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
     raid.hud.banner(scav ? 'SCAVENGER RUN' : HQ_NAMES[f.match.slot].toUpperCase(), scav ? 'One life. Find a tunnel hatch before the sweep.' : 'Your squad\'s walls until midnight Pacific', false);
+    if (this.insNote) { raid.toast(this.insNote); this.insNote = ''; }
   }
   // ---- free roam: the open map for one crew of up to four on the ordinary co-op room; no server
   async toRoam() { this.setMode('title'); await this.ensureTitle(); this.audio.setMusic('theme_main'); this.menus.roam(); }
@@ -173,12 +183,13 @@ class App {
     const match = { id: (coop && coop.rid) || Math.random().toString(36).slice(2, 10), seed, slot, map: OPEN_MAPS[o.map] ? o.map : MAP0 }; api.match = match; const mission = roamMission(match.map);
     this.setMode('loading'); this.menus.clear(); this.audio.stopAllLoops(); this.net.busy(); this.showBoot(true, mission.name.toUpperCase()); this.boot(0.02, 'Reporting to ' + HQ_NAMES[slot]); this.audio.setMusic(null, 1.5);
     await new Promise((r) => setTimeout(r, 450)); if (this.title) { this.title.dispose(); this.title = null; }
-    const kit = rankKit(FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)], pk); const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, pk.slots);
-    const loadout = { weapons: kit.w.slice(), armor: null, slots: pk.slots, bag, secure: 2 + (up.lockers | 0) + pk.secure, maxHp: 100 + 10 * (up.infirmary | 0) + pk.hp, bleedMul: 1 };
+    const gb = genBonus(S.prestige), back = (await api.call('state')).insPaid; // (insured kit lost last time is put back on the shelf as this outing starts)
+    const kit = rankKit(FREE_KITS[Math.min(FREE_KITS.length - 1, up.quarters | 0)], pk); const bag = []; for (const [id, n] of kit.bag) bagAdd(bag, id, n, pk.slots + gb.slots);
+    const loadout = { weapons: kit.w.slice(), armor: null, slots: pk.slots + gb.slots, bag, secure: 2 + (up.lockers | 0) + pk.secure + gb.secure, maxHp: 100 + 10 * (up.infirmary | 0) + pk.hp, bleedMul: 1 };
     const raid = new Raid(this, mission, loadout, { seed, open: { api, net: this.net, match, hi: { sid: 'roam', left: 0 }, squad: api.view(), roam: true, prog, coop, name: S.open.name || 'Runner' } });
     try { await raid.load((p, m) => this.boot(p, m)); } catch (e) { console.error(e); this.boot(1, 'Something went wrong at the gate: ' + e.message); setTimeout(() => { this.showBoot(false); this.toTitle(); }, 2500); return; }
     this.raid = raid; this.mode = 'raid'; this.input.setEnabled(true); this.input.toggles.crouch = this.input.toggles.sprint = this.input.toggles.aim = false; this.showBoot(false);
-    if (raid.joinFailed) raid.toast('Could not reach your crew — you are on your own.');
+    if (raid.joinFailed) raid.toast('Could not reach your crew — you are on your own.'); else if (back) raid.toast('Insured kit is back in your stash: ' + listText(back));
     raid.hud.banner(HQ_NAMES[slot].toUpperCase(), 'Your walls until midnight Pacific', false);
   }
   endOpen(res) {
@@ -200,23 +211,25 @@ class App {
     const raid = res.raid, m = raid.mission, S = this.save.data, eq = S.equip; const fade = $('fade'); fade.classList.add('on'); this.mode = 'result';
     setTimeout(() => {
       const haul = raid.haul(); const p = raid.player; const st = p.stats; const tut = !!m.tutorial; let out = { ok: res.ok, complete: false, list: [], value: 0, text: '', sub: `${raid.def.name} · Day ${S.day}` };
-      const lines = []; const pen = !!m.pen, before = residents(S).length;
-      if (!pen && !tut && !raid.ow && p.knife) S.knife = res.ok ? p.knife.hp : 0; // a worn blade stays worn; a lost kit loses the knife too
+      const lines = []; const pen = !!m.pen, before = residents(S).length, kitRun = !!raid.loadout.kit, cover = raid.loadout.ins || {}, hasCover = Object.keys(cover).length > 0;
+      // insured kit that did not come home: Odile's runners bring it back after the next climb (a day count, not a clock: nothing to wait on, nothing to gain by changing the device's time)
+      const claim = (it) => { for (const k in it) if (!(it[k] > 0) || !ITEMS[k]) delete it[k]; if (!Object.keys(it).length) return false; S.claims = (S.claims || []).concat([{ it, day: S.day + 2 }]).slice(-8); lines.push('Insured: ' + listText(it) + '. Odile\'s runners will bring it down after your next climb.'); return true; };
+      if (!pen && !tut && !raid.ow && p.knife && !kitRun) S.knife = res.ok ? p.knife.hp : 0; // a worn blade stays worn; a lost kit loses the knife too
       if (res.taken) {
         // carried off alive: everything you had goes on the spoil heap, and you wake standing in a row
-        const kit = p.bag.filter((s) => ITEMS[s.id] && ITEMS[s.id].cat !== 'quest').map((s) => ({ id: s.id, n: s.n })); for (const w of p.weapons) kit.push({ id: w.def.item, n: 1 }); if (eq.armor) kit.push({ id: eq.armor, n: 1 }); if (eq.pack) kit.push({ id: eq.pack, n: 1 });
-        S.captive = { items: kit.slice(0, 40), day: S.day }; eq.w1 = eq.w2 = eq.armor = eq.pack = null; if (S.plan.length > 6) S.plan.length = 6; S.stats.taken = (S.stats.taken || 0) + 1; out.taken = true;
+        const kit = kitRun ? haul.bag.filter((s) => ITEMS[s.id] && ITEMS[s.id].cat !== 'quest').concat(haul.weapons.map((id) => ({ id, n: 1 }))) : p.bag.filter((s) => ITEMS[s.id] && ITEMS[s.id].cat !== 'quest').map((s) => ({ id: s.id, n: s.n })); if (!kitRun) { for (const w of p.weapons) kit.push({ id: w.def.item, n: 1 }); if (eq.armor) kit.push({ id: eq.armor, n: 1 }); if (eq.pack) kit.push({ id: eq.pack, n: 1 }); }
+        S.captive = { items: kit.slice(0, 40), day: S.day, ins: hasCover ? cover : undefined }; if (!kitRun) { eq.w1 = eq.w2 = eq.armor = eq.pack = null; if (S.plan.length > 6) S.plan.length = 6; } S.stats.taken = (S.stats.taken || 0) + 1; out.taken = true; // (a scavenger kit run left your own gear at home)
         out.text = res.cause + '.'; lines.push(res.cause + '.', 'The lid closes. It does not hurt. That is the worst of it.', 'You are not dead. The machine walks north for a long time, and when the basket opens you are set down, gently, in a row.');
         for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
       } else if (pen) {
         const held = S.captive; S.captive = null;
         if (res.ok) { for (const s of haul.bag) stashAdd(S.stash, s.id, s.n); eq.w1 = haul.weapons[0] || null; eq.w2 = haul.weapons[1] || null; out.list = haul.bag; out.value = haul.value; S.stats.escapes = (S.stats.escapes || 0) + 1; for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
           lines.push('You walked out of the Pens. Almost nobody has.', haul.bag.length ? 'What you pulled off the spoil heap came home with you.' : 'Your kit is still on the spoil heap. You are not.', 'Odile looks at you for a long time. "What is your name?" she asks. You tell her. She breathes out.'); }
-        else { S.stats.deaths++; S.runner = (S.runner || 1) + 1; out.text = res.cause + '.'; lines.push(res.cause + '.', 'Nobody carries you home from the Pens. The Burrow waits three nights, then gives your bunk and your number to the next runner.', 'You are that runner. The stash is yours. Everything the last one carried is gone' + (held && held.items.length ? ' — ' + held.items.length + ' things on a heap that no one will ever sort.' : '.')); }
+        else { S.stats.deaths++; S.runner = (S.runner || 1) + 1; out.text = res.cause + '.'; lines.push(res.cause + '.', 'Nobody carries you home from the Pens. The Burrow waits three nights, then gives your bunk and your number to the next runner.', 'You are that runner. The stash is yours. Everything the last one carried is gone' + (held && held.items.length ? ' — ' + held.items.length + ' things on a heap that no one will ever sort.' : '.')); if (held && held.ins) claim({ ...held.ins }); } // (what was insured when the basket closed is lost for good now: the policy pays)
       } else if (res.ok) {
         for (const s of haul.bag) stashAdd(S.stash, s.id, s.n);
-        const ws = haul.weapons; if (eq.w1 && !ws.includes(eq.w1)) eq.w1 = null; eq.w1 = ws[0] || null; eq.w2 = ws[1] || null;
-        out.list = haul.bag; out.value = haul.value; S.stats.extracts++;
+        const ws = haul.weapons; if (kitRun) { for (const w of ws) stashAdd(S.stash, w, 1); out.list = haul.bag.concat(ws.map((id) => ({ id, n: 1 }))); lines.push('The scavenger kit went back on Odile\'s shelf. What you found is yours.'); } // (the kit pistol is not in the haul; a gun found on the way is, and goes to the stash: your own kit never left)
+        else { if (eq.w1 && !ws.includes(eq.w1)) eq.w1 = null; eq.w1 = ws[0] || null; eq.w2 = ws[1] || null; out.list = haul.bag; } out.value = haul.value; S.stats.extracts++;
         for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
         if (res.complete && !m.free) {
           out.complete = true; if (!S.done[m.id] && !(m.daily && S.daily.id === m.id && S.daily.done)) { S.done[m.id] = true; for (const k in (m.reward || {})) stashAdd(S.stash, k, m.reward[k]); S.money += m.money || 0; lines.push((m.daily ? 'Contract paid: ' : m.side ? 'They insist you take something: ' : 'Odile pays out: ') + (Object.keys(m.reward || {}).map((k) => `${m.reward[k]} ${ITEMS[k].n}`).join(', ') || 'her thanks') + (m.money ? ` and ${m.money} rations.` : '.'));
@@ -230,10 +243,13 @@ class App {
       } else {
         S.stats.deaths++; out.text = res.cause + '.';
         if (tut) { lines.push('Tomas pulls you back down the hatch by your collar. "Again," he says. "Slower."'); }
+        else if (kitRun) { out.col = 'SCAVENGER KIT · NO SECURE POUCH'; lines.push(res.cause + '.', 'A runner from the east tunnel dragged you to the hatch. You went up with the scavenger kit: nothing of yours was lost, and nothing you found came back.'); for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k); }
         else {
           const keep = p.bag.filter((s) => ITEMS[s.id].cat !== 'quest').sort((a, b) => ITEMS[b.id].v * b.n - ITEMS[a.id].v * a.n).slice(0, res.abandoned ? 0 : raid.loadout.secure);
+          // what the policy pays: of each insured thing, as much as was still on you when you fell and did not come home in the pouch
+          const lost = raid.carried(); for (const k of ['armor', 'pack']) if (eq[k]) lost[eq[k]] = (lost[eq[k]] || 0) + 1; for (const s of keep) lost[s.id] -= s.n; const back = {}; for (const id in cover) back[id] = Math.min(cover[id], lost[id] || 0);
           for (const s of keep) stashAdd(S.stash, s.id, s.n); out.list = keep; eq.w1 = eq.w2 = eq.armor = eq.pack = null; if (S.plan.length > 6) S.plan.length = 6;
-          lines.push(res.cause + '.', 'A runner from the east tunnel dragged you to the hatch. Everything you carried is still up there — weapons, armour, pack — except what was in your secure pouch.');
+          lines.push(res.cause + '.', 'A runner from the east tunnel dragged you to the hatch. Everything you carried is still up there — weapons, armour, pack — except what was in your secure pouch.'); claim(back);
           for (const k of raid.notes) if (!S.pages.includes(k)) S.pages.push(k);
         }
       }
@@ -243,6 +259,7 @@ class App {
       { const d = raid.repChange ? raid.repChange() : 0; if (d && !tut) { const was = magpieRep(S); S.rep.magpie = Math.max(REP_MIN, Math.min(REP_MAX, was + d)); const now = magpieRep(S); if (now !== was) lines.push((d > 0 ? 'Word reaches the Magpies. ' : 'The Magpies count their dead. ') + 'Standing with Dace: ' + repWord(now) + '.'); } }
       const pk = perks(S);
       if (!tut && !res.taken) { S.day++; const need = Math.max(0, 3 - S.upgrades.garden - pk.foodLess); const wn = pk.waterFree ? 0 : 1; const f = Math.min(need, S.stash.food || 0), w = Math.min(wn, S.stash.water || 0); if (f) stashTake(S.stash, 'food', f); if (w) stashTake(S.stash, 'water', w); S.hungry = f < need || w < wn; lines.push(S.hungry ? 'The stores could not feed everyone tonight. The Burrow is hungry.' : `The Burrow ate ${f} tins and drank its water.`); }
+      { const due = (S.claims || []).filter((c) => c.day <= S.day); if (due.length) { S.claims = S.claims.filter((c) => c.day > S.day); const got = {}; for (const c of due) for (const id in c.it) if (ITEMS[id]) { stashAdd(S.stash, id, c.it[id]); got[id] = (got[id] || 0) + c.it[id]; } lines.push('Odile\'s runners came back with your insured kit: ' + listText(got) + '. It is in the stash.'); } }
       out.text = lines.join('\n\n');
       this.save.save(); raid.dispose(); this.raid = null; this.audio.stopAllLoops();
       this.ensureTitle().then(() => {
@@ -262,5 +279,5 @@ class App {
   }
 }
 
-const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE, PEN, findMission, dayNumber, homeClock, Home };
+const app = new App(); window.__app = app; window.__dbg = { MISSIONS, THREE, PEN, findMission, dayNumber, homeClock, Home, ITEMS, WEAPONS, LocalApi };
 app.start().catch((e) => { console.error(e); $('bootmsg').textContent = 'Failed to start: ' + e.message; });

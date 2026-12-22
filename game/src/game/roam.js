@@ -2,6 +2,7 @@
 // each player's stash, HQ upgrades and bunk live in their own save. This stands in for the server's account calls.
 import { ITEMS, RECIPES } from './data.js';
 import { OPEN_MAPS, MAP0, DISTRICTS, HQ_UP, ROOM, contractsFor, ptDay } from './opendata.js';
+import { genOf, genBonus, outNote, insure, insDied, insVoid, insPay } from './safety.js';
 
 export const ROAM_TIME = 86400; // no sweep: the clock only orders arrivals and events
 const MISSIONS = {};
@@ -15,16 +16,22 @@ const cl = (v, n) => Math.max(0, Math.min(n - 1, v | 0));
 export class LocalApi {
   constructor(save, me) { this.save = save; this.me = me; this.match = null; const S = save.data; const r = S.roam && typeof S.roam === 'object' ? S.roam : {}; S.roam = { ...r, stash: r.stash || {}, up: r.up || {}, room: r.room || {}, claimed: r.claimed || {}, banked: r.banked || 0 }; this.state = null; }
   get ok() { return true; }
-  view() { const s = this.save.data.roam, id = this.me(); return { members: [{ id }], stash: s.stash, up: s.up, rooms: { [id]: s.room }, pts: 0, banked: s.banked, cap: HQ_UP.vault.cap[s.up.vault || 0] }; }
+  cap() { const s = this.save.data.roam; return HQ_UP.vault.cap[s.up.vault || 0] + genBonus(this.save.data.prestige).vault; }
+  view() { const s = this.save.data.roam, id = this.me(); return { members: [{ id }], stash: s.stash, up: s.up, rooms: { [id]: s.room }, pts: 0, banked: s.banked, cap: this.cap() }; }
   async call(op, b = {}) {
-    const s = this.save.data.roam, st = s.stash; const out = (x = {}) => { this.save.save(); return (this.state = { ok: true, squad: this.view(), ...x }); };
+    const s = this.save.data.roam, st = s.stash, mid = this.match ? this.match.id : ''; const out = (x = {}) => { this.save.save(); return (this.state = { ok: true, squad: this.view(), me: { gen: genOf(this.save.data.prestige), ins: s.ins || null, out: s.out || null, claims: s.claims || [] }, ...x }); };
     switch (op) {
-      case 'state': return out();
+      // insured kit lost on an earlier outing is back on the shelf when the next one starts (no clock here to wait on)
+      case 'state': { const paid = insPay(s, st, this.cap(), (c) => c.m !== mid); return out(paid ? { insPaid: paid } : {}); }
+      // insurance: the same book the game server keeps (safety.js), written in this save
+      case 'insure': { const r = insure(s, s, String(b.match || ''), pairs(b.items)); return r.err ? r : out({ cost: r.cost }); }
+      case 'ins_died': insDied(s, String(b.match || ''), 0); return out();
+      case 'ins_void': insVoid(s, String(b.match || ''), pairs(b.items)); return out();
       case 'room': { const r = b.room || {}; const rk = rankOf(s.xp | 0), ok = (k, v) => (rk >= (COSMETIC[k][v] || 1) ? v : 0); s.room = { banner: ok('banner', cl(r.banner, ROOM.banner.length)), light: ok('light', cl(r.light, ROOM.light.length)), kit: ok('kit', cl(r.kit, ROOM.kit.length)), motto: String(r.motto || '').slice(0, 40) }; return out(); }
-      case 'stash': { const put = pairs(b.put), take = pairs(b.take); const cap = HQ_UP.vault.cap[s.up.vault || 0]; let dv = 0; const got = [], kept = [];
+      case 'stash': { const put = pairs(b.put), take = pairs(b.take); const cap = this.cap(); let dv = 0; const got = [], kept = [];
         for (const [id, n] of take) { const k = Math.min(n, st[id] || 0); if (k > 0) { st[id] -= k; if (!st[id]) delete st[id]; dv -= value(id, k); got.push([id, k]); } }
         for (const [id, n] of put) { if (!(id in st) && Object.keys(st).length >= cap) continue; st[id] = Math.min(9999, (st[id] || 0) + n); dv += value(id, n); kept.push([id, n]); }
-        s.banked = Math.max(0, (s.banked || 0) + dv); return out({ got, kept, dv }); }
+        s.banked = Math.max(0, (s.banked || 0) + dv); if (mid) outNote(s, mid, got, kept); return out({ got, kept, dv }); }
       case 'up': { const U = HQ_UP[String(b.k)]; if (!U) return { err: 'upgrade' }; const lv = s.up[b.k] || 0, cost = U.cost[lv]; if (!cost) return { err: 'Already complete.' }; if (rankOf(s.xp | 0) < UP_RANK[lv]) return { err: 'That needs rank ' + UP_RANK[lv] + '.' }; for (const c in cost) if ((st[c] || 0) < cost[c]) return { err: 'The stash is short of materials.' };
         for (const c in cost) { st[c] -= cost[c]; if (!st[c]) delete st[c]; } s.up[b.k] = lv + 1; return out(); }
       case 'craft': { const r = RECIPES.find((x) => x.id === b.r); if (!r || r.tier > (s.up.workshop || 0)) return { err: 'The workshop cannot make that yet.' }; for (const c in r.cost) if ((st[c] || 0) < r.cost[c]) return { err: 'The stash is short of materials.' };

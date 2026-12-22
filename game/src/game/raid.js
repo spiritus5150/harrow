@@ -15,6 +15,7 @@ import { Extras } from './extras.js';
 import { perks, rep as magpieRep } from './people.js';
 import { figureGeo } from './tripodmodel.js';
 import { Open } from './open.js';
+import { SELF, stripKit } from './safety.js';
 import { Mats } from '../core/assets.js';
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3(), _hit = {};
@@ -340,6 +341,7 @@ export class Raid {
         else { const sp = hd < 14 ? null : this.x.nearSpot(p.pos, true); if (sp) best = { type: 'alarm', key: sp, sp, label: 'RIG THE CAR ALARM', time: 1.6 }; else if (hail) best = { type: 'hail', key: hail, v: hail, label: 'LOWER YOUR WEAPON — HAIL ' + hail.name.toUpperCase(), time: 1.5 }; }
       }
     }
+    if (p.downed && p.selfDown && !p.dead && !(p.downWait > 0)) best = { type: 'selfrev', label: 'GET BACK UP', time: SELF.hold }; // down alone: the one self-revive
     if (!best || (this.inter && (this.inter.type !== best.type || this.inter.c !== best.c || this.inter.u !== best.u || this.inter.key !== best.key))) { if (this.interT > 0) { this.hud.progress(null); this.audio.stopLoop('use'); } this.interT = 0; }
     this.inter = best; this.hud.prompt(best ? best.label : null);
     if (best && inp.held.interact) {
@@ -351,6 +353,7 @@ export class Raid {
         this.interT = 0; this.hud.progress(null); this.audio.stopLoop('use'); inp.held.interact = false;
         if (best.type === 'loot') { const c = best.c; if (!c.opened) { c.opened = true; p.stats.looted++; p.flags.looted = true; this.audio.play(c.kind === 'locker' || c.kind === 'weapon' || c.kind === 'safe' || c.kind === 'tool' ? 'loot_open_metal' : c.kind === 'body' ? 'loot_zipper' : 'loot_open_crate', { vol: 0.9 }); this.noise(p.pos, 9, 0.3, p); if (this.coop) this.coop.sendLoot(c); if (c.items.some((i) => ITEMS[i.id].v >= 200 || ITEMS[i.id].cat === 'quest')) this.audio.play('item_rare', { vol: 0.8 }); } this.hud.openLoot(c); }
         else if (best.type === 'revive') { this.coop.revive(best.pt); this.toast('You pulled them back up'); }
+        else if (best.type === 'selfrev') p.selfUp();
         else if (best.type === 'use') { best.u.done = true; if (this.coop) this.coop.send('use', { k: this.useSites.indexOf(best.u) }); this.audio.play('radio_blip', { vol: 1 }); this.toast(best.u.step.prop === 'beacon' ? 'Beacon armed' : 'Recording captured'); this.noise(p.pos, 120, 1, null); this._checkSteps(); }
         else if (best.type === 'extract') this.extract(false);
         else if (best.type === 'alarm') this.x.rigAlarm(best.sp);
@@ -451,7 +454,11 @@ export class Raid {
   haul() {
     const p = this.player; const bag = p.bag.map((s) => ({ ...s }));
     for (const w of p.weapons) { if (w.mag > 0) bagAdd(bag, w.def.ammo, w.mag, 999); }
-    return { bag, weapons: p.weapons.map((w) => w.def.item), value: bagValue(bag) };
+    const out = { bag, weapons: p.weapons.map((w) => w.def.item), value: bagValue(bag) };
+    return this.loadout.kit ? stripKit(out, this.loadout.kit) : out; // a scavenger kit's own things are handed back at the hatch: only what was found comes home
+  }
+  // what is on the runner right now, by item ({ id: n }): the pack, both weapons and the rounds in them
+  carried() { const p = this.player, t = {}; for (const s of p.bag) t[s.id] = (t[s.id] || 0) + s.n; for (const w of p.weapons) { t[w.def.item] = (t[w.def.item] || 0) + 1; if (w.mag > 0) t[w.def.ammo] = (t[w.def.ammo] || 0) + w.mag; } return t;
   }
   dispose() {
     if (this.coop && !this.over) this.coop.leave('left'); if (this.coop) this.coop.disposeAll(); if (this.ow) this.ow.dispose();

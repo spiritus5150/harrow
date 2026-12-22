@@ -118,7 +118,8 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
 
   if (mode === 'death') {
     await deploy(1, { a556: 100, bandage: 2 }, [{ id: 'a556', n: 60 }, { id: 'bandage', n: 2 }], { w1: 'w_carbine', pack: 'pk_ruck' });
-    await E(() => { const r = window.__app.raid; r.player.takeDamage(5000, { type: 'bullet' }); }); await gt(0.2).catch(() => {});
+    const dn = await E(() => { const r = window.__app.raid, pl = r.player; pl.takeDamage(5000, { type: 'bullet' }); const o = { downed: pl.downed, dead: pl.dead }; pl.takeDamage(5000, { type: 'bullet' }); o.dead2 = pl.dead; return o; }); await gt(0.2).catch(() => {});
+    ok(dn.downed && !dn.dead && dn.dead2, 'alone, the first killing hit puts you down (the one self-revive); the second is final', dn);
     const r = await toHub(); ok(/LOST/.test(r.res) && r.where === 'hub', 'death → result → hub', r); const S = await E(() => window.__app.save.data); ok(S.equip.w1 === null && S.stats.deaths === 1, 'death loses carried weapon', S.equip);
     // abandon via pause
     await deploy(1, { a556: 100 }, [], { w1: null }); await tap('#b-pause'); await p.waitForTimeout(400); const btns = await p.locator('#ui button').allTextContents(); const i = btns.findIndex((t) => /ABANDON|GIVE UP|LEAVE|TURN BACK/i.test(t)); ok(i >= 0, 'pause has an abandon option', btns);

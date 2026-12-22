@@ -110,7 +110,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   await p.evaluate(() => { const a = window.__app, R = a.raid; a.mode = 'raid'; R.player.taken(R.tripods[0]); });
   await p.waitForFunction(() => /TAKEN/.test(document.body.innerText) && !!document.querySelector('.result .x'), null, { timeout: 20000 }); await p.evaluate(() => document.querySelector('.result .x').click());
   await p.waitForFunction(() => window.__app.mode === 'raid' && window.__app.raid && window.__app.raid.mission.pen, null, { timeout: 300000 });
-  await p.evaluate(() => { const R = window.__app.raid; R.player.takeDamage(999, { type: 'beam', from: R.tripods[0] }); });
+  await p.evaluate(() => { const R = window.__app.raid; R.player.takeDamage(999, { type: 'beam', from: R.tripods[0] }); R.player.takeDamage(1, { type: 'beam', from: R.tripods[0] }); }); // (the first puts a lone runner down, the one self-revive; a Tripod's beam on a downed runner is final)
   await p.waitForFunction(() => !!document.querySelector('.result .x') && !window.__app.raid, null, { timeout: 30000 });
   r = await p.evaluate(() => { const S = window.__app.save.data; return { captive: S.captive, runner: S.runner, deaths: S.stats.deaths, text: document.body.innerText.slice(0, 900) }; });
   ok(r.captive === null && r.runner === 2 && /next runner/.test(r.text), 'dying in the Pens is final for that runner: the next one takes the bunk', r);

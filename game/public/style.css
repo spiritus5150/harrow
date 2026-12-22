@@ -50,6 +50,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: var(--ink); transform-origin: left; }
 #hp i { background: #d8d3c8; } #hp.low i { background: var(--red); } #st i { background: #7d8a80; } #st.low i { background: var(--amber); } .bar.sm { height: 3px; }
 #status { font-size: 10px; letter-spacing: .2em; color: var(--red); height: 13px; }
+#pip { font-size: 9px; letter-spacing: .18em; color: var(--ink); height: 12px; opacity: .85; } #pip.used { color: var(--dim); opacity: .6; } body.big #pip { font-size: 11px; height: 15px; }
 .h-weapon { position: absolute; right: calc(var(--sar) + 18px); bottom: calc(var(--sab) + 12px); text-align: right; }
 #wname { font-size: 10px; letter-spacing: .2em; color: var(--dim); text-transform: uppercase; }
 #ammo { font-family: var(--mono); font-size: 24px; } #ammo small { font-size: 13px; color: var(--dim); }

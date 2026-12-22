@@ -143,7 +143,7 @@ export class Coop {
     if (hostSeen && this.ready) { const wrong = this.isHost ? hostSeen < net.me : hostSeen !== this.hostPeer; this.altT = wrong ? this.altT + dt : 0; if (this.altT > 2) { this.altT = 0; if (this.isHost) this._demote(hostSeen); else { this.hostPeer = hostSeen; this.lastSnap = null; } this._ensure(hostSeen); this.send('join', { v: 2 }, hostSeen); } } else this.altT = 0;
     for (const rp of this.list) { rp.update(dt); if (rp.dead && !rp.deadSeen) { rp.deadSeen = true; if (!R.ow) R.toast('A runner is dead'); } }
     // downed: bleed out unless revived
-    if (pl.downed) { pl.downT -= dt; R.hud.warn('DOWN — ' + Math.ceil(pl.downT) + 's', 0.3); if (pl.downT <= 0 || !this.anyUp) { pl.downed = false; pl.h.downed = false; pl.hp = 0; pl.dead = true; pl.h.die(); R.onPlayerDeath({ type: 'bleed' }); } }
+    if (pl.downed && !pl.selfDown) { pl.downT -= dt; R.hud.warn('DOWN — ' + Math.ceil(pl.downT) + 's', 0.3); if (pl.downT > 0 && !this.anyUp && pl.canSelf()) pl.goSelf(); /* the last one standing fell too: the one self-revive, if it is still unspent */ else if (pl.downT <= 0 || !this.anyUp) { pl.downed = false; pl.h.downed = false; pl.hp = 0; pl.dead = true; pl.h.die(); R.onPlayerDeath({ type: 'bleed' }); } }
   }
   _snapshot() {
     const R = this.raid; const P = [this.net.me, ...this.partners.keys()]; const pid = (t) => (t === R.player ? 10 : t && t.remote ? 10 + Math.max(0, P.indexOf(t.peer)) : t ? 3 : 0);
@@ -187,7 +187,7 @@ export class Coop {
   sendGadget(kind, pos, vel) { this.send('gad', { kind, o: [r1(pos.x), r1(pos.y), r1(pos.z)], v: [r1(vel.x), r1(vel.y), r1(vel.z)] }); }
   _onGadget(d) { if (!Array.isArray(d.o) || !Array.isArray(d.v)) return; const kind = ['flare', 'decoy', 'smoke'].includes(d.kind) ? d.kind : 'emp'; this.raid.spawnGadget(kind, new THREE.Vector3(+d.o[0] || 0, +d.o[1] || 0, +d.o[2] || 0), new THREE.Vector3(+d.v[0] || 0, +d.v[1] || 0, +d.v[2] || 0), !this.isHost); }
   revive(rp = this.list.find((x) => x.downed && !x.dead)) { if (rp) this.send('rv', {}, rp.peer); }
-  _onRevive() { const pl = this.raid.player; if (!pl.downed) return; pl.downed = false; pl.h.downed = false; pl.hp = Math.min(pl.maxHp, 30); pl.bleed = 0; this.raid.toast('Back on your feet'); this.raid.audio.play('medkit', { vol: 0.8 }); this.raid.input.setEnabled(true); }
+  _onRevive() { const pl = this.raid.player; if (!pl.downed) return; pl.downed = false; pl.selfDown = false; pl.h.downed = false; pl.hp = Math.min(pl.maxHp, 30); pl.bleed = 0; this.raid.toast('Back on your feet'); this.raid.audio.play('medkit', { vol: 0.8 }); this.raid.input.setEnabled(true); }
 
   // ------------------------------------------------------------ shared loot and objectives
   lootKey(c) { if (c.nid === undefined) c.nid = c.dropped ? 'd' + String(this.net.me || '').slice(-5) + '_' + (this.lootN++) + '_' + Math.floor(Math.random() * 1e4) : this.raid.world.loot.indexOf(c); return c.nid; }

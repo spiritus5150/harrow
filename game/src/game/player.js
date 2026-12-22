@@ -3,6 +3,7 @@ import { Human } from './character.js';
 import { WEAPONS, ITEMS } from './data.js';
 import { bagCount, bagRemove, bagWeight } from './inv.js';
 import { KNIFE, knifeWaitTick } from './knife.js';
+import { SELF, FINAL } from './safety.js';
 
 const GADGETS = ['emp', 'flare', 'decoy', 'smoke'];
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _p = new THREE.Vector3(), _o = new THREE.Vector3();
@@ -31,7 +32,8 @@ export class Player {
   get weight() { let w = bagWeight(this.bag); for (const x of this.weapons) w += ITEMS[x.def.item].w; return w; }
 
   takeDamage(d, info = {}) {
-    if (this.dead || this.downed || this.raid.over || this.safe) return;
+    if (this.dead || this.raid.over || this.safe) return;
+    if (this.downed) { if (this.selfDown) this.downHit(d, info); return; } // (a runner waiting on a partner is left alone, as before; one down alone can still be finished)
     { const pad = this.raid.app.pad; if (pad && info.type !== 'rad' && info.type !== 'bleed') pad.rumble(Math.min(1, 0.35 + d / 60), 180); }
     if (info.type === 'bullet') { d *= 1 - this.armor; if (Math.random() < 0.3) this.bleed = Math.min(3, this.bleed + 1); }
     this.hp -= d; this.stats.dmgTaken += d; this.hurtT = Math.min(1, this.hurtT + d / 28);
@@ -39,21 +41,29 @@ export class Player {
     if (this.action && (info.type === 'bullet' || info.type === 'stomp' || info.type === 'blast') && d >= 8) this.cancelAction();
     if (this.raid.inter && this.raid.inter.type === 'knife' && info.type !== 'bleed' && info.type !== 'rad') this.raid.input.held.interact = false; // being hit spoils the knife hand
     if (this.hp <= 0) {
-      const co = this.raid.coop;
-      if (co && co.anyUp) { this.hp = 1; this.bleed = 0; this.downed = true; this.downT = 45; this.cancelAction(); this.raid.hud.closePanels(); this.raid.hud.banner('YOU ARE DOWN', 'Another runner can pull you up', true); this.raid.audio.play('hurt_thud', { vol: 1 }); }
+      const co = this.raid.coop, mates = !!(co && co.anyUp);
+      if (mates || this.canSelf(info)) { this.hp = 1; this.bleed = 0; this.downed = true; this.downT = SELF.time; this.cancelAction(); this.raid.hud.closePanels(); if (mates) this.raid.hud.banner('YOU ARE DOWN', 'Another runner can pull you up', true); else this.goSelf(); this.raid.audio.play('hurt_thud', { vol: 1 }); }
       else { this.hp = 0; this.dead = true; this.h.die(); this.raid.onPlayerDeath(info); }
     }
   }
+  // Self-revive: once a raid, a runner who would die with nobody to pull them up goes down instead, and after a few seconds
+  // can hold USE to get up again: hurt, bleeding and loud. A heat ray, a stomp, a falling building or enough of anything
+  // else while down is still the end, and so is the second time.
+  canSelf(info = {}) { return !this.selfUsed && !this.raid.tutorial && !this.grabbed && !this.caged && info.type !== 'taken'; }
+  goSelf() { this.selfDown = true; this.selfUsed = true; this.downT = SELF.time; this.downWait = SELF.wait; this.downBuf = SELF.buf; this.raid.hud.dirty = true; this.raid.hud.banner('YOU ARE DOWN', 'Nobody is coming. Hold USE to get back up — once a raid', true); }
+  downHit(d, info = {}) { if (info.type === 'bleed') return; this.downBuf -= d; this.hurtT = 1; if (FINAL[info.type] || this.downBuf <= 0) this.finish(info); }
+  finish(info) { if (this.dead) return; this.downed = false; this.selfDown = false; this.h.downed = false; this.hp = 0; this.dead = true; this.h.die(); this.raid.hud.dirty = true; this.raid.onPlayerDeath(info); }
+  selfUp() { if (!this.downed || !this.selfDown) return; const R = this.raid; this.downed = false; this.selfDown = false; this.h.downed = false; this.hp = Math.min(this.maxHp, SELF.hp); this.bleed = SELF.bleed; R.noise(this.pos, SELF.noise, 1, this); R.audio.play('medkit', { vol: 0.8 }); R.audio.play('hurt_thud', { vol: 0.7 }); R.toast('On your feet. That was the only time.'); R.hud.dirty = true; }
   // open world: back on your feet inside the walls, with whatever the quartermaster hands out
   respawn(at, kit) {
-    this.dead = false; this.downed = false; this.grabbed = null; this.caged = null; this.takenBy = null; this.hidden = null; this.h.revive(); this.h.downed = false; this.hp = this.maxHp; this.bleed = 0; this.stamina = 100; this.hurtT = 0; this.vy = 0; this.pos.set(at.x, 0, at.z); this.camYaw = at.yaw || 0; this.h.yaw = this.camYaw;
+    this.dead = false; this.downed = false; this.selfDown = false; this.grabbed = null; this.caged = null; this.takenBy = null; this.hidden = null; this.h.revive(); this.h.downed = false; this.hp = this.maxHp; this.bleed = 0; this.stamina = 100; this.hurtT = 0; this.vy = 0; this.pos.set(at.x, 0, at.z); this.camYaw = at.yaw || 0; this.h.yaw = this.camYaw;
     this.weapons = kit.weapons.map((id) => ({ id, def: WEAPONS[id], mag: WEAPONS[id].mag })); this.wi = 0; this.bag.length = 0; for (const s of kit.bag) this.bag.push({ id: s.id, n: s.n }); this.h.setWeapon(this.weapons[0] ? this.weapons[0].id : null); this.cancelAction(); this.reloadT = 0; this.fireCd = 0.5; this.action = null; this.stimT = 0; this.winded = false; this.knife.hp = this.knife.max; this.knifeWait = null; this.raid.hud.dirty = true;
   }
   dropped() { this.grabbed = null; this.gripSeen = undefined; this.vy = 0; }
   // carried off in a collector's basket: no second chance
-  taken(T) { if (this.dead) return; this.grabbed = null; this.downed = false; this.h.downed = false; this.hp = 0; this.dead = true; this.h.root.visible = false; this.takenBy = T; this.raid.hud.progress(null); this.raid.onPlayerDeath({ type: 'taken', from: T }); }
+  taken(T) { if (this.dead) return; this.grabbed = null; this.downed = false; this.selfDown = false; this.h.downed = false; this.hp = 0; this.dead = true; this.h.root.visible = false; this.takenBy = T; this.raid.hud.progress(null); this.raid.onPlayerDeath({ type: 'taken', from: T }); }
   // shut in a basket while the crew is still on the street: they have a little while to cut you out
-  cage(T) { this.grabbed = null; this.caged = T; this.cageT = 45; this.cancelAction(); this.downed = false; this.h.downed = false; this.raid.x.leave(); this.raid.hud.closePanels(); this.raid.hud.banner('CAGED', 'Your crew can still cut you out: an EMP, or shoot the basket latch', true); }
+  cage(T) { this.grabbed = null; this.caged = T; this.cageT = 45; this.cancelAction(); this.downed = false; this.selfDown = false; this.h.downed = false; this.raid.x.leave(); this.raid.hud.closePanels(); this.raid.hud.banner('CAGED', 'Your crew can still cut you out: an EMP, or shoot the basket latch', true); }
   uncage() { const T = this.caged; if (!T) return; this.caged = null; this.vy = 0; this.fallFrom = 6; this.wasGrabbed = true; this.raid.hud.banner('THE BASKET OPENS', 'Run', false); }
   cancelAction() { if (this.action) { this.action = null; this.raid.audio.stopLoop('use'); this.raid.hud.progress(null); } }
   startAction(kind, time, label, done, loopSfx) { this.action = { kind, t: 0, time, label, done }; if (loopSfx) this.raid.audio.play(loopSfx, { vol: 0.8 }); }
@@ -107,6 +117,7 @@ export class Player {
       this.vy = (this.vy || 0) - 24 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= fy) { this.pos.y = fy; this.vy = 0; const hgt = (this.fallFrom || 0) - fy; this.fallFrom = 0; R.audio.play('hurt_thud', { vol: 1 }); R.gfx.addShake(0.6); R.fx.dust(this.pos, 1.2, 8, 0.4); const d = Math.min(48, Math.max(0, (hgt - 2.5) * 3.4)); if (d > 0) this.takeDamage(d, { type: 'fall' }); }
       for (const k in input.pressed) input.pressed[k] = false; h.speed = 0; h.update(dt); this._camera(dt, input, false); return; }
     if (this.pos.y > fy) this.pos.y = Math.max(fy, this.pos.y - 12 * dt); // let go just above the floor: settle, never hover
+    if (this.downed && this.selfDown) { this.downWait = Math.max(0, this.downWait - dt); this.downT -= dt; if (!R.inter || !input.held.interact) R.hud.warn(this.downWait > 0 ? 'DOWN — CATCH YOUR BREATH ' + Math.ceil(this.downWait) : 'DOWN — HOLD USE TO GET UP · ' + Math.ceil(this.downT) + 's', 0.3); if (this.downT <= 0) { this.finish({ type: 'bleed' }); return; } }
     if (this.downed) { h.downed = true; h.crouch = true; this.crouch = true; h.speed = 0; this.speedNow = 0; h.aiming = false; this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2); for (const k in input.pressed) input.pressed[k] = false; h.update(dt); this._camera(dt, input, false); return; }
     h.downed = false;
     if (this.hidden) { // tucked out of sight: look, breathe, wait (the breath game lives in extras)
