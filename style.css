@@ -35,6 +35,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #guide { font-size: 11px; letter-spacing: .1em; min-height: 13px; text-align: center; white-space: nowrap; color: var(--amber); } #guide.ex { color: var(--green); } #guide.bad { color: var(--red); }
 #objective { font-size: 12px; letter-spacing: .04em; color: var(--ink); text-align: center; opacity: .92; max-width: 100%; }
 #objective b { color: var(--amber); font-weight: 600; }
+#objective, #wname, #ammo { text-shadow: 0 1px 2px #000, 0 0 5px rgba(0, 0, 0, .85); } /* the HUD's one soft shadow was not enough for these over snow, fog and fire */
 #detect { width: 150px; height: 4px; background: rgba(255, 255, 255, .12); border-radius: 2px; overflow: hidden; opacity: 0; transition: opacity .3s; }
 #detect i { display: block; height: 100%; width: 0; background: var(--amber); }
 #detect.hot i { background: var(--red); }
@@ -69,7 +70,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #banner.on { opacity: 1; }
 #banner .t { font-family: var(--serif); font-size: clamp(24px, 5vw, 46px); letter-spacing: .34em; padding-left: .34em; } #banner .s { font-size: 12px; letter-spacing: .26em; color: var(--dim); margin-top: 8px; text-transform: uppercase; }
 #banner.bad .t { color: var(--red); }
-#warn { position: absolute; left: 0; right: 0; top: 17%; text-align: center; font-size: 15px; letter-spacing: .4em; color: var(--red); opacity: 0; }
+#warn { position: absolute; left: 0; right: 0; top: max(17%, calc(var(--sat) + 150px)); /* never up in the objective and attention lines on a short (phone) screen, even when the objective wraps to three lines */ text-align: center; font-size: 15px; letter-spacing: .4em; color: var(--red); opacity: 0; }
 #warn.on { opacity: 1; animation: pulse .5s infinite alternate; } @keyframes pulse { to { opacity: .35; } }
 .mk { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); text-align: center; font-size: 10px; letter-spacing: .1em; white-space: nowrap; will-change: transform; }
 .mk i { display: block; width: 9px; height: 9px; margin: 0 auto 3px; border: 1.5px solid var(--amber); transform: rotate(45deg); }
@@ -166,6 +167,11 @@ body.kb .tb:not(#b-pause):not(#b-bag) { display: none; }
 .room-box h2{margin:0;font-size:15px;letter-spacing:.3em;font-weight:500}
 .room-st{margin:0;font-size:13px;line-height:1.5;color:#b9c0be;min-height:3em}
 .room-row{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+/* the flag's plan table (siege.js): tabs, and the yard as a 6 x 6 plan. In build mode the panel keeps to the right so the ghost in the yard shows beside it */
+.hq-tabs{display:flex;gap:8px;margin-bottom:10px}.hq-tabs .x{flex:1;min-height:38px}
+.panel.hqb{left:auto;width:min(470px,58%);background:rgba(4,6,7,.84)}
+.hq-plan{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin:4px 0 10px;direction:rtl}.hq-plan .c{direction:ltr;min-height:38px;display:flex;align-items:center;justify-content:center;font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05)}
+.hq-plan .c.y{color:#d6d2c8;background:rgba(255,255,255,.09);border:1px dashed rgba(255,255,255,.35);font-size:11px}.hq-plan .c.m{background:rgba(201,162,74,.22);border-style:solid;border-color:var(--amber);color:#fff}.hq-plan .c.off{opacity:.5}.hq-plan .c.on{outline:2px solid #7fe8ff;outline-offset:-2px}
 .room-code{font-size:46px;letter-spacing:.35em;padding-left:.35em;color:#f0c070;font-weight:600}
 .room-in{width:5.2em;font:inherit;font-size:18px;letter-spacing:.3em;text-align:center;text-transform:uppercase;padding:7px 6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:0;outline:none;-webkit-user-select:text;user-select:text}
 
@@ -191,8 +197,9 @@ body.kb #hidehint:not(.hidden) { display: block; }
 .lob-map b { display: block; letter-spacing: .12em; font-size: 13px; } .lob-map span { display: block; margin-top: 4px; font-size: 11px; opacity: .7; } .lob-map.on { border-color: var(--amber); background: rgba(226, 179, 107, .12); } .lob-map.soon { opacity: .5; }
 .lob-lb { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, .07); font-size: 13px; } .lob-lb .k { width: 20px; opacity: .5; } .lob-lb .n { flex: 1; } .lob-lb .p { opacity: .75; } .lob-lb.mine .n { color: var(--amber); }
 .lobby .room-in { min-width: 0; flex: 1 1 90px; } .x.lock { opacity: .5; }
-#b-ping { left: calc(50% - 154px); bottom: calc(var(--sab) + 10px); width: 40px; height: 40px; font-size: 8px; }
-#b-hail { left: calc(50% - 204px); bottom: calc(var(--sab) + 10px); width: 40px; height: 40px; font-size: 8px; }
+/* (above the weapon block, which on a phone sits left of centre along the bottom edge: on the bottom row these two lay over the ammo readout) */
+#b-ping { left: calc(50% - 154px); bottom: calc(var(--sab) + 84px); width: 40px; height: 40px; font-size: 8px; }
+#b-hail { left: calc(50% - 204px); bottom: calc(var(--sab) + 84px); width: 40px; height: 40px; font-size: 8px; }
 
 .rm-bar { height: 8px; margin: 8px 0 6px; background: rgba(255, 255, 255, .12); border-radius: 4px; overflow: hidden; } .rm-bar i { display: block; height: 100%; background: var(--amber); }
 .rm .brief { white-space: normal; } .rm .cols { align-items: stretch; } .rm .col { max-height: calc(100vh - 96px); overflow-y: auto; -webkit-overflow-scrolling: touch; padding-right: 4px; } .rm .p-head .x.pri { margin-left: auto; margin-right: 8px; } .rm .brief h4 { margin: 0 0 4px; } .rm-row { display: flex; gap: 10px; padding: 5px 2px; border-bottom: 1px solid rgba(255, 255, 255, .07); font-size: 12.5px; opacity: .62; } .rm-row.done { opacity: 1; }
@@ -238,7 +245,35 @@ body.big #prog { font-size: 12.5px; width: 220px; } body.big #knife { font-size:
 /* colour-blind palette: hostile magenta, friendly and exits sky blue, objectives stay amber (shapes already differ) */
 body.cb { --red: #ff6ec7; --green: #56b4e9; } body.cb #dmgdir i { background: radial-gradient(ellipse at 50% 100%, rgba(255, 110, 199, .95), transparent 70%); }
 body.cb #hitm.kill { filter: none; background: linear-gradient(45deg, transparent 44%, #ff6ec7 44%, #ff6ec7 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, #ff6ec7 44%, #ff6ec7 56%, transparent 56%); }
+/* wounds, the magazine word, the call wheel, the paper map, the report after a death (hudx.js) */
+.h-vitals { padding-left: 30px; } #hbody { position: absolute; left: 0; bottom: 0; cursor: pointer; } #hbody g { fill: rgba(233, 230, 223, .42); } #hbody g.hit, .wfig g.hit { fill: var(--amber); } #hbody g.bad, .wfig g.bad { fill: var(--red); } body.lefty .h-vitals { padding-left: 0; padding-right: 30px; } body.lefty #hbody { left: auto; right: 0; }
+#ammo { cursor: pointer; } #ammo .mw { font-size: 13px; letter-spacing: .14em; color: var(--dim); } #ammo .mw.on { color: var(--ink); font-size: 17px; } #ammo em { font-style: normal; font-family: var(--sans); font-size: 9px; letter-spacing: .16em; color: var(--amber); margin-right: 8px; vertical-align: middle; }
+.wfig { flex: 0 0 150px; align-items: center; display: flex; flex-direction: column; gap: 10px; } .wfig g { fill: rgba(233, 230, 223, .3); } .wstat { display: flex; flex-direction: column; gap: 4px; font-size: 10px; letter-spacing: .16em; color: var(--dim); } .wstat b { color: var(--ink); font-weight: 400; margin-left: 6px; }
+.it.wd.b2 b { color: var(--red); } .it.wd.b1 b { color: var(--amber); } .panel.wounds .cols { margin-top: 10px; }
+.panel.wheel { background: rgba(4, 6, 7, .45); align-items: center; justify-content: center; } .whl { position: relative; width: 300px; height: 300px; } .whl .x { position: absolute; left: 50%; top: 50%; width: 112px; height: 50px; margin: -25px 0 0 -56px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; transform: rotate(var(--a)) translateY(-112px) rotate(calc(-1 * var(--a))); } .whl .x b { font-weight: 400; font-size: 12px; letter-spacing: .14em; } .whl .x small { font-size: 8px; letter-spacing: .12em; color: var(--dim); margin-top: 3px; } .whl .hub { transform: none; width: 76px; height: 40px; margin: -20px 0 0 -38px; font-size: 10px; }
+.mapwrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding-top: 8px; } .mapwrap canvas { height: 100%; max-height: 720px; max-width: 100%; aspect-ratio: 1; object-fit: contain; box-shadow: 0 6px 30px rgba(0, 0, 0, .7); }
+.lobby .col { max-height: calc(100vh - 78px - var(--sat) - var(--sab)); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding-right: 4px; } /* (the deploy column is longer than a phone is tall) */
+.dr { display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, .07); font-size: 12.5px; line-height: 1.4; } .dr b { flex: 0 0 104px; font-weight: 400; font-size: 9px; letter-spacing: .16em; color: var(--dim); padding-top: 3px; } .dr.tip span { color: var(--amber); } .drep { margin-bottom: 12px; }
+.dcard { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); width: min(480px, 86vw); background: rgba(4, 6, 7, .78); padding: 8px 14px; border-left: 2px solid var(--red); } .dcard .dr { font-size: 12px; padding: 3px 0; }
+@media (max-height: 430px) { .whl { transform: scale(.82); } .dcard { top: 50%; } .dcard .dr { font-size: 11px; padding: 2px 0; } .wfig svg { width: 72px; height: 120px; } }
+/* the status line grows upward (the block hangs from the bottom edge), never down over the bars */
+#status { height: auto; min-height: 13px; line-height: 13px; } body.big #status { height: auto; min-height: 16px; line-height: 16px; }
+/* the figure's tap target: 44 px, above the bars and out of the corner the thumb steers from */
+#hbtap { position: absolute; left: -8px; bottom: 20px; width: 44px; height: 48px; display: flex; align-items: flex-end; justify-content: center; cursor: pointer; } #hbtap #hbody { position: static; } body.lefty #hbtap { left: auto; right: -8px; }
+/* on glass the magazine word is two short lines beside the reserve, not one long one along the bottom edge */
+body:not(.kb) #ammo .mw.on { display: inline-block; max-width: 6.6em; white-space: normal; line-height: 1.05; font-size: 14px; vertical-align: bottom; text-align: inherit; }
+/* wounds: the row says what treats it, so it wraps; upright, the figure lies beside its numbers above the list */
+.panel.wounds .it .n span { white-space: normal; overflow: visible; line-height: 1.35; } .panel.wounds .it .a { white-space: nowrap; }
+@media (orientation: portrait) { .wfig { flex: none; flex-direction: row; justify-content: center; gap: 18px; } .wfig svg { width: 60px; height: 100px; } .panel.hqb { width: 100%; } #b-hail { left: calc(50% - 154px); bottom: calc(var(--sab) + 132px); }
+  body:not(.kb):not(.lefty) .h-weapon { right: auto; left: calc(var(--sal) + 92px); bottom: calc(var(--sab) + 86px); text-align: left; } } /* (upright there is no room left of centre: the weapon block stands over the health bars, beside PING) */
+/* the card a dead Raid runner reads: hung from the bottom edge, and never taller than the screen has room for */
+.dcard { top: auto; bottom: calc(var(--sab) + 12px); max-height: calc(100% - var(--sat) - var(--sab) - 168px); overflow-y: auto; } @media (max-height: 430px) { .dcard { top: auto; } }
+/* the field manual (menus.js manual, text in tips.js) */
+.man-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 8px; flex: none; } .man-tabs .x { flex: 1 1 auto; min-height: 40px; padding: 6px 10px; font-size: 10px; letter-spacing: .14em; } .man-tabs .x.on { color: var(--amber); border-color: var(--amber); }
+.man .list { max-width: 760px; width: 100%; margin: 0 auto; } .man-row { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); } .man-row b { flex: 0 0 104px; font-weight: 400; font-size: 10px; letter-spacing: .16em; color: var(--amber); text-transform: uppercase; padding-top: 3px; } .man-row span { flex: 1; font-size: 13px; line-height: 1.5; color: #d6d2c8; }
+@media (max-width: 520px) { .man-row { flex-direction: column; gap: 3px; } .man-row b { flex: none; } } body.tv .man-row span, body.big .man-row span { font-size: 15px; }
 /* reduced shake and flash: nothing pulses */
 body.calm #warn.on, body.calm #coop.go, body.calm #boot.gate #bootmsg { animation: none; }
 /* measuring where the stylesheet puts the buttons (one synchronous pass, never painted): must stay last, it has to beat body.pad */
 body.lay-m #hud { display: block !important; visibility: hidden; } body.lay-m #hud .tb { display: flex !important; }
+@media (max-height: 560px) { #banner.on + #warn { top: calc(30% + 92px); } } /* under the banner's two lines while both show */
