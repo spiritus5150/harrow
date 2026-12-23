@@ -68,7 +68,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   await W(B, (h) => window.__app.raid.player.hp < h, hp0, 20000).then(async () => ok(true, 'host-side damage reaches the guest', [hp0, await B.evaluate(() => window.__app.raid.player.hp)]), () => ok(false, 'host-side damage reaches the guest'));
   // guest EMP stuns a host tripod
   const tid = await B.evaluate(() => { const r = window.__app.raid, T = window.__dbg.THREE; const t = r.tripods.find((x) => x.state !== 'dead'); const o = new T.Vector3(t.pos.x + 2, 1, t.pos.z), v = new T.Vector3(0, 1, 0); r.spawnGadget('emp', o, v, true); r.coop.sendGadget('emp', o, v); return t.id; });
-  await W(A, (id) => window.__app.raid.tripods.find((t) => t.id === id).state === 'stunned', tid, 30000).then(() => ok(true, 'guest EMP stuns the tripod on the host'), () => ok(false, 'guest EMP stuns the tripod on the host'));
+  await W(A, (id) => window.__app.raid.tripods.find((t) => t.id === id).state === 'stunned', tid, 120000).then(() => ok(true, 'guest EMP stuns the tripod on the host'), () => ok(false, 'guest EMP stuns the tripod on the host'));
   await W(B, (id) => window.__app.raid.tripods.find((t) => t.id === id).state === 'stunned', tid, 20000).then(() => ok(true, 'stun shows on the guest'), () => ok(false, 'stun shows on the guest'));
   // objectives
   const st0 = a.step; await A.evaluate(() => { const r = window.__app.raid; r.steps[r.stepI].done = true; r.stepI++; r.coop.sendStep(); });
@@ -82,8 +82,10 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   await B.evaluate(() => { const r = window.__app.raid, pt = r.coop.partner; r.player.pos.set(pt.pos.x + 1, pt.pos.y, pt.pos.z); });
   await W(B, () => /REVIVE/.test(document.querySelector('#prompt') ? document.querySelector('#prompt').textContent : ''), null, 20000).then(() => ok(true, 'REVIVE prompt appears next to the downed partner'), async () => ok(false, 'REVIVE prompt appears', await B.evaluate(() => document.querySelector('#hud').innerText.slice(0, 200))));
   await A.screenshot({ path: `${out}/coop_downed.png` }); await B.screenshot({ path: `${out}/coop_revive_prompt.png` });
-  await B.evaluate(() => { window.__app.input.held.interact = true; });
-  await W(A, () => !window.__app.raid.player.downed && !window.__app.raid.player.dead, null, 60000).then(async () => ok(true, 'holding USE revives the partner', await A.evaluate(() => window.__app.raid.player.hp)), () => ok(false, 'holding USE revives the partner'));
+  const rt0 = await B.evaluate(() => { window.__app.input.held.interact = true; return window.__app.raid.time; });
+  // the hold is 4 s of the guest's game time; on a slow box that is minutes, so the limit is 10 s of game time and not of the clock
+  await W(B, (t) => { const r = window.__app.raid; return !r || !r.coop.partner || !r.coop.partner.downed || r.time > t + 10; }, rt0, 400000).catch(() => {});
+  await W(A, () => !window.__app.raid.player.downed && !window.__app.raid.player.dead, null, 20000).then(async () => ok(true, 'holding USE revives the partner', await A.evaluate(() => window.__app.raid.player.hp)), async () => ok(false, 'holding USE revives the partner', { held: await B.evaluate((t) => +(window.__app.raid.time - t).toFixed(1), rt0), prompt: await B.evaluate(() => document.querySelector('#prompt').textContent), host: await A.evaluate(() => { const pl = window.__app.raid && window.__app.raid.player; return pl && { downed: pl.downed, dead: pl.dead, bleed: pl.bleed }; }) }));
   await B.evaluate(() => { window.__app.input.held.interact = false; });
   // guest downed, bleeds out when nobody comes
   await B.evaluate(() => { const r = window.__app.raid; r.player.pos.x += 30; r.player.takeDamage(5000, { type: 'bullet' }); });

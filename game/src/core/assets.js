@@ -43,9 +43,13 @@ function injectWorld(mat, wet, macro) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor=mix(roughnessFactor,0.2,pud); diffuseColor.rgb*=mix(1.,0.42,pud);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal=normalize(mix(normal,normalize(vNormal),pud));`);
+        normal=normalize(mix(normal,normalize(vNormal),pud));`)
+      // a low sun (or a lamp) in wet ground: the sheen stays, but the highlight is held short of a white hole under a sky with no
+      // sun in it. A soft knee, so anything dim is left as it was.
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { vec3 ds=reflectedLight.directSpecular; reflectedLight.directSpecular=ds*(0.55/(0.55+max(ds.r,max(ds.g,ds.b)))); }`);
   };
-  mat.customProgramCacheKey = () => 'world' + macro;
+  mat.customProgramCacheKey = () => 'world2' + macro;
 }
 
 export const Mats = {};

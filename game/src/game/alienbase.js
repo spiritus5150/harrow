@@ -59,7 +59,7 @@ export class Alien {
   onAct() {}
   update(dt) {
     if (this.dead) return; this.t += dt;
-    if (this.puppet) this._net(dt); else if (this.stunT > 0) { this.stunT -= dt; this.speed = 0; } else this.think(dt);
+    if (this.puppet) this._net(dt); else if (this.sc) this.sc(this, dt); /* (under a script's control, director/actors.js: it walks where it is told and does nothing else) */ else if (this.stunT > 0) { this.stunT -= dt; this.speed = 0; } else this.think(dt);
     if (this.dead) return; this.pose(dt);
   }
   think() {}

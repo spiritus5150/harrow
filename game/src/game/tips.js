@@ -3,6 +3,8 @@
 // Each lesson is a flag in the save (`seen.t_*`) so it is said once per player, not once per raid. The same matter,
 // in full, is the FIELD MANUAL (MANUAL below; menus.js draws it from the title, the Burrow menu and the pause menu).
 import { ITEMS } from './data.js';
+import { TIPS_VOICE, wireSpeaker, manualBurrow } from './campaign/lore.js';
+import { isCampaign } from './campaign/missions/index.js';
 import { bagCount } from './inv.js';
 import { hurts, nextTreatment } from './wounds.js';
 
@@ -27,13 +29,26 @@ const LESSONS = [
   ['listener', (R, p) => near(R, p, 'listener', 55), () => 'A Listener, on its tether. No eye: it hears. Crouch past and it hears nothing. Run or shoot and it fills, tolls, and a Tripod walks to the sound.'],
   ['weed', (R, p) => !!p.inWeed, () => 'The weed hides you while you crouch in it. Not standing. And not from a Tripod within twelve metres: that close, it sees you all the same.'],
 ];
+// who gives the lesson: Tomas until the last boats (c06), then Wren, who has his headphones; whoever was carried out of
+// the Pens once that is decided; and Wren on any night Tomas is not on the wire (mission.noTomas)
+// (in co-op the campaign is the host's: a guest's lessons come in the voice the host's story has reached. main.js campDoneNow / campFlags)
+const tipVoice = (S, m, app) => { const d = (app && app.campDoneNow && app.campDoneNow()) || S.done || {}, f = (app && app.campFlags && app.campFlags()) || (S.camp && S.camp.flags) || {}; return d.c09 ? wireSpeaker(f) : m.noTomas || d[TIPS_VOICE.until] ? TIPS_VOICE.after : TIPS_VOICE.before; };
+// Who says one of the game's stock radio lines (raid.stock) tonight. Outside the campaign: whoever the line was written for.
+// Inside it: the voice the story has reached, never someone the runner has not met or has buried. '' = nobody is on the
+// wire yet (c01, until Tomas hands over a handset): the line is not said.
+export function stockVoice(raid, who) {
+  const m = raid.mission || {}, S = (raid.app.save && raid.app.save.data) || {}; if (!isCampaign(m) || (who !== 'tomas' && who !== 'wren')) return who;
+  return m.id === 'c01' && m.noTomas ? '' : tipVoice(S, m, raid.app);
+}
 // once a frame from the HUD; it looks twice a second
 export function tipTick(raid, dt) {
   raid._tipT = (raid._tipT || 0) - dt; if (raid._tipT > 0) return; raid._tipT = 0.5; raid._tipCd = (raid._tipCd === undefined ? FIRST : raid._tipCd) - 0.5; if (raid._tipCd > 0) return;
   const m = raid.mission || {}, p = raid.player, S = raid.app.save && raid.app.save.data; if (!S || !p || raid.tutorial || m.pen || m.silent || raid.over || raid.uiOpen) return;
   if (p.dead || p.downed || p.grabbed || p.caged || (raid.al && raid.al.grip) || p.combatT > 0 || raid.combatT > 0 || p.detect >= 0.45 || raid.radioQ.length || raid.radioT > 0) return; // (not now: something else has the runner's attention)
   const seen = S.seen || (S.seen = {}), I = raid.input;
-  for (const L of LESSONS) { if (seen['t_' + L[0]] || !L[1](raid, p)) continue; seen['t_' + L[0]] = 1; raid._tipCd = GAP; raid.radio([[m.noTomas ? 'wren' : 'tomas', L[2](I)]]); return; }
+  // (a mission that teaches a thing in its own words says which stock lessons to leave unsaid: `noTips: true`, or `noTips: ['body', …]` by lesson id. They are not marked as learned: another night may still say them.)
+  if (m.noTips === true || !stockVoice(raid, 'tomas')) return; const skip = Array.isArray(m.noTips) ? m.noTips : null;
+  for (const L of LESSONS) { if (seen['t_' + L[0]] || (skip && skip.includes(L[0])) || !L[1](raid, p)) continue; seen['t_' + L[0]] = 1; raid._tipCd = GAP; raid.radio([[tipVoice(S, m, raid.app), L[2](I)]]); return; }
 }
 
 // ---------------------------------------------------------------- the field manual
@@ -86,7 +101,7 @@ export const MANUAL = [
     ['The sweep', 'When the clock runs out the sky goes dark and everything still outside is taken. Be at a hatch before it.'],
   ] },
   { k: 'hq', n: 'YOUR HQ', rows: [
-    ['The Burrow', 'Story. What you bring down feeds sixty-one people. The Workshop makes kit, the Infirmary makes you harder to kill, the Mushroom Beds feed the Burrow, the Radio Room marks hatches and machines on your compass. Odile insures what you carry up, for a share of its worth.'],
+    ['The Burrow', manualBurrow(), 'souls'], // (menus.js redraws this row with the board's own SOULS figure: manualBurrow(souls))
     ['The compound', 'HQ Defense and Raid. Inside your own walls nothing can hurt you, and the infirmary sets every wound right in three seconds. The stash keeps what you bank; the secure pouch keeps your best stacks when you die.'],
     ['The flag', 'Give materials at the flag to raise the defences: ramparts, bracing crews, a heat-ray turret, floodlights, pulse mines. The BUILD table lays out the yard. Rebar, cut timber and quarry steel each come from their own district.'],
     ['The siege', 'On Sunday the machines come for the compound. Hold the walls for three minutes. A drill can be run any day. Hold, and you are paid in XP and supplies. Fall, and the defences are in ruins and things are gone from the stash.'],

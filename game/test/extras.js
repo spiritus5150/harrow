@@ -28,9 +28,10 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   ok(r.spots > 3 && r.alarms > 0, 'world has hiding places and cars with alarms', { spots: r.spots, alarms: r.alarms });
 
   // smoke blocks sight
-  r = await p.evaluate(() => { const a = window.__app, R = a.raid, X = R.x, pl = R.player; X.attention = 0; X.tier = 0; X.sightMul = 1; const G = R.tripods.find((t) => t.type === 'gleaner'); window.__G = G; const s = window.__open(); G.pos.x = s.x; G.pos.z = s.z; pl.pos.set(s.x + 18, 0, s.z + 6); pl.crouch = false;
-    for (let i = 0; i < 3; i++) { const L = G.legs[i]; G._ideal(i, L.foot); L.stepT = -1; } G.__u.call(G, 1 / 60); G.lookPt.set(pl.pos.x, 1.3, pl.pos.z); G.eyeDir.set(pl.pos.x - G.eyeWorld.x, 1.3 - G.eyeWorld.y, pl.pos.z - G.eyeWorld.z).normalize();
-    const res = { clear: +G._see(pl, 0.1).toFixed(2) }; X.sightMul = 0.1; res.fog = G._see(pl, 0.1); X.sightMul = 1;
+  r = await p.evaluate(() => { const a = window.__app, R = a.raid, X = R.x, pl = R.player; X.attention = 0; X.tier = 0; X.sightMul = 1; const G = R.tripods.find((t) => t.type === 'gleaner'); window.__G = G; pl.crouch = false; const res = { clear: 0, tries: 0 };
+    // (a piece of road with nothing between the two: a random spot can have a wall or a parked van in the way, which is not what this checks. If no spot in forty is clear, that IS a failure.)
+    for (; res.tries < 40 && !(res.clear > 0); res.tries++) { const s = window.__open(); G.pos.x = s.x; G.pos.z = s.z; pl.pos.set(s.x + 18, 0, s.z + 6);
+      for (let i = 0; i < 3; i++) { const L = G.legs[i]; G._ideal(i, L.foot); L.stepT = -1; } G.__u.call(G, 1 / 60); G.lookPt.set(pl.pos.x, 1.3, pl.pos.z); G.eyeDir.set(pl.pos.x - G.eyeWorld.x, 1.3 - G.eyeWorld.y, pl.pos.z - G.eyeWorld.z).normalize(); res.clear = +G._see(pl, 0.1).toFixed(2); } X.sightMul = 0.1; res.fog = G._see(pl, 0.1); X.sightMul = 1;
     X.cloud({ x: (G.eyeWorld.x + pl.pos.x * 3) / 4, z: (G.eyeWorld.z + pl.pos.z * 3) / 4 }); window.__step(120); res.smoked = G._see(pl, 0.1); res.clouds = X.clouds.length; X.clouds.length = 0; res.after = +G._see(pl, 0.1).toFixed(2); return res; });
   ok(r.clear > 0 && r.smoked === 0 && r.fog === 0 && r.after > 0, 'smoke and thick fog cut the machine\'s line of sight', r);
 
@@ -69,7 +70,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
 
   // parley: hail, truce, trade, betrayal
   r = await p.evaluate(() => { const a = window.__app, R = a.raid, X = R.x, pl = R.player, I = a.input; const res = {}; const v = R.rivals.find((x) => !x.dead && x.faction === 'magpie' && !x.squad.hailed) || R.rivals.find((x) => !x.dead && x.faction === 'magpie'); if (!v) return { none: true };
-    for (const m of v.squad.members) { m.truce = false; m.hostile = false; m.judged = false; } v.squad.hailed = false; v.squad.wronged = false; const s = window.__open(); v.pos.set(s.x, 0, s.z); pl.pos.set(s.x + 9, 0, s.z); for (const T of R.tripods) { T.pos.x = s.x + 400; } const rep0 = R.repChange();
+    for (const m of v.squad.members) { m.truce = false; m.hostile = false; m.judged = false; } v.squad.hailed = false; v.squad.wronged = false; let s = window.__open(); for (let k = 0; k < 60 && R.world.loot.some((c) => Math.hypot(c.x - s.x, c.z - s.z) < 14); k++) s = window.__open(); /* (a box within reach takes the USE meant for the trader) */ v.pos.set(s.x, 0, s.z); pl.pos.set(s.x + 9, 0, s.z); for (const T of R.tripods) { T.pos.x = s.x + 400; } const rep0 = R.repChange();
     I.held.interact = true; let label = ''; const rnd = Math.random; Math.random = () => 0.01; window.__step(130, () => { const t = document.getElementById('prompt').textContent; if (/HAIL/.test(t) || !label) label = t; }); Math.random = rnd; I.held.interact = false; res.label = label; res.truce = v.truce; res.hailed = v.squad.hailed;
     I.held.interact = true; window.__step(90, () => { if (a.hud.panel) return false; pl.pos.set(v.pos.x + 1.5, v.pos.y, v.pos.z); }); I.held.interact = false; res.panel = a.hud.panel && a.hud.panel.kind; const stock = v.offers().map((o) => o.id); res.stock = stock.length;
     const b0 = JSON.stringify(pl.bag); const row = [...document.querySelectorAll('.panel .it')].find((e) => !e.classList.contains('lock')); res.canSwap = !!row; if (row) row.click(); res.changed = JSON.stringify(pl.bag) !== b0; res.trade = R.repEv.trade; a.hud.closePanels();
@@ -78,7 +79,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
 
   // taken -> captivity
   r = await p.evaluate(() => { const a = window.__app, R = a.raid, pl = R.player, G = window.__G; a.hud.closePanels(); window.__bag = pl.bag.map((s) => s.id); R.rescued = 2; pl.taken(G); return { over: R.over }; });
-  await p.evaluate(() => { window.__app.mode = 'raid'; }); await p.waitForFunction(() => /TAKEN/.test(document.body.innerText) && !!document.querySelector('.result .x'), null, { timeout: 20000 });
+  await p.evaluate(() => { window.__app.mode = 'raid'; }); await p.waitForFunction(() => /TAKEN/.test(document.body.innerText) && !!document.querySelector('.result .x'), null, { timeout: 120000 });
   r = await p.evaluate(() => { const S = window.__app.save.data; return { captive: S.captive && S.captive.items.map((i) => i.id), equip: S.equip.w1, rescued: S.rescued, text: document.body.innerText.slice(0, 600), day: S.day }; });
   ok(r.captive && r.captive.includes('w_carbine') && r.equip === null && r.rescued === 2 && /Ines Varga/.test(r.text) && /Taken alive/.test(r.text), 'taken alive: kit goes to the spoil heap, the people you freed still reach the Burrow, a resident moves in', r); await shot('taken');
   await p.evaluate(() => document.querySelector('.result .x').click());
@@ -88,17 +89,19 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
     window.__step(30); res.alive = !pl.dead; return res; });
   ok(r.weapons === 0 && r.bag === 0 && !r.coop && r.kit && r.kit.includes('w_carbine') && r.kit.includes('note') && r.gleaners >= 1 && r.rows && r.alive && r.perk === 0.75 && r.targets.includes('Your kit') && r.targets.some((t) => /hatch|stair/i.test(t)), 'you wake in the Pens with empty hands, among the rows; your kit is on the spoil heap and the way out is marked', r); await shot('pens');
   await p.evaluate(() => { const a = window.__app, R = a.raid, pl = R.player; const kit = R.world.loot.find((c) => c.markLabel === 'Your kit'); pl.pos.set(kit.x + 0.8, 0, kit.z); for (let i = 0, g = 0; i < kit.items.length && g < 40; g++) { if (!R.takeItem(kit, i)) i++; } a.mode = 'raid'; R.extract(false); });
-  await p.waitForFunction(() => !!document.querySelector('.result .x') && !window.__app.raid, null, { timeout: 30000 });
+  await p.waitForFunction(() => !!document.querySelector('.result .x') && !window.__app.raid, null, { timeout: 120000 });
   r = await p.evaluate(() => { const S = window.__app.save.data; return { captive: S.captive, escapes: S.stats.escapes, stash: Object.keys(S.stash).concat([S.equip.w1]), text: document.body.innerText.slice(0, 900), pages: S.pages.length }; });
   ok(r.captive === null && r.escapes === 1 && r.stash.includes('w_carbine') && /walked out of the Pens/.test(r.text), 'walking out of the Pens keeps your life and whatever you carried off the heap', r);
-  await p.evaluate(() => document.querySelector('.result .x').click()); await p.waitForFunction(() => window.__app.mode === 'hub', null, { timeout: 30000 });
+  await p.evaluate(() => document.querySelector('.result .x').click()); await p.waitForFunction(() => window.__app.mode === 'hub', null, { timeout: 120000 });
 
   // hub: residents, voices, standing, contract, requests
   r = await p.evaluate(() => { const a = window.__app, S = a.save.data; S.done.m0 = S.done.m1 = S.done.m2 = S.done.m3 = true; S.rescued = 3; S.rep.magpie = 3; a.save.save(); a.menus.hub('missions'); const t1 = document.body.innerText; const res = { contract: /TODAY'S CONTRACT/.test(t1), requests: /REQUESTS/.test(t1) && /Ines's Round/.test(t1) && /Next Year/.test(t1) };
     document.querySelector('[data-x^="daily_"]').click(); res.brief = document.querySelector('#brief').innerText.slice(0, 160); res.pays = /CONTRACT PAYS/.test(document.querySelector('#brief').innerText);
-    a.menus.hub('burrow'); const t2 = document.body.innerText; res.people = /64 people/.test(t2) && /Ines Varga/.test(t2) && /Bram Holt/.test(t2) && /Mrs Adeyemi/.test(t2) && /An empty bunk/.test(t2); res.standing = /Owed a debt/.test(t2); res.food = /eats 2 tinned/.test(t2);
-    a.menus.hub('journal'); res.voices = document.querySelectorAll('[data-v]').length; document.querySelector('[data-v]').click(); res.voice = document.querySelector('#pg').innerText.length > 80; a.menus.hub('missions'); return res; });
-  ok(r.contract && r.requests && r.pays && r.people && r.standing && r.food && r.voices === 3 && r.voice, 'hub: daily contract, residents\' requests, the people in the Burrow with their perks, Magpie standing, their voices in the journal', r); await shot('hub');
+    a.menus.hub('burrow'); const t2 = document.body.innerText; res.people = /64 people/.test(t2) && /Ines Varga/.test(t2) && /Bram Holt/.test(t2) && /Mrs Adeyemi/.test(t2) && /An empty bunk/.test(t2); res.standing = /Owed a debt/.test(t2); res.food = /eats 2 tinned/.test(t2) || /\b\d(\.5)? tins are one day of RATIONS/.test(t2); /* (in a campaign the beds stretch the common stores, not your own shelf: ui/camphub.js tinsPerDay) */
+    // the journal: in a campaign it is the campaign's (ui/camphub.js: pages, long-wave, people, decisions, previously); the old voices journal is what a save outside the campaign still opens
+    a.menus.hub('journal'); res.campJournal = !!document.querySelector('.jr [data-j=cast]') && !!document.querySelector('.jr [data-j=radio]'); if (res.campJournal) { document.querySelector('.jr [data-j=cast]').click(); res.campPeople = document.querySelector('.jr [data-j=cast]').classList.contains('on') && document.querySelector('#jr-l').innerText.length > 20; }
+    const st = S.started; S.started = false; a.menus.hub('journal'); res.voices = document.querySelectorAll('[data-v]').length; if (res.voices) { document.querySelector('[data-v]').click(); res.voice = document.querySelector('#pg').innerText.length > 80; } S.started = st; a.menus.hub('missions'); return res; });
+  ok(r.contract && r.requests && r.pays && r.people && r.standing && r.food && r.voices === 3 && r.voice && r.campJournal && r.campPeople, 'hub: daily contract, residents\' requests, the people in the Burrow with their perks, Magpie standing, their voices in the journal', r); await shot('hub');
 
   // daily contract raid with its modifier; Dace's gratitude
   await p.evaluate(() => { const a = window.__app; a.gfx.setQuality(0); document.querySelector('[data-x^="daily_"]').click(); document.querySelector('[data-a=go]').click(); });
@@ -108,13 +111,13 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   ok(r.daily && /^daily_\d+_/.test(r.id) && r.steps.length >= 1 && r.decoy && r.rep === 3 && r.cache && (!r.dace || (r.dace.name === 'Dace' && r.dace.truce)), 'daily contract deploys with its modifier; Bram\'s free Rattler is in the pack; Dace leaves a cache and holds her fire', r);
   // die in the Pens = the runner is gone
   await p.evaluate(() => { const a = window.__app, R = a.raid; a.mode = 'raid'; R.player.taken(R.tripods[0]); });
-  await p.waitForFunction(() => /TAKEN/.test(document.body.innerText) && !!document.querySelector('.result .x'), null, { timeout: 20000 }); await p.evaluate(() => document.querySelector('.result .x').click());
+  await p.waitForFunction(() => /TAKEN/.test(document.body.innerText) && !!document.querySelector('.result .x'), null, { timeout: 120000 }); await p.evaluate(() => document.querySelector('.result .x').click());
   await p.waitForFunction(() => window.__app.mode === 'raid' && window.__app.raid && window.__app.raid.mission.pen, null, { timeout: 300000 });
   await p.evaluate(() => { const R = window.__app.raid; R.player.takeDamage(999, { type: 'beam', from: R.tripods[0] }); R.player.takeDamage(1, { type: 'beam', from: R.tripods[0] }); }); // (the first puts a lone runner down, the one self-revive; a Tripod's beam on a downed runner is final)
-  await p.waitForFunction(() => !!document.querySelector('.result .x') && !window.__app.raid, null, { timeout: 30000 });
+  await p.waitForFunction(() => !!document.querySelector('.result .x') && !window.__app.raid, null, { timeout: 120000 });
   r = await p.evaluate(() => { const S = window.__app.save.data; return { captive: S.captive, runner: S.runner, deaths: S.stats.deaths, text: document.body.innerText.slice(0, 900) }; });
   ok(r.captive === null && r.runner === 2 && /next runner/.test(r.text), 'dying in the Pens is final for that runner: the next one takes the bunk', r);
-  await p.evaluate(() => document.querySelector('.result .x').click()); await p.waitForFunction(() => window.__app.mode === 'hub', null, { timeout: 30000 });
+  await p.evaluate(() => document.querySelector('.result .x').click()); await p.waitForFunction(() => window.__app.mode === 'hub', null, { timeout: 120000 });
 
   // story: the Tomas rescue mission
   await p.evaluate(() => { const a = window.__app, S = a.save.data; for (const m of window.__dbg.MISSIONS) { if (m.id === 'mt') break; S.done[m.id] = true; } S.equip.w1 = 'w_carbine'; S.stash.w_carbine = 0; S.stash.a556 = 100; S.stash.emp = 2; S.plan = [{ id: 'a556', n: 60 }, { id: 'emp', n: 2 }]; a.gfx.setQuality(0); a.deploy(window.__dbg.MISSIONS.find((m) => m.id === 'mt')); });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Human } from './character.js';
+import { playerOutfit } from './civilian.js';
 import { WEAPONS, ITEMS } from './data.js';
 import { bagCount, bagRemove, bagAdd, bagWeight } from './inv.js';
 import { KNIFE, knifeWaitTick } from './knife.js';
@@ -12,7 +13,7 @@ const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _p = new THREE.Vector3
 export class Player {
   constructor(raid, loadout, spawn) {
     this.raid = raid; this.isPlayer = true;
-    this.h = new Human(raid.gfx.scene, {}); this.pos = this.h.pos; this.pos.set(spawn.x, 0, spawn.z);
+    this.h = new Human(raid.gfx.scene, { outfit: playerOutfit(raid.mission, 'you', raid.mission && raid.mission.outfitTint) }); this.pos = this.h.pos; this.pos.set(spawn.x, 0, spawn.z);
     this.camYaw = spawn.yaw || 0; this.camPitch = -0.08; this.h.yaw = this.camYaw;
     this.maxHp = loadout.maxHp; this.hp = this.maxHp; this.stamina = 100; this.bleed = 0; this.dead = false; this.crouch = false; this.indoor = null;
     this.detect = 0; this.speedNow = 0; this.armor = loadout.armor ? (ITEMS[loadout.armor].armor || 0) : 0; this.slots = loadout.slots; this.bag = loadout.bag; this.secure = loadout.secure;
@@ -27,15 +28,15 @@ export class Player {
     this.stats = { shots: 0, kills: 0, looted: 0, dmgTaken: 0, stealth: 0 };
     this.flags = {};
   }
-  get concealed() { return !!this.safe || (!!this.hidden && !(this.hidden.spotted > 0)); }
+  get concealed() { return !!this.safe || !!this.cine || (!!this.hidden && !(this.hidden.spotted > 0)); }
   // which throwable the gadget button uses
   gadgetId() { const have = GADGETS.filter((g) => bagCount(this.bag, g)); if (!have.length) return null; if (!have.includes(this.gsel)) this.gsel = have[0]; return this.gsel; }
   cycleGadget() { const have = GADGETS.filter((g) => bagCount(this.bag, g)); if (have.length < 2) { if (!have.length) this.raid.toast('Nothing to throw'); return; } this.gsel = have[(have.indexOf(this.gadgetId()) + 1) % have.length]; this.raid.toast(ITEMS[this.gsel].n + ' ready'); this.raid.audio.play('item_equip', { vol: 0.6 }); this.raid.hud.dirty = true; }
   get weapon() { return this.weapons[this.wi] || null; }
-  get weight() { let w = bagWeight(this.bag); for (const x of this.weapons) w += ITEMS[x.def.item].w; return w; }
+  get weight() { let w = bagWeight(this.bag) + (this.load ? this.load.w : 0); /* (load: something carried in the arms for a mission script, director/ext.js) */ for (const x of this.weapons) w += ITEMS[x.def.item].w; return w; }
 
   takeDamage(d, info = {}) {
-    if (this.dead || this.raid.over || this.safe) return;
+    if (this.dead || this.raid.over || this.safe || this.cine) return; // (cine: locked in a cutscene, director/: nothing sees or hurts the runner while the camera is not theirs)
     if (this.downed) { if (this.selfDown) this.downHit(d, info); return; } // (a runner waiting on a partner is left alone, as before; one down alone can still be finished)
     { const pad = this.raid.app.pad; if (pad && info.type !== 'rad' && info.type !== 'bleed' && info.type !== 'choke') pad.rumble(Math.min(1, 0.35 + d / 60), 180); }
     if (info.type === 'bullet') { if (this.green && info.from && info.from.isRival) d *= 0.75; d *= 1 - this.armor; wound(this, d, info); if (Math.random() < 0.3) this.bleed = Math.min(3, this.bleed + 1); } else wound(this, d, info);
@@ -73,7 +74,7 @@ export class Player {
   startAction(kind, time, label, done, loopSfx) { this.action = { kind, t: 0, time, label, done }; if (loopSfx) this.raid.audio.play(loopSfx, { vol: 0.8 }); }
 
   useItem(id) {
-    const it = ITEMS[id]; if (!it || !it.use || this.action || this.dead) return false; if (!bagCount(this.bag, id)) return false;
+    const it = ITEMS[id]; if (!it || !it.use || this.action || this.dead) return false; if (!bagCount(this.bag, id)) return false; if (it.use === 'eat' && this.raid.dir && this.raid.steps.slice(this.raid.stepI).some((s) => s.type === 'collect' && s.item === id)) { this.raid.toast('Not these. You came for them.'); return false; } /* (a story night that is short of a tin can never be finished) */ if (this.raid.dir) this.raid.dir.emit('use', id);
     const R = this.raid;
     if (it.use === 'bandage') this.startAction('heal', 2.5 * R.perk.healMul, 'Bandaging', () => { bagRemove(this.bag, id, 1); this.bleed = 0; treated(this, 'bandage'); this.hp = Math.min(this.maxHp, this.hp + 15); this.flags.healed = true; }, 'bandage');
     else if (it.use === 'medkit') this.startAction('heal', 5 * R.perk.healMul, 'Treating wounds', () => { bagRemove(this.bag, id, 1); this.bleed = 0; treated(this, 'medkit'); this.hp = Math.min(this.maxHp, this.hp + 60); this.flags.healed = true; }, 'medkit');
@@ -124,6 +125,7 @@ export class Player {
   update(dt, input) {
     const R = this.raid, W = R.world, h = this.h;
     if (this.dead) { h.update(dt); this._camera(dt, input, true); return; }
+    if (this.cine) { R.dir.lockedPlayer(this, dt, input); return; } // a cutscene has the body and the camera
     if (this.grabbed) { // held by a collector's tentacle: look around and fight the grip
       h.downed = false; h.crouch = false; this.crouch = false; h.speed = 0; this.speedNow = 0; h.aiming = false; h.sprint = false; this.cancelAction(); this.camYaw -= input.lookX; this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.lookY, -1.15, 1.2); h.yaw += dt * 1.4;
       const T = this.grabbed; if (input.pressed.fire || input.pressed.use || input.pressed.reload) { const a = 9; if (T.puppet) { if (R.coop) R.coop.send('esc', { id: T.id, a }, R.coop.hostPeer); this.gripSeen = Math.max(0, (this.gripSeen ?? 100) - a); } else T.struggle(a); h.flinch(); R.gfx.addShake(0.12); }
@@ -251,7 +253,7 @@ export class Player {
     const R = this.raid, cam = R.gfx.camera, W = R.world; const a = this.aimT; this.kick = Math.max(0, (this.kick || 0) - dt * 6);
     if (this.litT > 0) { this.litT -= dt; if (this.litT <= 0) this.lit = false; }
     const zoom = this.weapon && this.weapon.def.zoom ? this.weapon.def.zoom : 1.28;
-    const port = R.gfx.portrait; const baseFov = port ? 84 : 62; const fov = THREE.MathUtils.lerp(baseFov, baseFov / zoom, a) + this.kick * 1.2 + (this.h.sprint ? 3 : 0);
+    const port = R.gfx.portrait; const baseFov = (port ? 84 : 62) * (this.lensK || 1); /* (lensK: the director's nudge with a lens) */ const fov = THREE.MathUtils.lerp(baseFov, baseFov / zoom, a) + this.kick * 1.2 + (this.h.sprint ? 3 : 0);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 12); cam.updateProjectionMatrix(); }
     const eye = (this.hidden ? 0.5 : this.crouch ? 1.12 : 1.58) + (dead ? -0.6 : 0); this.eyeH = (this.eyeH || eye) + (eye - (this.eyeH || eye)) * Math.min(1, dt * 9);
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw), cp = Math.cos(this.camPitch), spt = Math.sin(this.camPitch); const rx = -fz, rz = fx;
@@ -263,13 +265,14 @@ export class Player {
     // the boom runs from the head, which is always in free space, to the wanted camera spot: it cannot start inside a wall
     const bx = -fx * cp, by = -spt, bz = -fz * cp; let vx = rx * s2 + bx * dist, vy = by * dist, vz = rz * s2 + bz * dist; const len = Math.hypot(vx, vy, vz) || 1; vx /= len; vy /= len; vz /= len;
     const t = W.raycast(this.pos.x, py, this.pos.z, vx, vy, vz, len + 0.3); let d = Math.min(len, t - 0.3); if (d < 0.25) d = 0.25;
-    // ground
-    if (py + vy * d < 0.25) d = Math.max(0.25, (0.25 - py) / vy);
+    // ground: under the camera, not the plane (a sunk street or a cutting is metres below y 0: world.gY, 0 on a flat level)
+    { const g = 0.25 + (W.gY ? Math.min(0, W.gY(this.pos.x + vx * d, this.pos.z + vz * d)) : 0); if (vy < 0 && py + vy * d < g) d = Math.max(0.25, (g - py) / vy); }
     const f = d / len; if (this.camF === undefined) this.camF = f; this.camF += (f - this.camF) * Math.min(1, dt * (f < this.camF ? 18 : 5)); this.camDist = len * this.camF;
     cam.position.set(this.pos.x + vx * this.camDist, py + vy * this.camDist, this.pos.z + vz * this.camDist);
     // a rung head, a broken arm, real pain: the view drifts (less with the calm-camera setting, never while a panel is up)
     let sx = 0, sy = 0; if (this.swayAmt > 0 && !dead && !R.uiOpen) { const k = this.swayAmt * (R.app.save && R.app.save.data.settings.calm ? 0.3 : 1) * (0.5 + 0.5 * a), tt = R.time; sx = Math.sin(tt * 1.7) * 0.012 * k; sy = Math.sin(tt * 2.3 + 1) * 0.009 * k; }
     cam.rotation.set(0, 0, 0); cam.lookAt(cam.position.x + fx * cp + rx * sx, cam.position.y + spt + sy, cam.position.z + fz * cp + rz * sx);
+    if (R.dir && R.dir.handT > 0) R.dir.handBack(cam, dt); // a cutscene has just ended: the view eases from its last shot to this one (never a cut, never a blank frame)
     cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); // the HUD projects tags and barks through this the same frame: it must not wait for the next draw (or go stale when a draw is skipped)
     // hide the body when the camera is inside it
     this.bodyVis = dead || this.camDist > (this.bodyVis === false ? 0.95 : 0.7); this.h.root.visible = this.bodyVis && !this.takenBy && !this.hidden && !this.caged;

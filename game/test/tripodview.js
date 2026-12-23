@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 8099; const out = process.env.OUT || '/tmp';
   await p.evaluate(() => { const a = window.__app, r = a.raid; a.mode = 'probe'; a.gfx.autoScale = false; document.querySelector('#hud').style.opacity = 0; r.player.maxHp = r.player.hp = 1e6;
     const T = r.tripods[0].constructor; for (const t of r.tripods) t.dispose(); r.tripods.length = 0; for (const e of [...r.rivals, ...r.drones]) e.update = () => {};
     const n = r.world.nodes[Math.floor(r.world.nodes.length / 2)]; window.__n = n;
-    const A = new T(r, { x: n.x - 14, z: n.z, links: [] }, { id: 0, type: 'pyre' }), B = new T(r, { x: n.x + 14, z: n.z, links: [] }, { id: 1, type: 'gleaner' }); for (const t of [A, B]) { t.yaw = 0; t.hold = { x: t.pos.x, z: t.pos.z, r: 4 }; t._see = () => 0; r.tripods.push(t); } if (B.model.captives) B.model.captives.forEach((m, i) => (m.visible = i % 2 === 0));
+    const A = new T(r, { x: n.x - 14, z: n.z, links: [] }, { id: 0, type: 'pyre', lod: 0 }), B = new T(r, { x: n.x + 14, z: n.z, links: [] }, { id: 1, type: 'gleaner', lod: 0 }); /* (lod: 0 — this is the near model's sheet; the far levels are test/tripodlod.js) */ for (const t of [A, B]) { t.yaw = 0; t.hold = { x: t.pos.x, z: t.pos.z, r: 4 }; t._see = () => 0; r.tripods.push(t); } if (B.model.captives) B.model.captives.forEach((m, i) => (m.visible = i % 2 === 0));
     r.player.pos.set(n.x, 0, n.z + 30);
     window.__cam = (x, y, z, tx, ty, tz, fov) => { for (let i = 0; i < 20; i++) { r.update(1 / 60); a.input.endFrame(); } const c = a.gfx.camera; c.fov = fov || 50; c.updateProjectionMatrix(); const R = a.gfx.render.bind(a.gfx); c.position.set(n.x + x, y, n.z + z); c.lookAt(n.x + tx, ty, n.z + tz); a.gfx.shake = 0; a.gfx.composer.render(1 / 60); a.gfx.renderer.shadowMap.needsUpdate = true; a.gfx.composer.render(1 / 60); }; });
   // SET=bosses swaps the pair for the variants (Colossus, Stormwalker, Reaper, Matriarch), ENVN=night relights the scene
@@ -19,7 +19,7 @@ const PORT = process.env.PORT || 8099; const out = process.env.OUT || '/tmp';
   console.log('draw calls / triangles:', JSON.stringify(await count()));
   if (process.env.SET === 'bosses') {
     await p.evaluate(() => { const r = window.__app.raid, n = window.__n, T = r.tripods[0].constructor; for (const t of r.tripods) t.dispose(); r.tripods.length = 0;
-      [['colossus', -45], ['stormwalker', -12], ['reaper', 16], [true, 46]].forEach(([b, x], i) => { const t = new T(r, { x: n.x + x, z: n.z, links: [] }, { id: i, boss: b }); t.yaw = 0; t.hold = { x: t.pos.x, z: t.pos.z, r: 4 }; t._see = () => 0; r.tripods.push(t); }); r.player.pos.set(n.x, 0, n.z + 60); });
+      [['colossus', -45], ['stormwalker', -12], ['reaper', 16], [true, 46]].forEach(([b, x], i) => { const t = new T(r, { x: n.x + x, z: n.z, links: [] }, { id: i, boss: b, lod: 0 }); t.yaw = 0; t.hold = { x: t.pos.x, z: t.pos.z, r: 4 }; t._see = () => 0; r.tripods.push(t); }); r.player.pos.set(n.x, 0, n.z + 60); });
     console.log('draw calls / triangles:', JSON.stringify(await count()));
     for (const [name, ...v] of [['bosses_front', 0, 5, 78, 0, 16, 0, 60], ['colossus_ground', -45 + 6, 1.7, 30, -45, 20, 0, 62], ['stormwalker_ground', -12 + 5, 1.7, 26, -12, 17, 0, 60], ['reaper_ground', 16 - 5, 1.7, 26, 16, 17, 0, 60], ['matriarch_ground', 46 - 5, 1.7, 27, 46, 18, 0, 60], ['matriarch_below', 46 + 1, 1.2, 2.5, 46, 20, 0, 75], ['bosses_300m', 0, 3, 300, 0, 22, 0, 14]]) { await p.evaluate((v) => window.__cam(...v), v); await p.screenshot({ path: `${out}/tv_${name}.png` }); }
     await b.close(); return;

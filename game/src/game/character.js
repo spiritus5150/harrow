@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Assets, Mats } from '../core/assets.js';
 import { WEAPONS } from './data.js';
+import { dressAs } from './civilian.js';
 
 const tintCache = {};
 function tinted(base, rgb) {
@@ -12,7 +13,7 @@ const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Eule
 const LOCO = /walk|run|sprint/;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _E = new THREE.Vector3();
 const _S = new THREE.Vector3(), _S2 = new THREE.Vector3(), _C = new THREE.Vector3(), _T = new THREE.Vector3(), _gp = new THREE.Vector3(), _kp = new THREE.Vector3(), _sc = new THREE.Vector3();
-const _qy = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qs = new THREE.Quaternion(), _ql = new THREE.Quaternion();
+const _qF = new THREE.Quaternion(), _qy = new THREE.Quaternion(),_qp = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qs = new THREE.Quaternion(), _ql = new THREE.Quaternion();
 const _qg = new THREE.Quaternion(), _qh = new THREE.Quaternion(), _qk = new THREE.Quaternion(), _eg = new THREE.Euler(0, 0, 0, 'YXZ'), _bx = new THREE.Box3();
 const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0);
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, ease = (x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
@@ -67,11 +68,12 @@ export class Human {
   constructor(scene, o = {}) {
     this.scene = scene; this.root = new THREE.Group(); scene.add(this.root);
     this.pos = this.root.position; this.yaw = 0; this.pitch = 0; this.speed = 0; this.crouch = false; this.sprint = false; this.aiming = false; this.dead = false;
-    this.height = 1.78; this.radius = 0.38; this.weaponId = null; this.anim = null; this.actions = {}; this.fireKick = 0; this.hitFlinch = 0; this.flinchS = 0; this.aimS = 0;
+    this.size = 1; this.height = 1.78; this.radius = 0.38; this.weaponId = null; this.anim = null; this.actions = {}; this.fireKick = 0; this.hitFlinch = 0; this.flinchS = 0; this.aimS = 0;
     const g = Assets.models['scene:actors/survivor']; const man = this.man = Assets.manifest.actors.survivor || {};
     if (g) {
       const model = this.model = SkeletonUtils.clone(g.scene); this.root.add(model);
       model.traverse((ob) => { if (ob.isMesh) { ob.castShadow = true; ob.frustumCulled = false; if (o.tint && ob.userData.matName === 'char_cloth_a') ob.material = tinted('char_cloth_a', o.tint); if (o.tint && ob.userData.matName === 'char_cloth_b') ob.material = tinted('char_cloth_b', [o.tint[2] * 0.7 + 0.2, o.tint[1] * 0.6 + 0.2, o.tint[0] * 0.6 + 0.2]); } });
+      if (o.outfit) { this.outfit = dressAs(model, o.outfit); if (this.outfit) this.size = this.outfit.size; } // (civilian.js: another body on the same bones)
       this.mixer = new THREE.AnimationMixer(model);
       const clips = man.clips || {}; const byName = {}; for (const c of g.animations) byName[c.name] = c;
       for (const k in clips) { const c = byName[clips[k]] || byName[k]; if (c) { const a = this.mixer.clipAction(c); this.actions[k] = a; if (k === 'death' || k === 'roll' || k === 'hit' || k === 'fire' || k === 'interact') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } } }
@@ -87,6 +89,7 @@ export class Human {
       // Bones posed by code after the mixer. The mixer only writes a bone when its animated value changes, so each one
       // keeps the last animated value (c) and what was left on it (o): an untouched bone is put back before it is posed again.
       this.posed = []; const A = [this.armR, this.armL]; for (const bn of [hp, s1, s2, this.bones.chest, A[0] && A[0].u, A[0] && A[0].f, A[0] && A[0].h, A[1] && A[1].u, A[1] && A[1].f, A[1] && A[1].h]) if (bn && !this.posed.some((x) => x.b === bn)) this.posed.push({ b: bn, c: bn.quaternion.clone(), o: bn.quaternion.clone() });
+      if (this.outfit) { this.calm = 1; this.easeB = []; for (const s of ['L', 'R']) { const c = ['DEF-upper_arm.', 'DEF-forearm.', 'DEF-thigh.', 'DEF-shin.', 'DEF-foot.'].map((n) => find(n + s)); if (c.some((x) => !x)) continue; const g1 = s === 'L' ? 1 : -1; this.easeB.push([c[0], c[1].position.clone().normalize(), new THREE.Vector3(0.13 * g1, -1, 0.02).normalize(), 0.8], [c[1], this.bones[s === 'L' ? 'lHand' : 'rHand'].position.clone().normalize(), new THREE.Vector3(0.02 * g1, -1, 0.2).normalize(), 0.75], [c[2], c[3].position.clone().normalize(), new THREE.Vector3(0.05 * g1, -1, 0.03).normalize(), 0.7], [c[3], c[4].position.clone().normalize(), new THREE.Vector3(0.02 * g1, -1, -0.05).normalize(), 0.7], [c[4], null, null, 0]); for (const bn of c) if (!this.posed.some((x) => x.b === bn)) this.posed.push({ b: bn, c: bn.quaternion.clone(), o: bn.quaternion.clone() }); } }
     } else {
       const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.0, 4, 10), o.tint ? tinted('char_cloth_a', o.tint) : Mats.char_cloth_a); body.position.y = 0.85; body.castShadow = true;
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), Mats.char_gear); head.position.y = 1.62; head.castShadow = true;
@@ -156,7 +159,7 @@ export class Human {
     this.anim = a;
     // cycles per second = speed / ground covered per cycle, held within sight of the clips' own tempo (c / n) so a crawl
     // is not played in slow motion nor a fast crouch-walk as a blur; no lower limit while fading out to a stop
-    if (n > 0.001) { const f = clamp(sp * n / S, LOCO.test(a) ? lerp(0.6, 0.85, this.sprW) * c / n : 0, 2 * c / n); this.phase = ((this.phase + (this.reverse ? -f : f) * dt) % 1 + 1) % 1; }
+    if (n > 0.001) { const f = clamp(sp * n / (S * this.size),LOCO.test(a) ? lerp(0.6, 0.85, this.sprW) * c / n : 0, 2 * c / n); this.phase = ((this.phase + (this.reverse ? -f : f) * dt) % 1 + 1) % 1; }
     for (const k in W) if (strideOf(k)) { const ac = this.actions[k]; ac.time = this.phase * ac.getClip().duration; }
   }
   setWeapon(id) {
@@ -196,10 +199,23 @@ export class Human {
         // a long gun is shot from a bladed stance: support shoulder forward
         _e.set(p, this.flinchS * 0.2 + POSE.long.blade * this.aimW * long * this.armW - this.stabS * 0.35, 0); _q.setFromEuler(_e); ch.quaternion.multiply(_q);
       }
-      this._arms(dt);
+      this._arms(dt); if (this.easeB) this._ease(dt);
       for (let i = 0; i < PB.length; i++) PB[i].o.copy(PB[i].b.quaternion);
     } else if (this.fallback && !this.dead) { this.fallback.scale.y = this.crouch ? 0.68 : 1; this.gunMount.rotation.x = -this.pitch; }
   }
+  // The rig's one standing clip is a fighter's: feet wide, arms ready. Somebody in ordinary clothes with nothing in their
+  // hands stands with their arms down and their feet under them: each limb is swung most of the way to hanging straight,
+  // the shoes keep the angle they had, and the body comes up by what the straighter legs add.
+  _ease(dt) {
+    const want = !this.weaponId && !this.dead && !this.downed && !this.crouch && !this.aiming && this.speed < 0.25 ? 1 : 0; this.calm += (want - this.calm) * Math.min(1, dt * 6); const k = this.calm, hw = this.hold && !this.weaponId && !this.dead && !this.downed && !this.aiming ? 1 : 0, hs = this.holdS = (this.holdS || 0) + (hw - (this.holdS || 0)) * Math.min(1, dt * 7); if (k < 0.01 && hs < 0.01) return; let y0 = 9, y1 = 9; // (hold: both arms round something carried in front, walking or not)
+    for (let i = 0; i < this.easeB.length; i += 5) { let leg = 0, was = 0;
+      for (let j = 0; j < 5; j++) { const [b, d, to, w] = this.easeB[i + j], sd = i ? -1 : 1; if (j === 2) { if (k < 0.01) break; this._rel(this.easeB[i + 4][0], _qF); was = leg = 0; for (let n = 2; n < 4; n++) { this._rel(this.easeB[i + n][0], _qs); was += _E.copy(this.easeB[i + n][1]).applyQuaternion(_qs).y * this.easeB[i + n + 1][0].position.length(); } }
+        this._rel(b.parent, _qp); if (!d) { b.quaternion.copy(_qp).invert().multiply(_qF); continue; }
+        _qs.copy(_qp).multiply(b.quaternion); _E.copy(d).applyQuaternion(_qs); if (j < 2 && hs > 0.01) { _n.set(j ? -0.42 * sd : 0.16 * sd, j ? 0.12 : -0.86, j ? 0.88 : 0.42).normalize().lerp(to, 1 - hs).normalize(); _qa.setFromUnitVectors(_E, _n); } else _qa.setFromUnitVectors(_E, to); _qb.identity().slerp(_qa, j < 2 ? Math.max(w * k, 0.92 * hs) : w * k); if (j > 1) leg += _E.applyQuaternion(_qb).y * this.easeB[i + j + 1][0].position.length(); _qa.copy(_qp).invert().multiply(_qb).multiply(_qp); b.quaternion.premultiply(_qa); }
+      y0 = Math.min(y0, was); y1 = Math.min(y1, leg); }
+    if (k >= 0.01) this.model.position.y += (y0 - y1) * this.ws;
+  }
+  _rel(b, q) { q.copy(b.quaternion); for (let o = b.parent; o && o !== this.model; o = o.parent) q.premultiply(o.quaternion); return q; } // a bone's turn in the model's own space
   // Legs follow the direction of travel (strafing and backing up while the chest keeps facing the aim), and the whole
   // body leans into acceleration, a sprint and a turn.
   _body(dt) {
@@ -280,6 +296,6 @@ export class Human {
   muzzleWorld(out) { if (this.gun) { this.root.updateMatrixWorld(true); return this.muzzle.getWorldPosition(out); } return out.copy(this.pos).add(_v.set(0, this.crouch ? 1.0 : 1.45, 0)); }
   eyeY() { return this.pos.y + (this.crouch ? 1.05 : 1.6); }
   bodyH() { return this.crouch ? 1.2 : 1.78; }
-  dispose() { this.scene.remove(this.root); if (this.mixer) this.mixer.stopAllAction(); }
+  dispose() { this.scene.remove(this.root); if (this.mixer) this.mixer.stopAllAction(); if (this.outfit) this.outfit.free(); }
 }
 Human.POSE = POSE; // the pose table, reachable for tuning (e.g. from a test page)

@@ -53,8 +53,11 @@ const FinalShader = {
       float l=dot(col,vec3(0.299,0.587,0.114));
       col=mix(vec3(l),col,sat*(1.-0.75*low));
       // split tone: cool shadows, warm highlights
-      col+=vec3(-0.012,0.0,0.018)*(1.-l)+vec3(0.014,0.006,-0.01)*l;
-      col=pow(col,vec3(1./2.2));
+      // (near black the red offset used to go below zero, and pow() of a negative is undefined: unlit walls came out purple on
+      // some GPUs. The split fades out there, and black settles on a faint cold grey instead.)
+      float dk=smoothstep(0.0,0.05,l);
+      col+=vec3(-0.012,0.0,0.018)*(1.-l)*dk+vec3(0.0025,0.004,0.0065)*(1.-dk)+vec3(0.014,0.006,-0.01)*l;
+      col=pow(max(col,vec3(0.)),vec3(1./2.2));
       float v=1.-smoothstep(0.22,1.05,r2*(1.0+scope*4.0))*(vig*1.5+scope);
       col*=clamp(v,0.,1.);
       col=mix(col, vec3(0.55,0.03,0.02), clamp(damage,0.,1.)*smoothstep(0.08,0.55,r2)*0.85);
@@ -249,8 +252,8 @@ export class Gfx {
   // The horizon and the light answer the raid clock: more towns burning as it runs down, and for the sweep the whole
   // picture sinks (slowly: about a fifth darker and a shade redder over three minutes; nothing here flashes).
   _dread() {
-    const e = this.env, K = this.sweepK || 0, D = this.dreadU || 0, u = this.fu, s = this.skyline.material.uniforms, t = e.tint;
-    u.exposure.value = e.exp * (1 - 0.2 * K); u.tint.value.set(t[0] * (1 + 0.05 * K), t[1] * (1 - 0.03 * K), t[2] * (1 - 0.08 * K));
+    const e = this.env, K = this.sweepK || 0, D = Math.min(1.6, (this.dreadU || 0) + (this.dirDread || 0)), u = this.fu, s = this.skyline.material.uniforms, t = e.tint;
+    u.exposure.value = e.exp * (1 - 0.2 * K) * (this.dirExp ?? 1); /* (dirExp, dirDread: a mission script easing the light or lighting the horizon, game/director/events.js; both are cleared when the raid ends) */ u.tint.value.set(t[0] * (1 + 0.05 * K), t[1] * (1 - 0.03 * K), t[2] * (1 - 0.08 * K));
     const gl = (e.glow || 0) * (0.45 + 0.55 * D) + 0.55 * K; this.skyMat.uniforms.glow.value.setRGB(0.6 * gl, 0.17 * gl, 0.05 * gl);
     s.time.value = this.time; s.sweep.value = K; s.fogC.value.copy(this.fog.color); s.glowK.value = 0.25 + 0.5 * D + 0.4 * K; s.dark.value = e.stars ? 1 : 0;
     s.nWalk.value = Math.min(3, (e.walk ?? 1) + (e.walk === 0 ? 0 : K * 2)); s.nCol.value = e.cols === 0 ? 0 : Math.min(6, (e.cols ?? 2) + 3 * D + K);

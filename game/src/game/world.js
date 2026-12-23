@@ -39,16 +39,22 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Bleak } from './bleak.js';
 import { Assets, Mats, setWetness } from '../core/assets.js';
 import { LOOT, LOOT_MODELS, ITEMS } from './data.js';
-import { registerProc, registerStoreys, storeyMesh } from './procmodels.js';
+import { registerProc, registerStoreys, storeyMesh, wholeMesh } from './procmodels.js';
+import { buildCamp, variantStart, variantDress, townFlush, stdAnchors, reserveSets } from './camplevels.js'; // the story campaign's own places, and the campaign's variants of the towns
 
 export function mulberry32(a) {
   return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+const deadStuff = (name, hex) => new THREE.MeshStandardMaterial({ name, color: hex, roughness: 0.96, metalness: 0, flatShading: true });
 const ACTOR_STATIC = new Set(['tripod_wreck', 'harvest_pod', 'bloom_a', 'bloom_b', 'bloom_c']);
 const CAR_TINTS = [0x8f1f1a, 0x1c2e4a, 0x9a9c9e, 0x2a2c2e, 0xc8c6c0, 0x35503c, 0x5a4a32, 0x6f7f8c, 0x3a1d1d, 0xb7a15a];
 const CONTAINER_TINTS = [0x7a2b22, 0x1f4e6a, 0x2f5a3a, 0x8a6a2a, 0x555b60, 0x8c4a2a];
 const DEF_SIZE = { house_a: [10, 7, 8], house_b: [14, 4, 9], house_ruin: [10, 4, 8], shed: [4, 3, 5], church: [12, 14, 22], shop_row: [22, 5, 10], gas_station: [16, 6, 14], apartment_a: [18, 19, 14], apartment_b: [18, 19, 14], office_ruin: [20, 40, 20], parking_deck: [30, 7, 18], subway_entrance: [5, 3, 8], warehouse: [30, 9, 18], factory: [28, 14, 20], silo_tank: [14, 12, 8], crane: [20, 35, 14], water_tower: [6, 18, 6], radio_tower: [8, 60, 8], pier: [6, 2, 20], overpass: [12, 7, 30], tripod_wreck: [18, 6, 22] };
 const SECTOR = 64, CELL = 8;
+// how far a collider shuts the walk grid beyond its own face: a body's width, 0.38. ACROSS a long thin one (a fence, a rail: under 13 cm half-thick, over 60 long)
+// enough that the shut band is wider than a cell, or the fence falls between two rows of cell centres and every path goes through it. Along it (its gates) nothing changes.
+// And past its END a little more than a body (0.56): the straight line between two open cells may graze a gatepost by less than a shoulder, and whoever walks it slides along the fence instead of through the gate.
+const thinR = (h, other) => (h < 0.13 && other > 0.6 ? 0.52 - h : other < 0.13 && h > 0.6 ? 0.56 : 0.38);
 
 function weighted(rng, table) { let t = 0; for (const k in table) t += table[k]; let r = rng() * t; for (const k in table) { r -= table[k]; if (r <= 0) return k; } return Object.keys(table)[0]; }
 export function rollLoot(rng, kind, mul = 1) {
@@ -71,7 +77,17 @@ export class World {
     this.places = []; this.loot = []; this.sites = {}; this.extracts = []; this.fires = []; this.lamps = [];
     this.nodes = []; this.indoor = []; this.buildings = []; this.storeys = []; this.falling = []; this.rects = []; this.camps = {}; this.blooms = []; this.openSpots = [];
     this.disposables = [];
+    this.anchors = {}; this.routes = {}; this.camp = null; this.gY = null; this.swap = null; // named places and lines for mission scripts (anchor(), route()); camplevels.js fills them
   }
+  // ---- what mission scripts ask a level (camplevels.js; every id is listed in LEVELS_API.md)
+  anchor(id) { return this.anchors[id] || null; } // { x, z, yaw, r, y?, tag? }: yaw faces (sin yaw, cos yaw); tag 'water' | 'indoor' | 'off' = not on the walk grid
+  route(id) { return this.routes[id] || null; } // [{ x, z }, ...] in order
+  peep(id) { return (this.camp && this.camp.peeps[id]) || null; } // a crack, a gap, a window to put an eye to: { pos, look, yaw, camYaw, pitch, fov, pan, tilt, mask: { kind, w, h, ragged, seed, bars }, stand, crouch } (LEVELS_API.md, "Peeping")
+  prop(id) { return (this.camp && this.camp.props[id]) || null; } // a set prop the level stood here (setprops.js): the lighthouse, the pier, the cylinder...
+  wadeAt(x, z) { return this.camp && this.camp.depth ? this.camp.depth(x, z) : 0; } // metres of water over the ground here (0 = dry)
+  setDayPhase(k, tod) { if (this.camp && this.camp.setDayPhase) this.camp.setDayPhase(k, tod); } // days pass (ruinhouse): weed through the breach, the pantry, the light
+  setWeed(v) { if (this.bleak) this.bleak.forceU = typeof v === 'number' ? v : { young: 0.12, grown: 0.66, dying: 0.92, dead: 1.4 }[v]; } // where the red weed's year stands, from now on
+  setMood(m) { const g = this.gfx; if (!m) { g.mood = null; return; } const c = (h) => new THREE.Color(h); g.mood = { fog: c(m.fog), top: c(m.top ?? m.fog), hor: c(m.hor ?? m.fog), hemi: c(m.hemi ?? m.hor ?? m.fog), dens: m.dens ?? 1, k: m.now ? 1 : 0 }; if (g.moodK === undefined) g.moodK = 1; } // this place's own air: fog/sky/hemisphere colours, dens = fog density relative to the environment's
   // Which district a point is in. On a one-district map that is the map's biome; on the Reach the town is a rough
   // square in the middle, the pines lie west of it and the ridge east.
   biomeAt(x, z) {
@@ -86,7 +102,8 @@ export class World {
 
   // ------------------------------------------------------------ placement
   place(model, x, z, yaw = 0, o = {}) {
-    const p = { model, x, y: o.y || 0, z, yaw, scale: o.scale || 1, tint: o.tint, dir: ACTOR_STATIC.has(model) ? 'actors' : 'env' };
+    if (this.swap && model in this.swap) { const s = this.swap[model]; if (!s) return (this.lastPlace = { model, x, z, y: 0, yaw, c0: this.cols.length, c1: this.cols.length, gone: true }); model = s; } // (a variant of a town: the street as it was before, say)
+    const p = { model, x, y: o.y || 0, z, yaw, scale: o.scale || 1, tint: o.tint, dir: ACTOR_STATIC.has(model) ? 'actors' : 'env' }; if (o.whole) p.whole = true;
     this.places.push(p); p.c0 = p.c1 = this.cols.length;
     const m = this.man(model); if (m && m.markers && m.markers.length) p.keep = true; this.lastPlace = p;
     if (m && !o.noCol) {
@@ -147,6 +164,9 @@ export class World {
   async build(mission, onProgress) {
     const def = this.def, rng = this.rng, H = this.half; this.pendingLoot = [];
     const W = def.roads.width; this.waterZ = -H; this.bleak = new Bleak(this); // (what the invasion left: bleak.js)
+    if (this.gfx.skyline) this.gfx.skyline.visible = !def.noSkyline; // (def.noSkyline: the world before, or past the Reach: no machine walks the horizon and nothing burns there)
+    if (def.camp) { await buildCamp(this, mission, onProgress); this.haze(); setWetness(this.gfx.env.rain > 0 ? 1 : 0.45); onProgress && onProgress(1); return; } // a place built for the story (camplevels.js): its own ground, roads and walk grid
+    variantStart(this);
     // --- road grid
     const xs = [], zs = [];
     const waterZ = def.water ? -H + 78 : -H;
@@ -179,7 +199,7 @@ export class World {
       const z0 = bz[j] + (j === 0 ? 0 : W / 2 + 3), z1 = bz[j + 1] - (j === bz.length - 2 ? 0 : W / 2 + 3);
       if (x1 - x0 > 9 && z1 - z0 > 9) blocks.push({ x0, x1, z0, z1, edge: i === 0 || j === 0 || i === bx.length - 2 || j === bz.length - 2, i, j, b: this.biomeAt((x0 + x1) / 2, (z0 + z1) / 2), sides: { W: i > 0, E: i < bx.length - 2, S: j > 0, N: j < bz.length - 2 } });
     }
-    this.blocks = blocks;
+    this.blocks = blocks; reserveSets(this); // (camplevels: a rail town keeps most of one block clear for Tanner Row, the street that runs downhill)
     const tryBuilding = (blk, model, tries = 14) => {
       const [fx, fz] = this.foot(model);
       for (let t = 0; t < tries; t++) {
@@ -204,13 +224,13 @@ export class World {
       let li = 0; if (!pool.length) continue;
       for (const lm of lms) {
         if (lm === 'subway_entrance') continue;
-        for (let k = 0; k < pool.length; k++) { const blk = pool[(li + k) % pool.length]; if (tryBuilding(blk, lm, 20)) { li += k + 1; break; } }
+        for (let k = 0; k < pool.length; k++) { const blk = pool[(li + k) % pool.length]; if (tryBuilding(blk, (this.swapB && this.swapB[lm]) || lm, 20)) { li += k + 1; break; } }
       }
     }
     for (const blk of blocks) {
       const RG = this.regs ? this.regs[blk.b] : def;
       const area = (blk.x1 - blk.x0) * (blk.z1 - blk.z0); const target = Math.max(1, Math.round(area / 420 * RG.density));
-      for (let n = 0, fails = 0; n < target && fails < 6;) { if (tryBuilding(blk, weighted(rng, RG.buildings), 8)) n++; else fails++; }
+      for (let n = 0, fails = 0; n < target && fails < 6;) { const bm = weighted(rng, RG.buildings); if (tryBuilding(blk, (this.swapB && this.swapB[bm]) || bm, 8)) n++; else fails++; }
     }
     onProgress && onProgress(0.2, this.bleak.line);
     // --- extraction points
@@ -261,14 +281,18 @@ export class World {
     // --- boundary
     const B = H + 2; this.addCol(0, B + 2, B + 4, 2, 0, -5, 40, 2); this.addCol(0, -B - 2, B + 4, 2, 0, -5, 40, 2); this.addCol(B + 2, 0, 2, B + 4, 0, -5, 40, 2); this.addCol(-B - 2, 0, 2, B + 4, 0, -5, 40, 2);
     // --- loot
+    variantDress(this);
     this.spawnLoot(mission);
     this.bleak.scatter();
     await this.buildMeshes(onProgress);
-    this.buildGround(); this.buildNav(); this.bleak.finish();
+    this.buildGround(); townFlush(this); this.buildNav(); this.bleak.finish(); stdAnchors(this); this.haze();
     setWetness(this.gfx.env.rain > 0 ? 1 : 0.45);
     onProgress && onProgress(1);
   }
 
+  // def.haze: how thick this place's air is beside its environment's own (0.7 = you see nearly half as far again; 1.4 = close).
+  // The colours stay the environment's; a level that brings its whole mood (def.mood) is left alone.
+  haze() { const k = this.def.haze, e = this.gfx.env; if (!k || this.def.mood || !e) return; this.setMood({ fog: e.fog, top: e.top, hor: new THREE.Color(e.fog).lerp(new THREE.Color(e.hor), 0.55), hemi: e.hor, dens: k, now: true }); this.ownMood = true; }
   // Four walled compounds, one in each corner. Slot order: NW, NE, SE, SW. Each has one gate, facing along the edge road.
   buildHQs() {
     const H = this.half, d = H - 22, hs = 14; const C = this.def.hqC ? this.def.hqC(this) : [[-d, d], [d, d], [d, -d], [-d, -d]]; // (a Quick Raid moves them to the corners of its slice: opendata.js)
@@ -402,6 +426,7 @@ export class World {
     let id = 0;
     for (const L of list) {
       if (L.inside && !L.keep && rr() > 0.78) continue; // some spots empty per raid
+      if (def.civil && !L.model) { if (!L.inside || L.kind === 'locker' || L.kind === 'safe') continue; if (L.kind === 'weapon' || L.kind === 'medical' || L.kind === 'crate') { L.kind = 'food'; L.model = 'kitchen_cupboard'; } } // (def.civil: a street nobody has fought over yet. No cases in the road, and what is in the houses is cupboards)
       const RG = this.regAt(L.x, L.z); const models = L.model ? [L.model] : (LOOT_MODELS[L.kind] || ['loot_crate']); const model = models[Math.floor(rr() * models.length)];
       const c = { id: id++, kind: L.kind, x: L.x, y: L.y || 0, z: L.z, yaw: L.yaw || 0, model, items: rollLoot(rr, L.kind, RG.lootMul), opened: false, site: L.site, camp: L.camp, inside: !!L.inside };
       if (rr() < 0.07 && L.kind !== 'core' && L.kind !== 'alien') c.items.push({ id: 'note', n: 1 });
@@ -431,22 +456,30 @@ export class World {
   // ------------------------------------------------------------ meshes
   async buildMeshes(onProgress) {
     const names = new Map(); for (const p of this.places) names.set(p.dir + '/' + p.model, p);
-    let done = 0; const total = names.size;
-    await Promise.all([...names.values()].map((p) => Assets.loadStatic(p.model, p.dir).then((mdl) => { storeyMesh(mdl); done++; onProgress && onProgress(0.4 + 0.5 * done / total, this.bleak.line); })));
+    let done = 0; const total = names.size, someWhole = new Set(); for (const p of this.places) if (p.whole) someWhole.add(p.model); // (place(..., { whole: true }): one house that is still lived in, in a place where the rest are not)
+    const dead = this.def.variant === 'after' ? { bloom_crystal: deadStuff('bloom_dead', 0xd9d4c6), emit_cyan: deadStuff('bloom_dead_tip', 0xb9b3a4) } : null; if (dead) this.disposables.push(dead.bloom_crystal, dead.emit_cyan); // what grew round the machines died with them: white, dry, and no light in it
+    await Promise.all([...names.values()].map((p) => Assets.loadStatic(p.model, p.dir).then((mdl) => { storeyMesh(mdl); if (p.dir === 'env' && (this.def.whole || someWhole.has(p.model))) wholeMesh(mdl); done++; onProgress && onProgress(0.4 + 0.5 * done / total, this.bleak.line); })));
     // Static batching: everything in a sector that shares a material becomes one mesh. Most props stand alone in their
     // sector, so drawing them per model cost thousands of draw calls a frame; this is a few hundred.
-    const groups = new Map(); const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), col = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
+    const groups = new Map(), lean = !!this.def.lean, whole = !!this.def.whole; const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), col = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
     for (const p of this.places) {
-      const model = Assets.models[p.dir + '/' + p.model]; if (!model) continue; const sx = Math.floor(p.x / SECTOR), sz = Math.floor(p.z / SECTOR);
-      const big = model.bbox.max.y - model.bbox.min.y > 1.2;
-      for (const part of model.parts) {
-        const g = part.geometry, vc = g.attributes.position.count, cast = big || vc > 300;
-        const key = sx + '_' + sz + '|' + part.material.uuid + '|' + (cast ? 1 : 0); let G = groups.get(key); if (!G) groups.set(key, G = { material: part.material, cast, items: [], verts: 0, idx: 0 });
+      const model = Assets.models[p.dir + '/' + p.model]; if (!model) continue; const SEC = this.def.sector || SECTOR, sx = Math.floor(p.x / SEC), sz = Math.floor(p.z / SEC); // (def.sector: a level that is one long street batches in bigger squares: fewer draws, coarser cull)
+      const mh = model.bbox.max.y - model.bbox.min.y, big = mh > 1.2;
+      for (const part of ((whole || p.whole) && model.whole) || model.parts) { // (def.whole, the nights before: a house is drawn glazed and unbroken, procmodels.js wholeMesh)
+        const g = part.geometry, vc = g.attributes.position.count, air = part.matName === 'proc_fire' || part.matName === 'proc_smoke' /* (flames and smoke: no shadow, and seen as far as anything is) */, cast = (big || vc > 300) && !air && part.matName !== 'glass_whole' /* (a pane lets the moon and a searchlight in) */, mt = (dead && dead[part.matName]) || part.material, cls = air ? 2 : lean ? (mh > 3.4 && (model.bbox.max.x - model.bbox.min.x) * (model.bbox.max.z - model.bbox.min.z) > 40 ? 2 : big ? 1 : 0) : cast ? 2 : 0; // (lean: only buildings go all the way; trees, poles, cars and fences stop where the fog has four fifths of them) // how far it is drawn (cull): 2 to the fog wall, 1 most of the way, 0 a little over half
+        const mk = mt.uuid + '|' + (cast ? 1 : 0) + cls, key = sx + '_' + sz + '|' + mk; let G = groups.get(key); if (!G) groups.set(key, G = { material: mt, cast, cls, mk, sx, sz, items: [], verts: 0, idx: 0 });
         G.items.push({ g, p, tint: part.matName === 'car_paint' || part.matName === 'fabric' ? (p.tint || 0x8a8a8a) : null }); G.verts += vc; G.idx += g.index ? g.index.count : vc;
       }
     }
-    this.sectorMeshes = [];
-    for (const G of groups.values()) {
+    // def.lean (the campaign's variants of a town, which add a great deal to it): a material that has only a little in a
+    // sector is not worth a draw of its own, so the crumbs of four sectors are drawn as one (and the crumbs of the buildings,
+    // which are drawn to the fog wall anyway, as one for the whole town). Nothing is moved or dropped. cull() is tighter too.
+    if (lean) for (const [key, G] of [...groups]) { if (G.idx > 3600) continue; const k2 = (G.idx <= 900 && G.cls === 2 ? 'A' : 'S' + Math.floor(G.sx / 2) + '_' + Math.floor(G.sz / 2)) + '|' + G.mk, T = groups.get(k2); groups.delete(key); if (!T) { groups.set(k2, G); continue; } for (const it of G.items) T.items.push(it); T.verts += G.verts; T.idx += G.idx; }
+    this.sectorMeshes = []; this.shadowMeshes = [];
+    // the sun sees only shapes: on a lean level everything that casts in a square is ONE position-only mesh for the shadow map, whatever it is made of (some three
+    // hundred draws a pass become a dozen or two, and a batch that spans the town no longer drags all of itself in).
+    const sh = lean ? new Map() : null;
+    for (const G of groups.values()) { const own = sh && G.cast && !(G.material.alphaTest > 0) && !Array.isArray(G.material);
       const pos = new Float32Array(G.verts * 3), nor = new Int16Array(G.verts * 3), uv = new Float32Array(G.verts * 2), cl = new Uint16Array(G.verts * 3), idx = G.verts > 65535 ? new Uint32Array(G.idx) : new Uint16Array(G.idx);
       let vo = 0, io = 0;
       for (const it of G.items) {
@@ -460,20 +493,34 @@ export class World {
           if (U) { uv[(vo + i) * 2] = U.getX(i); uv[(vo + i) * 2 + 1] = U.getY(i); }
           const cr = C ? C.getX(i) : 1, cg = C ? C.getY(i) : 1, cb = C ? C.getZ(i) : 1; cl[o] = Math.min(65535, Math.max(0, cr * tr * 65535)); cl[o + 1] = Math.min(65535, Math.max(0, cg * tg * 65535)); cl[o + 2] = Math.min(65535, Math.max(0, cb * tb * 65535));
         }
-        if (g.index) { const I = g.index.array; for (let i = 0; i < I.length; i++) idx[io++] = I[i] + vo; } else for (let i = 0; i < n; i++) idx[io++] = vo + i;
+        const i0 = io; if (g.index) { const I = g.index.array; for (let i = 0; i < I.length; i++) idx[io++] = I[i] + vo; } else for (let i = 0; i < n; i++) idx[io++] = vo + i;
         if (p.bld) (G.segs || (G.segs = [])).push({ b: p.bld, vo, n });
+        if (own && G.cls > 0) { /* (what is under knee height throws nothing worth its triangles; squares half the size, so the sun's box takes in less of the town round it) */ const k = Math.floor(p.x / SECTOR * 2) + '_' + Math.floor(p.z / SECTOR * 2) + (G.material.side === THREE.DoubleSide ? 'D' : 'F') + G.cls; let Q = sh.get(k); if (!Q) sh.set(k, Q = { cls: G.cls, side: G.material.side, nv: 0, ni: 0, L: [] }); Q.L.push({ pos, idx, vo, n, i0, i1: io, b: p.bld }); Q.nv += n; Q.ni += io - i0; }
         vo += n;
       }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('color', new THREE.BufferAttribute(cl, 3, true)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
       geo.computeBoundingSphere(); geo.computeBoundingBox();
-      const mesh = new THREE.Mesh(geo, G.material); mesh.castShadow = G.cast; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.userData.big = G.cast; this.group.add(mesh); this.sectorMeshes.push(mesh); for (const sg of G.segs || []) sg.b.segs.push({ mesh, vo: sg.vo, n: sg.n });
+      const mesh = new THREE.Mesh(geo, G.material); mesh.castShadow = G.cast && !own; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.userData.big = G.cls === 2; mesh.userData.mid = G.cls === 1; mesh.userData.cast = mesh.castShadow; this.group.add(mesh); this.sectorMeshes.push(mesh); for (const sg of G.segs || []) sg.b.segs.push({ mesh, vo: sg.vo, n: sg.n });
+    }
+    if (sh) { const S = this.gfx.sun.shadow, SG = this.shadowGroup = new THREE.Group(), base = Object.getPrototypeOf(S).updateMatrices; SG.visible = false; this.group.add(SG); // hidden as each picture begins, so the renderer does not list them; shown as the light sets itself up for its map, which is after that: the picture never pays for them
+      const scn = this.gfx.scene, show = S.updateMatrices = function (l) { SG.visible = true; base.call(this, l); }, hide = scn.onBeforeRender = () => { SG.visible = false; }; this.disposables.push({ dispose() { if (S.updateMatrices === show) delete S.updateMatrices; if (scn.onBeforeRender === hide) delete scn.onBeforeRender; } }); }
+    if (sh) for (const Q of sh.values()) {
+      const pos = new Float32Array(Q.nv * 3), idx = Q.nv > 65535 ? new Uint32Array(Q.ni) : new Uint16Array(Q.ni), geo = new THREE.BufferGeometry(); let vo = 0, io = 0;
+      let M = this.shadowMat && this.shadowMat[Q.side]; if (!M) { M = (this.shadowMat || (this.shadowMat = {}))[Q.side] = new THREE.MeshBasicMaterial({ name: 'shadow_only', colorWrite: false, depthWrite: false, side: Q.side }); this.disposables.push(M); } const mesh = new THREE.Mesh(geo, M);
+      for (const s of Q.L) { pos.set(s.pos.subarray(s.vo * 3, (s.vo + s.n) * 3), vo * 3); for (let i = s.i0; i < s.i1; i++) idx[io++] = s.idx[i] - s.vo + vo; if (s.b) s.b.segs.push({ mesh, vo, n: s.n }); /* (a house brought down takes its shadow with it: raze) */ vo += s.n; }
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeBoundingSphere(); geo.computeBoundingBox();
+      mesh.castShadow = true; mesh.receiveShadow = false; mesh.matrixAutoUpdate = false; mesh.userData.big = Q.cls === 2; this.shadowGroup.add(mesh); this.shadowMeshes.push(mesh); this.disposables.push(geo);
     }
   }
 
   // hide what the fog already hides: whole sectors past the fog wall, small props well before it
   cull(cam, dens) {
-    const far = Math.min(900, 2.1 / Math.max(dens, 0.002)), near = far * 0.55;
-    for (const m of this.sectorMeshes || []) { const b = m.geometry.boundingSphere; const d = Math.hypot(b.center.x - cam.x, b.center.y - cam.y, b.center.z - cam.z) - b.radius; m.visible = d < (m.userData.big ? far : near); }
+    const far = Math.min(900, 2.1 / Math.max(dens, 0.002)), lean = this.def.lean, near = far * (lean ? 0.42 : 0.55), midK = lean ? 0.6 : 0.8;
+    if (lean) { // measured to the sector's box, not its sphere (a sphere round a 64 m square reaches 20 m further than anything in it), and what is out of the sun's shadow box is not offered to it
+      const sc = this.gfx.sun && this.gfx.sun.shadow && this.gfx.sun.shadow.camera, sr = sc ? Math.hypot(sc.right, sc.top) + 12 : 90;
+      for (const m of this.sectorMeshes || []) { const b = m.geometry.boundingBox, u = m.userData, d = Math.hypot(Math.max(b.min.x - cam.x, 0, cam.x - b.max.x), Math.max(b.min.y - cam.y, 0, cam.y - b.max.y), Math.max(b.min.z - cam.z, 0, cam.z - b.max.z)); m.visible = d < (u.big ? far : u.mid ? far * midK : near); if (u.cast) m.castShadow = d < sr; }
+      for (const m of this.shadowMeshes || []) { const b = m.geometry.boundingBox; m.visible = Math.hypot(Math.max(b.min.x - cam.x, 0, cam.x - b.max.x), Math.max(b.min.z - cam.z, 0, cam.z - b.max.z)) < (m.userData.big ? Math.min(sr, far) : 34); /* (a car's or a bench's shadow is a few texels past that) */ } return; }
+    for (const m of this.sectorMeshes || []) { const b = m.geometry.boundingSphere; const d = Math.hypot(b.center.x - cam.x, b.center.y - cam.y, b.center.z - cam.z) - b.radius; m.visible = d < (m.userData.big ? far : m.userData.mid ? far * midK : near); }
   }
 
   // ------------------------------------------------------------ perimeter
@@ -569,9 +616,10 @@ export class World {
     const markMat = new THREE.MeshStandardMaterial({ color: 0x9a988c, roughness: 0.8, vertexColors: true }); add(geos.mark, markMat, -4);
     const base = forest ? tinted(Mats.dirt, 0x5d6b48) : mount ? (() => { const m = tinted(Mats.dirt, 0xdfe5ea); m.map = null; m.roughness = 0.85; return m; })() : Mats[def.biome === 'suburb' ? 'dirt' : 'ground_wet'];
     const GS = this.regs ? Math.ceil((this.S + 560) / 12) : 1, GW = this.regs ? GS * 12 : 1400;
-    const gg = new THREE.PlaneGeometry(GW, GW, GS, GS); gg.rotateX(-Math.PI / 2); const p = gg.attributes.position, uv = gg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i));
+    let gg = new THREE.PlaneGeometry(GW, GW, GS, GS); gg.rotateX(-Math.PI / 2); const p = gg.attributes.position, uv = gg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i));
     const gc = new Float32Array(p.count * 3).fill(1); if (this.regs) for (let i = 0; i < p.count; i++) { const t = TINT[this.biomeAt(p.getX(i), p.getZ(i))]; gc[i * 3] = t[0]; gc[i * 3 + 1] = t[1]; gc[i * 3 + 2] = t[2]; }
     gg.setAttribute('color', new THREE.BufferAttribute(gc, 3));
+    if (this.groundHole && !this.regs) { const q = this.groundHole, R = GW / 2, list = [[-R, R, -R, q.z0], [-R, R, q.z1, R], [-R, q.x0, q.z0, q.z1], [q.x1, R, q.z0, q.z1]].map(([a, b, c, d]) => { const g = new THREE.PlaneGeometry(b - a, d - c); g.rotateX(-Math.PI / 2); g.translate((a + b) / 2, 0, (c + d) / 2); const P = g.attributes.position; for (let i = 0; i < P.count; i++) g.attributes.uv.setXY(i, P.getX(i), P.getZ(i)); return g; }), mg = mergeGeometries(list); list.forEach((x) => x.dispose()); mg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(mg.attributes.position.count * 3).fill(1), 3)); gg.dispose(); gg = mg; } // (a level set cut below the plane: the ground is laid round the hole, and the set brings its own)
     const ground = new THREE.Mesh(gg, base); ground.receiveShadow = true; this.group.add(ground); this.disposables.push(gg);
     if (this.regs) { // snow over the ridge: a sheet laid just above the dirt wherever the ground is the mountain's
       const st = 7, x0 = -H * 0.6, nx = Math.ceil((GW / 2 - x0) / st), nz = Math.ceil(GW / st), sg = new THREE.PlaneGeometry(nx * st, nz * st, nx, nz); sg.rotateX(-Math.PI / 2); sg.translate(x0 + nx * st / 2, 0.012, 0);
@@ -632,7 +680,7 @@ export class World {
   // Height of the floor under a body standing at height y: the ground, or the highest storey surface it could step up
   // onto. Buildings with an upper storey list their slabs (with stairwell holes) and stair ramps in model space.
   floorAt(x, z, y = 0) {
-    let best = 0;
+    let best = this.gY ? this.gY(x, z) : 0; // (a story level may have ground below the plane: a ditch, a tideline, a cellar)
     for (const B of this.storeys) {
       if (B.razed) continue; const dx = x - B.x, dz = z - B.z; if (dx * dx + dz * dz > B.r * B.r) continue; const lx = (dx * B.c - dz * B.s) / B.sc, lz = (dx * B.s + dz * B.c) / B.sc;
       for (const f of B.floors) {
@@ -663,7 +711,7 @@ export class World {
   // Move a body that can climb stairs: collide at the height it stands at (stairs and floor slabs do not push it), then
   // settle it onto the floor under it. Returns true if it touched something.
   walk(pos, r, h = 1.75, dt = 0.016) {
-    if (!this.storeys.length) return this.collide(pos, r, 0, h);
+    if (!this.storeys.length && !this.gY) return this.collide(pos, r, 0, h);
     const hit = this.collide(pos, r, pos.y, h, true), f = this.floorAt(pos.x, pos.z, pos.y);
     if (f > pos.y) pos.y = Math.min(f, pos.y + 9 * dt); else if (f < pos.y) pos.y = Math.max(f, pos.y - 12 * dt);
     return hit;
@@ -706,11 +754,12 @@ export class World {
   buildNav() {
     const N = this.N = Math.ceil(this.S) + 8; const off = this.navOff = N / 2; const g = this.nav = new Uint8Array(N * N);
     for (const c of this.cols) {
-      if (c.y1 < 0.5 || c.y0 > 1.5 || c.flag === 2) continue; const R = 0.38;
-      const ex = Math.abs(c.hx * c.c) + Math.abs(c.hz * c.s) + R, ez = Math.abs(c.hx * c.s) + Math.abs(c.hz * c.c) + R;
+      if (c.y1 < 0.5 || c.y0 > 1.5 || c.flag === 2) continue; const rx = thinR(c.hx, c.hz), rz = thinR(c.hz, c.hx);
+      const ex = Math.abs(c.hx * c.c) + Math.abs(c.hz * c.s) + 0.56, ez = Math.abs(c.hx * c.s) + Math.abs(c.hz * c.c) + 0.56;
       for (let i = Math.floor(c.x - ex + off); i <= Math.floor(c.x + ex + off); i++) for (let j = Math.floor(c.z - ez + off); j <= Math.floor(c.z + ez + off); j++) {
-        if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off - c.x, pz = j + 0.5 - off - c.z; const lx = px * c.c - pz * c.s, lz = px * c.s + pz * c.c; if (Math.abs(lx) < c.hx + R && Math.abs(lz) < c.hz + R) g[i + j * N] = 1; }
+        if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off - c.x, pz = j + 0.5 - off - c.z; const lx = px * c.c - pz * c.s, lz = px * c.s + pz * c.c; if (Math.abs(lx) < c.hx + rx && Math.abs(lz) < c.hz + rz) g[i + j * N] = 1; }
     }
+    for (const r of this.navShut || []) for (let i = Math.floor(r.x0 + off); i <= Math.floor(r.x1 + off); i++) for (let j = Math.floor(r.z0 + off); j <= Math.floor(r.z1 + off); j++) { const x = i + 0.5 - off, z = j + 0.5 - off; if (i >= 0 && j >= 0 && i < N && j < N && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) g[i + j * N] = 1; } // (navShut: rectangles a level shuts to the walk grid by hand, a hole in a floor)
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = i + 0.5 - off, z = j + 0.5 - off; if (Math.abs(x) > this.half || Math.abs(z) > this.half || z < this.waterZ - 19) g[i + j * N] = 1; }
     this.gScore = new Float32Array(N * N); this.came = new Int32Array(N * N); this.closed = new Uint16Array(N * N); this.navStamp = 0;
   }
@@ -732,7 +781,7 @@ export class World {
       const cur = pop(); if (cur === ei) { found = true; break; }
       const cx = cur % N, cz = (cur / N) | 0, cg = gS[cur];
       for (let d = 0; d < 8; d++) { const nx = cx + DX[d], nz = cz + DZ[d]; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue; const ni = nx + nz * N; if (g[ni]) continue; if (d > 3 && (g[cx + DX[d] + cz * N] || g[cx + (cz + DZ[d]) * N])) continue;
-        const ng = cg + (d > 3 ? 1.414 : 1); if (closed[ni] === st && gS[ni] <= ng) continue; closed[ni] = st; gS[ni] = ng; came[ni] = cur; const hx = Math.abs(nx - ex), hz = Math.abs(nz - ez); push(ni, ng + 1.2 * ((hx + hz) + (1.414 - 2) * Math.min(hx, hz))); }
+        const ng = cg + (d > 3 ? 1.414 : 1); if (closed[ni] === st && gS[ni] <= ng + 1e-3) continue; /* (gS is single precision: a sum it had rounded up counted as a better way every time it was met, and a long way round never ended) */ closed[ni] = st; gS[ni] = ng; came[ni] = cur; const hx = Math.abs(nx - ex), hz = Math.abs(nz - ez); push(ni, ng + 1.2 * ((hx + hz) + (1.414 - 2) * Math.min(hx, hz))); }
     }
     if (!found) return null;
     const raw = []; for (let i = ei; i !== -1; i = came[i]) raw.push({ x: (i % N) + 0.5 - off, z: ((i / N) | 0) + 0.5 - off }); raw.reverse();
@@ -744,7 +793,7 @@ export class World {
     const O = this.openSpots, n = O.length, i0 = Math.floor(rr() * n); let any = null; for (let q = 0; q < n; q++) { const s = O[(i0 + q) % n]; if (!s || s.inside || s.crater || !this.navFree(s.x, s.z)) continue; if (!pred || pred(s)) return s; any = any || s; } return any || O[0]; } // never the same house for everyone
   nearestNode(x, z) { let b = null, bd = 1e9; for (const n of this.nodes) { const d = (n.x - x) ** 2 + (n.z - z) ** 2; if (d < bd) { bd = d; b = n; } } return b; }
 
-  update(dt, raid) { if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } if (this.falling.length) this._fall(dt); if (raid && this.bleak) this.bleak.update(dt, raid); }
+  update(dt, raid) { if (this.camp) this.camp.update(dt, raid); if (this.waterTex) { this.waterTex.offset.x += dt * 0.012; this.waterTex.offset.y += dt * 0.007; } if (this.falling.length) this._fall(dt); if (raid && this.bleak) this.bleak.update(dt, raid); }
   // ---- red weed and black powder, for whoever needs to ask (tripod units, AI, the HUD). All deterministic from the seed and the raid clock.
   weedAt(x, z) { return this.bleak ? this.bleak.weedAt(x, z) : 0; } // 0..1: how far up the weed has come here
   weedDeadAt(x, z) { return !!this.bleak && this.bleak.weedDeadAt(x, z); } // true once it has died back white (it no longer hides anyone, and it is loud)
@@ -760,8 +809,8 @@ export class World {
     if (!B || B.razed) return false; B.razed = true; for (const c of B.cols) c.dead = true; const k = this.indoor.findIndex((e) => e.b === B); if (k >= 0) this.indoor.splice(k, 1);
     if (this.nav) { const off = this.navOff, N = this.N, ex = Math.abs(B.hx * B.c) + Math.abs(B.hz * B.s) + 3.5, ez = Math.abs(B.hx * B.s) + Math.abs(B.hz * B.c) + 3.5; // open the ground again for whoever plans a path
       for (let i = Math.floor(B.x - ex + off); i <= Math.floor(B.x + ex + off); i++) for (let j = Math.floor(B.z - ez + off); j <= Math.floor(B.z + ez + off); j++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off, pz = j + 0.5 - off; if (Math.abs(px) > this.half || Math.abs(pz) > this.half) continue; this.nav[i + j * N] = 0; }
-      for (const c of this.cols) { if (c.dead || c.y1 < 0.5 || c.y0 > 1.5 || c.flag === 2 || Math.abs(c.x - B.x) > ex + c.hx + c.hz + 1 || Math.abs(c.z - B.z) > ez + c.hx + c.hz + 1) continue; const R = 0.38, cx = Math.abs(c.hx * c.c) + Math.abs(c.hz * c.s) + R, cz = Math.abs(c.hx * c.s) + Math.abs(c.hz * c.c) + R;
-        for (let i = Math.floor(c.x - cx + off); i <= Math.floor(c.x + cx + off); i++) for (let j = Math.floor(c.z - cz + off); j <= Math.floor(c.z + cz + off); j++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off - c.x, pz = j + 0.5 - off - c.z; const lx = px * c.c - pz * c.s, lz = px * c.s + pz * c.c; if (Math.abs(lx) < c.hx + R && Math.abs(lz) < c.hz + R) this.nav[i + j * N] = 1; } } }
+      for (const c of this.cols) { if (c.dead || c.y1 < 0.5 || c.y0 > 1.5 || c.flag === 2 || Math.abs(c.x - B.x) > ex + c.hx + c.hz + 1 || Math.abs(c.z - B.z) > ez + c.hx + c.hz + 1) continue; const rx = thinR(c.hx, c.hz), rz = thinR(c.hz, c.hx), cx = Math.abs(c.hx * c.c) + Math.abs(c.hz * c.s) + 0.56, cz = Math.abs(c.hx * c.s) + Math.abs(c.hz * c.c) + 0.56;
+        for (let i = Math.floor(c.x - cx + off); i <= Math.floor(c.x + cx + off); i++) for (let j = Math.floor(c.z - cz + off); j <= Math.floor(c.z + cz + off); j++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const px = i + 0.5 - off - c.x, pz = j + 0.5 - off - c.z; const lx = px * c.c - pz * c.s, lz = px * c.s + pz * c.c; if (Math.abs(lx) < c.hx + rx && Math.abs(lz) < c.hz + rz) this.nav[i + j * N] = 1; } } }
     for (const f of [...this.fires, ...this.lamps]) { const dx = f.x - B.x, dz = f.z - B.z; if (Math.abs(dx * B.c - dz * B.s) < B.hx && Math.abs(dx * B.s + dz * B.c) < B.hz) f.on = false; }
     // every vertex of it sinks to a few hands above the ground and slumps outward; taller parts spill further
     const rnd = mulberry32(B.i * 7919 + 13); const F = { B, t: 0, dur: instant ? 0 : 1.5, parts: [] };
@@ -777,7 +826,7 @@ export class World {
       if (u >= 1) { for (const pt of F.parts) { pt.from = pt.to = null; pt.geo.computeBoundingSphere(); } this.falling.splice(k, 1); } }
   }
   dispose() {
-    this.gfx.scene.remove(this.group); if (this.bleak) this.bleak.dispose();
+    this.gfx.scene.remove(this.group); if (this.bleak) this.bleak.dispose(); if (this.camp) this.camp.dispose(); if (this.gfx.mood && this.ownMood) this.gfx.mood = null; if (this.gfx.skyline) this.gfx.skyline.visible = true;
     for (const m of this.sectorMeshes || []) m.geometry.dispose();
     for (const d of this.disposables) d.dispose && d.dispose();
   }

@@ -10,13 +10,15 @@
 // weed chunk in view; nothing is allocated per frame.
 import * as THREE from 'three';
 import { registerBleak } from './procmodels.js';
-import { FRAGMENTS, LOADING } from './story.js';
+import { FRAGMENTS, LOADING, fragments, isCampaign } from './story.js';
+import { campaignFragment } from './campaign/lore.js';
 
 const rngOf = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const GC = 2; // metres to a cell of the weed and powder grids
 const GROW = 0.04, DIE0 = 0.72, DIEK = 0.45, DYING = 0.05; // weed clock: a tuft is `GROW` in coming up; the oldest die first, from DIE0 on
 const WEED_R = 8.5, CHUNK = 128, WEED_SEE = 135;
+const WEED = { young: [0.1, 0.25], grown: [0.64, 0.06], dying: [0.9, 0.08], dead: [1.4, 0] }; // def.weed -> [the weed's year at the start, how far the raid moves it]: just come up / standing everywhere / the oldest banks gone white / all of it dead
 const SMALL = new Set(['p', 'car', 'lamp', 'pole', 'loot', 'bloom', 'rub', 'tl', 'stop', 'barrier', 'apc', 'pit', 'bl']); // claims a ditch runs past rather than under
 const CARS = ['car_sedan', 'car_hatch', 'car_suv', 'car_pickup', 'van'], CAR_TINTS = [0x8f1f1a, 0x1c2e4a, 0x9a9c9e, 0x2a2c2e, 0xc8c6c0, 0x35503c, 0x5a4a32, 0x6f7f8c];
 // a figure, arm thrown up, as the flash printed it: outline in metres, feet at 0
@@ -34,7 +36,8 @@ export class Bleak {
     this.bellT = 20 + this.rng() * 20; this.callT = 45; this.fragT = 55; this.fireT = 0; this.trailT = 3; this.hintW = 0; this.hintA = false;
     const H = world.half; this.gn = Math.ceil(world.S / GC) + 2; this.go = H + GC; this.wT = new Float32Array(this.gn * this.gn).fill(9); this.aG = new Uint8Array(this.gn * this.gn);
     this.lite = !!world.def.tutorial; // the first climb is a lesson: the street is only lightly marked
-    this.off = typeof location !== 'undefined' && /[?&]nobleak=1/.test(location.search); // (test/perf.js measures the world with and without all of this)
+    this.off = !!world.def.bleakOff || world.def.variant === 'first_night' || (typeof location !== 'undefined' && /[?&]nobleak=1/.test(location.search)); // (bleakOff: the world before any of this, the campaign's first night)
+    this.vr = world.def.variant || ''; // the campaign's variants of a town turn some of this up or off (camplevels.js) // (test/perf.js measures the world with and without all of this)
     this.line = LOADING[Math.floor(Math.random() * LOADING.length)]; // shown while the street is built (cosmetic: not from the seed)
   }
   gi(x, z) { const i = Math.floor((x + this.go) / GC), j = Math.floor((z + this.go) / GC); return i < 0 || j < 0 || i >= this.gn || j >= this.gn ? -1 : i + j * this.gn; }
@@ -77,7 +80,7 @@ export class Bleak {
   derail(H) { const g = this.rng, x0 = -H * 0.45 + g() * H * 0.9; return (this.der = { lane: Math.floor(g() * 3) - 1, x0, x1: x0 + 50, rng: g }); }
   derailed(x, z) { this.W.fires.push({ x, y: 2.2, z, on: true }); this.disc(x, z, 9, [0.02, 0.02, 0.02], 0.7, 0.05, 12, x); this.late.push({ x: x + 5, y: 1, z: z + 2, at: 0.3 + this.rng() * 0.4 }); }
   scatter() {
-    if (this.off) return; const W = this.W, g = this.rng, def = W.def, k = (W.S / 300) ** 2, lite = this.lite, blocks = W.blocks.filter((b) => !W.hqAt((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 8)), inner = blocks.filter((b) => !b.edge), pool = inner.length ? inner : blocks;
+    if (this.off || this.W.def.camp) return; /* (a story level places its own traces through the helpers here: camplevels.js) */ const W = this.W, g = this.rng, def = W.def, k = (W.S / 300) ** 2, lite = this.lite, blocks = W.blocks.filter((b) => !W.hqAt((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 8)), inner = blocks.filter((b) => !b.edge), pool = inner.length ? inner : blocks;
     const pickB = (pred) => { const a = pred ? pool.filter(pred) : pool, b = a.length ? a : pool; return b[Math.floor(g() * b.length)]; };
     const sites = []; for (const m in W.sites) if (m !== 'subway_entrance' && m !== 'tripod_wreck' && m !== 'crane' && m !== 'pier') for (const s of W.sites[m]) if (s.yaw !== undefined) sites.push(s);
     // --- the pit: where a cylinder came down, the lid off it, sand run to glass and the heath burnt black round it
@@ -124,7 +127,7 @@ export class Bleak {
         for (let z = (def.water ? W.waterZ - 19 : -H + 3); z <= H - 3; z += 2) { const x = xm + amp * Math.sin(z * 0.035 + ph) + amp * 0.4 * Math.sin(z * 0.09 + ph2); let cut = W.onRoad(x, z, 3.2) || !!W.hqAt(x, z, 6); if (!cut) for (const r of W.rects) { if (SMALL.has(r.tag)) continue; if (Math.abs(x - r.x) < r.hx + 1.4 && Math.abs(z - r.z) < r.hz + 1.4) { cut = true; break; } } pts.push([x, z, cut]); }
         this.streams.push(pts); }
       if (def.water) { const pts = []; for (let x = -H + 4; x < H - 4; x += 2) pts.push([x, W.waterZ - 19.2, true, 1]); this.streams.push(pts); }
-      const cap = Math.min(3000, Math.round(900 + 1300 * Math.sqrt(k))), tot = this.streams.reduce((a, s) => a + s.length, 0), per = Math.max(1, Math.min(9, Math.round(cap / Math.max(1, tot))));
+      const cap = Math.min(3000, Math.round(900 + 1300 * Math.sqrt(k))) * (def.weedMul || 1), tot = this.streams.reduce((a, s) => a + s.length, 0), per = Math.max(1, Math.min(9, Math.round(cap / Math.max(1, tot))));
       for (const pts of this.streams) { const ph = g() * 9; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[Math.min(pts.length - 1, i + 1)], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L, slow = 0.14 + 0.14 * Math.sin(i * 0.07 + ph);
         for (let j = 0; j < per; j++) { const d = 0.7 + g() ** 1.4 * WEED_R, sd = p[3] ? -1 : g() < 0.5 ? 1 : -1, al = g() * 2; this.tuft(p[0] + nx * d * sd + dx / L * al, p[1] + nz * d * sd + dz / L * al, 0.02 + 0.52 * d / WEED_R + slow + g() * 0.05); } } }
       const bl = W.blooms.slice().sort((a, b) => (a.x * 13 + a.z * 7) % 17 - (b.x * 13 + b.z * 7) % 17).slice(0, 10); for (const b of bl) for (let j = 0; j < 16; j++) { const a = g() * 6.283, d = 0.8 + g() * 5; this.tuft(b.x + Math.cos(a) * d, b.z + Math.sin(a) * d, 0.04 + 0.5 * d / 5.8 + g() * 0.08); }
@@ -133,13 +136,19 @@ export class Bleak {
         for (let q = 0; q < 7; q++) { const w = this.wall(s, Math.floor(g() * 4), (g() - 0.5) * 2, 0.9, 0.5, 0.5); if (w) this.tuft(w.x, w.z, 0.28 + g() * 0.45, { yaw: Math.atan2(w.nx, w.nz), sx: 1.6 + g() * 0.9, sy: 1.7 + g() * 1.9, sz: 0.25, wall: 1 }); } }
     }
     // --- black powder: what the smoke left when it settled, in the gutters and the low ends of streets
-    for (let n = lite ? 2 : Math.round(5 * k * (def.env === 'murk' || def.weather === 'fog' ? 1.8 : 1)), t = 0; n > 0 && t < 200; t++) { const road = W.roadRects[Math.floor(g() * W.roadRects.length)], al = (g() - 0.5) * 2 * ((road.v ? road.hz : road.hx) - 12), off = (g() < 0.7 ? (g() < 0.5 ? 1 : -1) * (W.roadW / 2 - 1) : (g() - 0.5) * W.roadW), x = road.v ? road.x + off : road.x + al, z = road.v ? road.z + al : road.z + off;
+    for (let n = lite ? 2 : Math.round(5 * k * (def.env === 'murk' || def.weather === 'fog' ? 1.8 : 1) * (def.ashMul || 1)), t = 0; n > 0 && t < 200; t++) { const road = W.roadRects[Math.floor(g() * W.roadRects.length)], al = (g() - 0.5) * 2 * ((road.v ? road.hz : road.hx) - 12), off = (g() < 0.7 ? (g() < 0.5 ? 1 : -1) * (W.roadW / 2 - 1) : (g() - 0.5) * W.roadW), x = road.v ? road.x + off : road.x + al, z = road.v ? road.z + al : road.z + off;
       if (Math.abs(x) > W.half - 8 || Math.abs(z) > W.half - 8 || z < W.waterZ + 2 || W.wildAt(x, z) || W.hqAt(x, z, 10)) continue; this.pool(x, z, 2.6 + g() * 3.4); n--; }
+    // --- weed a level or a mission lays down ALREADY DEAD (def.deadWeed: [[x, z, r] | ['anchor id', r], ...]): white stalks from the first second, whatever the
+    // weed's year: loud underfoot, hiding nobody (weedAt 1, weedDeadAt true). Its own random stream, so the rest of the town falls exactly as it does without it.
+    if (def.deadWeed) { const keepR = this.rng, h = this.rng = rngOf((def.seed * 71 + 977) | 0);
+      for (const e of def.deadWeed) { const A = typeof e[0] === 'string' ? W.anchors && W.anchors[e[0]] : null, x = A ? A.x : +e[0], z = A ? A.z : +e[1], r = (A || typeof e[0] === 'string' ? +e[1] : +e[2]) || 4; if (!(x === x && z === z)) continue;
+        for (let q = 0, n = Math.min(260, Math.round(r * r * 1.3)); q < n; q++) { const a = h() * 6.283, d = Math.sqrt(h()) * r; this.tuft(x + Math.cos(a) * d, z + Math.sin(a) * d, -2 - h() * 0.2); } }
+      this.rng = keepR; }
   }
   tuft(x, z, t0, o = null) {
     const W = this.W, g = this.rng, H = W.half; if (Math.abs(x) > H - 2 || Math.abs(z) > H - 2 || z < W.waterZ - 19.5) return;
     if (!o) { if (W.blocked(x, z, 0.5) || W.isIndoor(x, z) || W.hqAt(x, z, 3)) return; const ps = W.playerSpawn; if (ps && Math.hypot(x - ps.x, z - ps.z) < 7) return; for (const e of W.extracts) if (Math.hypot(x - e.x, z - e.z) < 5) return; }
-    const s = 0.6 + g() * 0.5; this.tufts.push(o ? { x, z, t0, ...o, sh: g() } : { x, z, t0, yaw: g() * 6.283, sx: s, sy: Math.min(1.04, s * (0.8 + g() * 0.6)), sz: s, sh: g() }); // (a tuft on open ground tops out near 1.4 m: taller, it read as paper shards, not weed)
+    const s = 0.6 + g() * 0.5; this.tufts.push(o ? { x, z, t0, ...o, sh: g() } : { x, z, t0, y: W.camp && W.camp.tuftY ? W.camp.tuftY(x, z) : 0, yaw: g() * 6.283, sx: s, sy: Math.min(1.04, s * (0.8 + g() * 0.6)), sz: s, sh: g() }); // (a tuft on open ground tops out near 1.4 m: taller, it read as paper shards, not weed)
     if (!o) { const k = this.gi(x, z); if (k >= 0) { const T = this.wT; if (t0 < T[k]) T[k] = t0; for (const d of [1, -1, this.gn, -this.gn]) { const j = k + d; if (j >= 0 && j < T.length && t0 + 0.03 < T[j]) T[j] = t0 + 0.03; } } }
   }
   pool(x, z, r, dyn) { const G = this.aG; for (let i = Math.floor((x - r + this.go) / GC); i <= Math.floor((x + r + this.go) / GC); i++) for (let j = Math.floor((z - r + this.go) / GC); j <= Math.floor((z + r + this.go) / GC); j++) { if (i < 0 || j < 0 || i >= this.gn || j >= this.gn) continue; const d = Math.hypot((i + 0.5) * GC - this.go - x, (j + 0.5) * GC - this.go - z); if (d < r) G[i + j * this.gn] = Math.max(G[i + j * this.gn], Math.round(255 * Math.min(1, 1.5 * (1 - d / r)))); }
@@ -165,7 +174,7 @@ export class Bleak {
     this.weedGeo = keep(tuftGeo()); this.weedMat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, flatShading: true, side: THREE.DoubleSide })); this.chunks = [];
     const by = new Map(); for (const t of this.tufts) { const k = Math.floor(t.x / CHUNK) + '_' + Math.floor(t.z / CHUNK); let a = by.get(k); if (!a) by.set(k, a = []); a.push(t); }
     for (const a of by.values()) { a.sort((p, q) => p.t0 - q.t0); const n = a.length, d = new Float32Array(n * 9), im = new THREE.InstancedMesh(this.weedGeo, this.weedMat, n); let cx = 0, cz = 0, r = 0;
-      a.forEach((t, i) => { d.set([t.x, 0, t.z, t.yaw, t.sx, t.sy, t.sz, t.t0, t.sh], i * 9); cx += t.x / n; cz += t.z / n; }); for (const t of a) r = Math.max(r, Math.hypot(t.x - cx, t.z - cz));
+      a.forEach((t, i) => { d.set([t.x, t.y || 0, t.z, t.yaw, t.sx, t.sy, t.sz, t.t0, t.sh], i * 9); cx += t.x / n; cz += t.z / n; }); for (const t of a) r = Math.max(r, Math.hypot(t.x - cx, t.z - cz));
       im.count = 0; im.frustumCulled = false; im.receiveShadow = true; im.visible = false; im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); add(im); this.chunks.push({ im, d, n, cx, cz, r: r + 4, U: -9 }); }
     this.nTuft = this.tufts.length; this.tufts = null;
     { const n = 240, im = new THREE.InstancedMesh(this.weedGeo, this.weedMat, n); im.count = 0; im.frustumCulled = false; im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); add(im); this.dyn = { im, d: new Float32Array(n * 9), n: 0, cap: n }; } // what a Sower plants during the raid (seedWeed)
@@ -173,12 +182,12 @@ export class Bleak {
     { const dg = keep(new THREE.CircleGeometry(1, 14)); dg.rotateX(-Math.PI / 2); const im = new THREE.InstancedMesh(dg, keep(new THREE.MeshBasicMaterial({ color: 0x040405, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 })), 16); im.count = 0; im.frustumCulled = false; im.renderOrder = 2; add(im); this.ashIM = im; this.ashN = 0;
       const fg = keep(new THREE.PlaneGeometry(0.13, 0.3)); fg.rotateX(-Math.PI / 2); const fm = new THREE.InstancedMesh(fg, keep(new THREE.MeshBasicMaterial({ color: 0x4c4a47, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -9, polygonOffsetUnits: -9 })), 64); fm.count = 0; fm.frustumCulled = false; fm.renderOrder = 3; add(fm); this.footIM = fm; }
     // --- birds: flocks on the ground that go up when a machine is near, and crows turning over the dead
-    if (!W.def.pens) { const homes = [...this.pyres, ...this.graves, ...this.pits].slice(0, 3).map((h) => ({ x: h.x, z: h.z, circ: true })), want = this.lite ? 2 : Math.max(3, Math.min(9, Math.round(W.S / 60)));
+    if (!W.def.pens && !W.def.noBirds) { const homes = [...this.pyres, ...this.graves, ...this.pits].slice(0, 3).map((h) => ({ x: h.x, z: h.z, circ: true })), want = this.lite ? 2 : Math.max(3, Math.min(9, Math.round(W.S / 60)));
       const roadS = W.openSpots.filter((s) => s.road && !W.hqAt(s.x, s.z, 12) && W.navFree(s.x, s.z)); for (let t = 0; t < 60 && homes.length < want + 3 && roadS.length; t++) { const s = roadS[Math.floor(g() * roadS.length)], x = s.x + (g() - 0.5) * 8, z = s.z + (g() - 0.5) * 8; if (homes.every((h) => h.circ || Math.hypot(h.x - x, h.z - z) > 45) && W.navFree(x, z)) homes.push({ x, z }); }
       const PER = 7; this.flocks = homes.map((h, i) => ({ ...h, i0: i * PER, st: h.circ ? 'circ' : 'sit', t: 0, ax: 0, az: 0, ph: g() * 6, b: Array.from({ length: PER }, () => [(g() - 0.5) * 5, (g() - 0.5) * 5, g() * 6.283, 0.8 + g() * 0.5, g()]) }));
       const bg = keep(birdGeo()), im = new THREE.InstancedMesh(bg, keep(new THREE.MeshBasicMaterial({ color: 0x0b0b0c, side: THREE.DoubleSide })), Math.max(1, homes.length * PER)); im.frustumCulled = false; add(im); this.birdIM = im; this.PER = PER; for (const F of this.flocks) this.perch(F); im.instanceMatrix.needsUpdate = true; }
     // --- strays: they hear a machine long before a person does
-    this.dogs = []; if (!this.lite && !W.def.pens) { const dg = keep(dogGeo()), dm = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
+    this.dogs = []; if (!this.lite && !W.def.pens && !W.def.noDogs) { const dg = keep(dogGeo()), dm = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
       for (let n = W.S > 600 ? 3 : W.S > 250 ? 2 : 1, t = 0; n > 0 && t < 40; t++) { const s = W.openSpots[Math.floor(g() * W.openSpots.length)]; if (!s || s.inside || s.crater || !W.navFree(s.x, s.z) || W.hqAt(s.x, s.z, 20) || Math.hypot(s.x - W.playerSpawn.x, s.z - W.playerSpawn.z) < 30 || this.dogs.some((d) => Math.hypot(d.hx - s.x, d.hz - s.z) < 60)) continue;
         const m = add(new THREE.Mesh(dg, dm)); m.castShadow = true; m.position.set(s.x, 0, s.z); m.scale.setScalar(0.85 + g() * 0.3); this.dogs.push({ m, hx: s.x, hz: s.z, gx: s.x, gz: s.z, st: 'idle', t: 2 + g() * 6, bark: 0, yaw: g() * 6, ph: g() * 6, sp: 0 }); n--; } }
     // --- clothes and paper coming down out of the smoke: a handful of slow tumbling scraps round the camera
@@ -216,7 +225,7 @@ export class Bleak {
     if (!raid || !raid.player || !this.chunks) return; const W = this.W, p = raid.player, gfx = W.gfx, cam = gfx.camera.position, A = raid.audio, m = raid.mission || {}; this.t += dt;
     // the clock everything here runs on: u is how much of the raid is gone; U is the weed's own year, which the story also moves along
     const tt = raid.ow && !raid.ow.roam && raid.ow.len ? raid.ow.len : raid.timeTotal; let u = tt ? 1 - raid.timeLeft / tt : Math.min(1, raid.time / 1500); if (!(u >= 0)) u = 0; /* (a clock that is not a number yet must not poison the weed's year) */ u = this.u = clamp01(u); // (timeLeft is what hosts and servers already send every guest)
-    const ch = Math.min(4, m.chapter | 0), base = raid.ow ? 0.1 : m.finale ? 0.8 : [0.1, 0.14, 0.26, 0.4, 0.6][ch]; this.U = this.forceU !== undefined ? this.forceU : base + u * (raid.ow ? 0.9 : 0.5); // (forceU: tests and screenshots)
+    const ch = Math.min(4, m.chapter | 0), base = raid.ow ? 0.1 : m.finale ? 0.8 : [0.1, 0.14, 0.26, 0.4, 0.6][ch]; const wd = WEED[W.def.weed]; this.U = this.forceU !== undefined ? this.forceU : wd ? wd[0] + u * wd[1] : base + u * (raid.ow ? 0.9 : 0.5); // (def.weed: the state a story level starts the weed in) // (forceU: tests and screenshots)
     const sw = raid.sweep ? 1 : tt && raid.timeLeft < 180 ? 1 - raid.timeLeft / 180 : 0; this.sweepK += (sw - this.sweepK) * Math.min(1, dt * 0.5); gfx.dreadU = u; gfx.sweepK = this.sweepK;
     this.scrapMat.uniforms.time.value += dt; this.scrapMat.uniforms.cam.value.copy(cam); this.scrapMat.uniforms.amount.value = Math.min(1, 0.22 + 0.3 * u + 0.5 * this.sweepK + (raid.heatNear > 0 ? 0.3 : 0)); this.scrapMat.uniforms.scale.value = gfx.renderer.getPixelRatio() * window.innerHeight * 0.5 / Math.tan(gfx.camera.fov * Math.PI / 360); this.scrapMat.uniforms.dim.value = gfx.env.stars ? 0.45 : 0.9;
     // --- weed: one chunk brought up to date each tick; chunks out in the fog are simply not drawn
@@ -248,7 +257,7 @@ export class Bleak {
     this.bellT -= dt; if (this.bellT <= 0) { this.bellT = 26 + Math.random() * 44; let b = null, bd = 330; for (const q of this.bells) { const d = Math.hypot(q.x - p.pos.x, q.z - p.pos.z); if (d < bd) { bd = d; b = q; } } if (b && !W.buildings.some((B) => B.razed && Math.hypot(B.x - b.x, B.z - b.z) < 3)) { const n = 1 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) bell(A, b, i * (1.9 + Math.random() * 0.5)); } }
     this.callT -= dt; if (this.callT <= 0 && !m.pen) { const K = this.sweepK; this.callT = K > 0.05 ? 16 - 9 * K + Math.random() * 6 : 55 + Math.random() * 70; const a = gfx.walkerAz ? gfx.walkerAz(Math.floor(Math.random() * 3)) : Math.random() * 6.283, R = 900 - 520 * K; farCall(A, { x: p.pos.x + Math.sin(a) * R, y: 40, z: p.pos.z + Math.cos(a) * R }, K); }
     // --- the long-wave set: someone, somewhere, still telling it in order
-    this.fragT -= dt; if (this.fragT <= 0) { this.fragT = 150 + Math.random() * 110; const S = raid.app && raid.app.save && raid.app.save.data; if (S && !raid.tutorial && !m.pen && !m.silent && !raid.radioQ.length && !raid.over && FRAGMENTS.length) { const i = (S.frag | 0) % FRAGMENTS.length; S.frag = i + 1; raid.radio([['band', FRAGMENTS[i]]]); } }
+    this.fragT -= dt; if (this.fragT <= 0) { this.fragT = 150 + Math.random() * 110; const S = raid.app && raid.app.save && raid.app.save.data; if (S && !raid.tutorial && !m.pen && !m.silent && !raid.radioQ.length && !raid.over && !raid.tripods.some((T) => T.state === 'hunt') /* (not over a chase: it waits its turn) */ && FRAGMENTS.length) { if (isCampaign(m)) { const t = raid.isGuest || raid.campGuest ? null : campaignFragment(m.id, S.fragC); /* (a guest's own story is somewhere else: their set stays quiet) */ if (t) { S.fragC = (S.fragC | 0) + 1; raid.radio([['band', t]]); } } else { const L = fragments(S.done), i = (S.frag | 0) % L.length; S.frag = i + 1; raid.radio([['band', L[i]]]); } } }
   }
   birds(dt, raid, A) {
     const F = this.flocks; if (!F || !F.length) return; const p = raid.player.pos, M = this.birdIM.instanceMatrix.array, PER = this.PER; let ch = false;

@@ -82,7 +82,13 @@ export class Net {
   off(type) { delete this.handlers[type]; }
   peers() { return this._peers; }
   // queued, rate limited (the room allows roughly 40 messages a second including presence)
-  send(t, d, to) { if (!this.ok) return; if (this.q.length > 600) this.q.splice(0, 40); this.q.push(to ? { t, d, to } : { t, d }); }
+  // `to` is a peer's id. Anything else (a function, once) cannot cross the wire and would vanish without a word, so it is said aloud.
+  // A queue that backs up gives up what the next one replaces or nobody misses; a thing said once (a join's answer, a mission's beats) is only lost when even that leaves 3000 waiting.
+  send(t, d, to) {
+    if (!this.ok) return; if (to && typeof to !== 'string') { console.error('net: not a peer id', t, typeof to); return; }
+    const q = this.q; if (q.length > 600 && q.length % 40 === 0) { let k = 0, cut = 0; for (let i = 0; i < q.length; i++) { const m = q[i]; if (cut < 80 && (m.t === 'shot' || m.t === 'noise' || (m.t === 'dir' && m.d && m.d.k === 'n'))) cut++; else q[k++] = m; } q.length = k; if (k > 3000) q.splice(0, 40); }
+    q.push(to ? { t, d, to } : { t, d });
+  }
   _flush() { let n = 0; const now = performance.now(); this.tok = Math.min(20, (this.tok || 0) + (now - (this.flT || now)) * 0.02); this.flT = now; // the live room allows about 40 sends a second: spend at most 20 a second on events, however rarely this timer fires
     const max = this.room ? Math.floor(this.tok) : 60; if (this.room) this.tok -= Math.min(max, this.q.length); if (this.p2p && !this.linked) { this.q.length = 0; return; } while (this.q.length && n < max) { const m = this.q.shift(); n++; try { if (this.p2p) this._p2pSend(m); else if (this.room) { const p = this.room.emit(TOPIC, m); if (p && p.catch) p.catch(() => {}); } else if (this.dev) this.dev.postMessage({ k: 'e', from: this.me, data: m }); } catch (e) { /* dropped */ } } }
   presence(patch) { Object.assign(this.pres, patch); for (const k in patch) if (patch[k] === null) delete this.pres[k]; if (!this.ok) return; try { if (this.p2p) this._p2pPres(patch); else if (this.room) { const p = this.room.presence(patch); if (p && p.catch) p.catch(() => {}); } else if (this.dev && (patch.p || patch.w)) this.dev.postMessage({ k: 'p', from: this.me, pres: this.pres }); } catch (e) { /* ignore */ } }

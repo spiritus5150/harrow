@@ -51,7 +51,7 @@ export class Hud {
   hitmarker(kill, head) { const h = this.$.hitm; h.classList.toggle('kill', !!kill || !!head); h.style.transition = 'none'; h.style.opacity = 1; h.style.transform = `scale(${kill ? 1.5 : 1})`; requestAnimationFrame(() => { h.style.transition = 'opacity .35s'; h.style.opacity = 0; }); }
   damageFrom(pos, soft) { const p = this.raid.player; const a = Math.atan2(pos.x - p.pos.x, pos.z - p.pos.z) - p.camYaw; const d = this.$.dmg; d.style.transform = `rotate(${-a}rad)`; d.style.opacity = soft ? 0.45 : 1; clearTimeout(this._dt); this._dt = setTimeout(() => { d.style.opacity = 0; }, 900); }
   ping(pos, type) { this.pings.push({ x: pos.x, z: pos.z, t: 9, type }); }
-  bark(r, text) { let el = this.barks.get(r); if (!el) { el = document.createElement('div'); el.className = 'bark'; this.$.marks.appendChild(el); this.barks.set(r, el); } el.innerHTML = `<b>${esc(r.name)} · ${esc(r.F.n)}</b>${esc(text)}`; el.dataset.t = 3.6; el.classList.remove('hidden'); }
+  bark(r, text) { for (const [o, e] of this.barks) if (o !== r && e.dataset.s === text && +e.dataset.t > 0.8 && !o.dead && Math.hypot(o.pos.x - r.pos.x, o.pos.z - r.pos.z) < 14) return; /* (somebody beside them has just said it) */ let el = this.barks.get(r); if (!el) { el = document.createElement('div'); el.className = 'bark'; this.$.marks.appendChild(el); this.barks.set(r, el); } el.innerHTML = `<b>${esc(r.name)} · ${esc(r.F.n)}</b>${esc(text)}`; el.dataset.t = 3.6; el.dataset.s = text; el.classList.remove('hidden'); }
   unbark(r) { const el = this.barks.get(r); if (el) { el.remove(); this.barks.delete(r); } }
 
   update(raid, dt) {
@@ -88,7 +88,7 @@ export class Hud {
       if (_v.z > 1 || Math.abs(_v.x) > 0.96 || Math.abs(_v.y) > 0.92 || d < 2.5) { el.classList.add('hidden'); continue; }
       el.className = 'mk ' + t.c; el.style.transform = `translate(${((_v.x + 1) / 2 * W) | 0}px, ${((1 - _v.y) / 2 * H) | 0}px) translate(-50%,-50%)`; el.lastChild.textContent = (t.label ? t.label + ' · ' : '') + Math.round(d) + 'm';
     }
-    for (const [r, el] of this.barks) { const tt = (parseFloat(el.dataset.t) || 0) - dt; el.dataset.t = tt; if (tt <= 0 || r.dead) { el.classList.add('hidden'); continue; } _v.set(r.pos.x, r.pos.y + 2.1, r.pos.z).project(cam); if (_v.z > 1 || Math.abs(_v.x) > 1 || Math.abs(_v.y) > 1) { el.classList.add('hidden'); continue; } el.classList.remove('hidden'); el.style.transform = `translate(${((_v.x + 1) / 2 * W) | 0}px, ${((1 - _v.y) / 2 * H) | 0}px) translate(-50%,-100%)`; }
+    const said = []; for (const [r, el] of this.barks) { const tt = (parseFloat(el.dataset.t) || 0) - dt; el.dataset.t = tt; if (tt <= 0 || r.dead) { el.classList.add('hidden'); continue; } _v.set(r.pos.x, r.pos.y + 2.1, r.pos.z).project(cam); if (_v.z > 1 || Math.abs(_v.x) > 1 || Math.abs(_v.y) > 1) { el.classList.add('hidden'); continue; } el.classList.remove('hidden'); const bx = ((_v.x + 1) / 2 * W) | 0; let by = ((1 - _v.y) / 2 * H) | 0; for (let k = 0, tries = 0; k < said.length && tries < 12; k++) if (Math.abs(said[k][0] - bx) < 120 && Math.abs(said[k][1] - by) < 38) { by = said[k][1] - 39; k = -1; tries++; } /* (two voices in one place: one line above the other) */ said.push([bx, by]); el.style.transform = `translate(${bx}px, ${by}px) translate(-50%,-100%)`; }
     this._compass(raid, tg, dt); this._guide(raid, tg, dt);
   }
   // The line under the compass: what the mark you are facing is and how far, or which way to turn for the nearest objective.

@@ -7,7 +7,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const ctx = await b.newContext({ viewport: { width: 852, height: 393 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, userAgent: devices['iPhone 15 Pro'].userAgent });
-  const p = await ctx.newPage(); const errs = [];
+  ctx.setDefaultNavigationTimeout(180000); const p = await ctx.newPage(); const errs = [];
   p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push(m.text().slice(0, 300)); }); p.on('pageerror', (e) => errs.push('PAGEERROR ' + (e.stack || e.message).slice(0, 600)));
   const E = (f, a) => p.evaluate(f, a);
   await p.goto(`http://localhost:${PORT}/index.html?p=safe${Date.now() % 100000}`); await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 });
@@ -45,7 +45,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   ok(r.cap1 === 24 + 2 && r.cap5 === 24 + 10 && r.five === 0 && r.gen === 5, 'the vault gains two shelves a generation, and five generations is the cap', r);
 
   // ------------------------------------------------------------------ the free scavenger kit
-  await E(() => { const a = window.__app; a.save.data.done[window.__dbg.MISSIONS[0].id] = true; a.menus.sel = null; a.menus.selX = null; }); // (past the tutorial, which is always climbed empty-handed)
+  await E(() => { const a = window.__app; a.save.data.done[window.__dbg.MISSIONS[0].id] = true; a.save.data.done.c01 = true; a.menus.sel = null; a.menus.selX = null; }); // (past the tutorial, which is always climbed empty-handed; and one campaign night walked, so OTHER WORK has ground to go back over: the story's own nights are no longer listed there)
   await hub('missions'); r = await E(() => ({ go: document.querySelector('#go [data-a=go]').textContent, info: document.querySelector('#go .info').textContent, kit: !!document.querySelector('#go [data-a=kit]') }));
   ok(/SCAVENGER KIT/.test(r.go) && /Nothing on the shelves to fight with/.test(r.info) && /free scavenger kit: a worn service pistol, 18 9mm rounds, 1 bandage/.test(r.info) && /no secure pouch/.test(r.info), 'with nothing to field, the climb itself is offered as a free scavenger kit run', r);
   await E(() => { const S = window.__app.save.data; S.stash = { a556: 120, bandage: 4, a9: 7 }; S.equip.w1 = 'w_carbine'; S.equip.armor = 'ar_vest'; S.equip.pack = 'pk_ruck'; S.plan = [{ id: 'a556', n: 60 }, { id: 'bandage', n: 2 }]; S.money = 500; S.ins = { w_carbine: 1 }; S.rescued = 0; }); // (nobody in the Burrow yet: no resident's perk adds to the kit)

@@ -1,29 +1,29 @@
 // The people of the Burrow: survivors freed from collector baskets, what they bring, what they ask for,
 // the standing of the Magpies, and the day's contract.
-import { LEVELS, MISSIONS } from './story.js';
+import { LEVELS, MISSIONS, LEGACY_MISSIONS, RESIDENT_VOICES as V } from './story.js';
 
 const mulberry = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
 // Residents arrive in this order as the count of people you have freed grows.
 export const RESIDENTS = [
   { id: 'ines', n: 'Ines Varga', role: 'District nurse', at: 1, perk: { healMul: 0.75 }, text: 'Bandaging and treating wounds is a quarter faster.', side: 's_pharma',
-    voice: ['Ines Varga — the first night down', 'It did not hurt. That is what I cannot forgive. The arm closed and I thought: oh. And then I was standing in a row and I was happy to stand. I counted the heads in front of me to stay myself. Forty-one. I counted them all night.'] },
+    voice: ['Ines Varga — the first night down', V.ines] },
   { id: 'bram', n: 'Bram Holt', role: 'Motor mechanic', at: 2, perk: { freeDecoy: 1 }, text: 'He winds you a Rattler before every climb.',
-    voice: ['Bram Holt — at the bench', 'Three in my basket. Me, a lad, an old woman. The lad kept saying his own name. Over and over, like winding a watch. I asked him why and he said: because it is getting quieter in here. He pointed at his head.'] },
+    voice: ['Bram Holt — at the bench', V.bram] },
   { id: 'adeyemi', n: 'Mrs Adeyemi', role: 'Allotment keeper', at: 3, perk: { foodLess: 1 }, text: 'Her beds feed the Burrow: one less ration eaten each day.', side: 's_seed',
-    voice: ['Mrs Adeyemi — among the mushroom beds', 'It showed me my garden. Every bed, every season, back to the year we moved in. It went through me like someone turning the pages of an album. And each page it turned, I had a little less of. I can\'t remember what I grew in 1998 now. It can.'] },
+    voice: ['Mrs Adeyemi — among the mushroom beds', V.adeyemi] },
   { id: 'pell', n: 'Pell', role: 'Lookout, eleven years old', at: 4, perk: { attnMul: 0.85 }, text: 'He watches the stairwell and whistles the all-clear: the street wakes 15% slower.',
-    voice: ['Pell — on the stairs', 'They don\'t look at you like you look at a rabbit. They look at you like you look at a book you\'re going to read later.'] },
+    voice: ['Pell — on the stairs', V.pell] },
   { id: 'maud', n: 'Sister Maud', role: 'Left the Choir', at: 6, perk: { probeMul: 0.8 }, text: 'She taught you the stillness the Choir practise: probe cameras find you 20% slower.',
-    voice: ['Sister Maud — a confession', 'We told the people it was heaven. I believed it until I was in the row myself. It is not heaven and it is not slaughter. It is a library. They are copying us out, one life at a time, and the copy is what they keep. What is left standing in the pens afterwards is the binding.'] },
+    voice: ['Sister Maud — a confession', V.maud] },
   { id: 'aubrey', n: 'Corporal Aubrey', role: '3rd Rifles, what is left', at: 8, perk: { eyeMul: 1.15 }, text: 'He drilled you on the lens: 15% more damage to an open eye.', side: 's_cache',
-    voice: ['Cpl Aubrey — debrief', 'My lieutenant worked out the eye. I worked out the baskets: the latch is the weak point, the hinge side, where the ribs meet. Thirty rounds of anything and it lets go. We never used it. By the time we knew, there were four of us.'] },
+    voice: ['Cpl Aubrey — debrief', V.aubrey] },
   { id: 'yan', n: 'Yan', role: 'Locksmith', at: 10, perk: { searchMul: 0.7 }, text: 'Searching containers is 30% faster.',
-    voice: ['Yan — over tea', 'People who were in the pens a week know their names. A month, and they know a song. I met a man there who had been standing since Day 5. He was polite. He had no idea who he was. He hummed.'] },
+    voice: ['Yan — over tea', V.yan] },
   { id: 'halloran', n: 'Dr Halloran', role: 'Surgeon', at: 13, perk: { hpAdd: 10 }, text: '+10 maximum health.',
-    voice: ['Dr Halloran — clinical notes', 'No trauma, no malnutrition: the pens feed them, somehow. The damage is retrograde memory loss, progressive, oldest memories last. It is consistent with being read. They take the record and the original wears thin. I don\'t think they know it harms us. I don\'t think they know we are the kind of thing that can be harmed.'] },
+    voice: ['Dr Halloran — clinical notes', V.halloran] },
   { id: 'tess', n: 'Tess Arkwright', role: 'Signaller', at: 16, perk: { extractAdd: 1.5 }, text: 'She has the hatches rigged with a bell-pull: extraction is 1.5 seconds faster.',
-    voice: ['Tess Arkwright — radio room', 'Wren and I slowed a core recording two thousand times. It is voices. Thousands, layered. Every person that machine ever carried, still talking. They aren\'t killing a world. They\'re saving one. I just don\'t think they understand that we were still using it.'] },
+    voice: ['Tess Arkwright — radio room', V.tess] },
   { id: 'marek', n: 'Old Marek', role: 'Trawlerman', at: 20, perk: { waterFree: 1 }, text: 'His condenser keeps the cistern full: the Burrow no longer drinks from your stash.',
     voice: ['Old Marek — to nobody in particular', 'You net a shoal before the storm takes it. That is not cruelty. That is what you do when you love the sea and know the weather. I keep wondering what weather they saw coming.'] },
 ];
@@ -74,7 +74,7 @@ const MODS = {
 };
 const DAILY_LEVELS = ['marlow', 'kessler', 'saltmarsh', 'cradle'];
 export function dayNumber(now = Date.now()) { return Math.floor(now / 86400000); }
-export function dailyLevels(S) { const out = []; if (S.done.m2) out.push('marlow'); if (S.done.m3) out.push('kessler'); if (S.done.m6) out.push('saltmarsh'); if (S.done.m9) out.push('cradle'); return out; }
+export function dailyLevels(S) { const out = []; const d = S.done; if (d.c02 || d.m2) out.push('marlow'); if (d.c03 || d.m3) out.push('kessler'); if (d.c06 || d.m6) out.push('saltmarsh'); if (d.c13 || d.m9) out.push('cradle'); return out; } // (the district opens to contracts once the campaign has been through it; the m-ids are the old campaign's)
 // deterministic for a given day and district, so a co-op partner can rebuild the same contract from its id
 export function dailyFor(day, level) {
   if (!DAILY_LEVELS.includes(level) || !(day > 0)) return null; const lv = LEVELS[level]; const r = mulberry(day * 7919 + DAILY_LEVELS.indexOf(level) * 131);
@@ -98,8 +98,8 @@ export function dailyDone(S, m) { return !!(S.daily && S.daily.id === m.id && S.
 
 // any mission a partner might be running, from its id
 export function findMission(id) {
-  id = String(id || ''); let m = MISSIONS.find((x) => x.id === id && !x.tutorial) || SIDE.find((x) => x.id === id); if (m) return m;
-  if (id.startsWith('free_')) { const base = MISSIONS.find((x) => 'free_' + x.level === id); if (base) return { id, chapter: base.chapter, level: base.level, name: 'Free Raid', free: true, time: 900, steps: [], brief: '', reward: {} }; }
+  id = String(id || ''); let m = MISSIONS.find((x) => x.id === id) || LEGACY_MISSIONS.find((x) => x.id === id && !x.tutorial) || SIDE.find((x) => x.id === id); if (m) return m; // (the campaign, then the old campaign's raids, which are not on any menu but still load by id)
+  if (id.startsWith('free_')) { const base = LEGACY_MISSIONS.concat(MISSIONS).find((x) => 'free_' + x.level === id); if (base) return { id, chapter: base.chapter, level: base.level, name: 'Free Raid', free: true, time: 900, steps: [], brief: '', reward: {} }; }
   const d = /^daily_(\d{4,6})_([a-z]+)$/.exec(id); if (d) return dailyFor(+d[1], d[2]);
   return null;
 }

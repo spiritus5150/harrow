@@ -65,6 +65,8 @@ export const ITEMS = {
   pk_day: { n: 'Daypack', cat: 'pack', stack: 1, w: 1, v: 140, slots: 12, d: '12 slots.' },
   pk_ruck: { n: 'Rucksack', cat: 'pack', stack: 1, w: 2, v: 380, slots: 18, d: '18 slots.' },
   pk_exp: { n: 'Expedition Pack', cat: 'pack', stack: 1, w: 3, v: 800, slots: 24, d: '24 slots.' },
+  // ---- keepsakes (campaign rewards that are worth nothing and are kept: not quest items, so no mission takes them back; value 0, so Odile will not buy them)
+  k_handset: { n: 'Tomas\'s Handset', cat: 'val', stack: 1, w: 0.3, v: 0, d: 'It does not work. Keep it.' },
   // ---- quest
   q_medicine: { n: 'Insulin Cooler', cat: 'quest', stack: 3, w: 1, v: 0, d: 'For Tomas. For as long as it lasts.' },
   q_radio: { n: 'Radio Component', cat: 'quest', stack: 4, w: 0.5, v: 0, d: 'Valves and crystals for the long-wave set.' },
@@ -77,6 +79,15 @@ export const ITEMS = {
   q_pharma: { n: 'Dispensary Stock', cat: 'quest', stack: 3, w: 0.4, v: 0, d: 'Sealed boxes with Ines\'s handwriting on the labels.' },
   q_cache: { n: 'Aubrey\'s Cache', cat: 'quest', stack: 2, w: 2, v: 0, d: 'An ammunition tin, soldered shut. Somebody meant to come back for it.' },
   q_seed: { n: 'Seed Stock', cat: 'quest', stack: 3, w: 0.3, v: 0, d: 'Paper packets, dry and labelled. Next year, in a tin.' },
+  // (the campaign "The Smallest Things": what Odile's lists ask for. Shells, sacks and stretchers are carried in the arms: director loads, not items.)
+  q_oil: { n: 'Lamp Oil', cat: 'quest', stack: 2, w: 2, v: 0, d: 'A can of paraffin. The lower platform has been dark for three nights.' },
+  q_cloth: { n: 'Bale of Respirator Cloth', cat: 'quest', stack: 1, w: 8, v: 0, d: 'Civil defence issue, by the bale. Tomas says we will want it.' },
+  q_fever: { n: 'Fever Powders', cat: 'quest', stack: 3, w: 1, v: 0, d: 'A case from the Marlow clinic. Something to bring the heat down.' },
+  q_spuds: { n: 'Seed Potatoes', cat: 'quest', stack: 3, w: 6, v: 0, d: 'A sack, chitted. Mrs Adeyemi says forty people off a platform.' },
+  q_filter: { n: 'Filter Candle', cat: 'quest', stack: 1, w: 1.5, v: 0, d: 'Waterworks stock. Red water is not water.' },
+  q_pack: { n: 'Your Pack', cat: 'quest', stack: 1, w: 1, v: 0, d: 'Off the strip heap. The knife, one mask, a handset that does not work.' },
+  q_canteen: { n: 'Canteen Case', cat: 'quest', stack: 4, w: 6, v: 0, d: 'Office canteen stores. Two and a half days, thin.' },
+  q_coat: { n: 'White Coat and Handbell', cat: 'quest', stack: 1, w: 1, v: 0, d: 'The Choir will not lend them.' },
   note: { n: 'Found Page', cat: 'quest', stack: 20, w: 0, v: 0, d: 'Somebody wrote this down so it would not be lost.' },
 };
 

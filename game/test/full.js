@@ -1,4 +1,4 @@
-// End-to-end tests in an emulated iPhone 15 Pro (landscape, touch). Usage: node full.js <touch|tutorial|mission N|death|hub> [port]
+// End-to-end tests in an emulated iPhone 15 Pro (landscape, touch). Usage: node full.js <touch|tutorial|mission N|death|hub>  (mission N: 1 … 12 of the old table; 0 is the training yard, which is `tutorial`)
 const { chromium, devices } = require('playwright');
 const mode = process.argv[2] || 'touch'; const arg = process.argv[3]; const PORT = process.env.PORT || 8099;
 const out = process.env.OUT || '/tmp';
@@ -6,7 +6,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const ctx = await b.newContext({ viewport: { width: 852, height: 393 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, userAgent: devices['iPhone 15 Pro'].userAgent });
-  const p = await ctx.newPage(); const errs = [];
+  ctx.setDefaultNavigationTimeout(180000); const p = await ctx.newPage(); const errs = [];
   p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push(m.text().slice(0, 300)); });
   p.on('pageerror', (e) => errs.push('PAGEERROR ' + (e.stack || e.message).slice(0, 600)));
   const cdp = await ctx.newCDPSession(p);
@@ -16,7 +16,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   const up = async () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   const tap = async (sel) => { await down(sel); await p.waitForTimeout(60); await up(); await p.waitForTimeout(120); };
   const gt = async (sec) => { const t0 = await E(() => window.__app.raid ? window.__app.raid.time : -1); if (t0 < 0) return; await p.waitForFunction((t) => !window.__app.raid || window.__app.raid.time > t, t0 + sec, { timeout: 600000, polling: 100 }); };
-  const shot = (n) => p.screenshot({ path: `${out}/full_${mode}${arg || ''}_${n}.png` });
+  const shot = (n) => p.screenshot({ path: `${out}/full_${mode}${arg || ''}_${n}.png`, timeout: 90000 }).catch((e) => console.log('  (no picture: ' + e.message.split('\n')[0] + ')')); // (a picture is not a check)
   await p.goto(`http://localhost:${PORT}/index.html`);
   await p.waitForFunction(() => window.__app && window.__app.mode === 'title', null, { timeout: 120000 });
   const deploy = async (mi, stash, plan, equip) => {
@@ -28,7 +28,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   const toHub = async () => { // click through result / dialog / cards until the hub or title is showing
     await p.waitForFunction(() => window.__app.mode === 'result' && document.querySelector('.result'), null, { timeout: 180000 });
     const res = await E(() => document.querySelector('.result h2').textContent); await shot('result');
-    for (let i = 0; i < 60; i++) { const where = await E(() => document.querySelector('[data-t=kit]') ? 'hub' : document.querySelector('.title') ? 'title' : document.querySelector('.result .x') ? 'result' : document.querySelector('.dlg .x') ? 'dlg' : document.querySelector('.card') ? 'card' : window.__app.mode); if (where === 'hub' || where === 'title' || where === 'raid') return { res, where }; if (where === 'result') await p.tap('.result .x').catch(() => {}); else if (where === 'dlg') await p.tap('.dlg .x').catch(() => {}); else if (where === 'card') await p.tap('.card').catch(() => {}); await p.waitForTimeout(900); }
+    for (let i = 0; i < 60; i++) { const where = await E(() => document.querySelector('[data-t=kit]') || document.querySelector('.sh #sh-place') ? 'hub' : /* (the shelter is the hub's landing now) */ document.querySelector('.title') ? 'title' : document.querySelector('.result .x') ? 'result' : document.querySelector('.dlg .x') ? 'dlg' : document.querySelector('.card') ? 'card' : window.__app.mode); if (where === 'hub' || where === 'title' || where === 'raid') return { res, where }; if (where === 'result') await p.tap('.result .x').catch(() => {}); else if (where === 'dlg') await p.tap('.dlg .x').catch(() => {}); else if (where === 'card') await p.tap('.card').catch(() => {}); await p.waitForTimeout(900); }
     return { res, where: 'stuck' };
   };
 
@@ -96,7 +96,7 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   }
 
   if (mode === 'mission') {
-    const mi = +arg; const info = await E((mi) => { const m = window.__dbg.MISSIONS[mi]; return { id: m.id, steps: (m.steps || []).map((s) => s.type + ':' + (s.item || s.what || s.site || s.prop || '') + 'x' + (s.n || 1)) }; }, mi); console.log('  mission', info.id, info.steps.join(' → '));
+    const mi = +arg; const info = await E((mi) => { const m = window.__dbg.MISSIONS[mi]; return { id: m.id, fin: !!m.finale, steps: (m.steps || []).map((s) => s.type + ':' + (s.item || s.what || s.site || s.prop || '') + 'x' + (s.n || 1)) }; }, mi); console.log('  mission', info.id, info.steps.join(' → '));
     await deploy(mi, { a556: 300, bandage: 4, emp: 3 }, [{ id: 'a556', n: 60 }, { id: 'a556', n: 60 }, { id: 'bandage', n: 2 }, { id: 'emp', n: 2 }], { w1: 'w_carbine', pack: 'pk_ruck' }); await god(); await shot('start');
     let stuck = 0, last = '';
     for (let it = 0; it < 80; it++) {
@@ -107,13 +107,14 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
         if (st.type === 'use') { const t = st.targets.find((t) => !t.done); if (!t) return 'use:none'; go(t.x + 0.8, t.z); pl.camYaw = pl.h.yaw = -Math.PI / 2; a.input.held.interact = true; return 'use ' + st.targets.filter((t) => t.done).length; }
         if (st.type === 'reach') { go(st.at.x + 3, st.at.z); return 'reach'; }
         if (st.type === 'kill') { if (st.what === 'matriarch') { const B = r.boss; if (!B) return 'kill:no-boss'; B.hp = 1; B.hit(B.eyeWorld.clone(), 99999, { tripodMul: 10 }); return 'kill boss hp=' + B.hp + ' ' + B.state; } const v = r.rivals.find((v) => !v.dead && v.faction === st.what); if (!v) return 'kill:none-left ' + (r.kills[st.what] || 0) + '/' + st.n; v.takeDamage(9999, { from: pl }); return 'kill ' + st.what; }
+        if (st.type === 'rescue') { const G = r.tripods.find((t) => t.vip && t.state !== 'dead'); if (!G) return 'rescue:none-left'; go(G.pos.x + 12, G.pos.z + 4); G.stun(); return 'rescue'; } // (what a thrown EMP does; the throw itself is in extras.js)
         return 'unknown ' + st.type; });
       if (st === 'over') break; if (st === last) stuck++; else { stuck = 0; console.log('   ·', st); } last = st; if (/none|unknown|no-boss/.test(st) || stuck > 30) { ok(false, 'mission step stuck', st); break; }
       await gt(st.startsWith('use') || st === 'extract' ? 1.5 : 0.25);
       if (await E(() => window.__app.mode !== 'raid')) break;
     }
-    await shot('end'); const r = await toHub(); ok(/COMPLETE/.test(r.res), `mission ${info.id}: completes and pays out`, r); ok(r.where === 'hub' || (r.where === 'title' && mi === 11), 'returns to hub (or ending → title)', r.where);
-    ok(await E((id) => !!window.__app.save.data.done[id], info.id), 'mission saved as done'); if (mi === 11) ok(await E(() => window.__app.save.data.ended), 'ending reached');
+    await shot('end'); const r = await toHub(); ok(/COMPLETE/.test(r.res), `mission ${info.id}: completes and pays out`, r); ok(r.where === 'hub' || (r.where === 'title' && info.fin), 'returns to hub (or ending → title)', r.where);
+    ok(await E((id) => !!window.__app.save.data.done[id], info.id), 'mission saved as done'); if (info.fin) { ok(r.where === 'title', 'the old finale plays its ending and returns to the title', r.where); ok(await E(() => window.__app.save.data.ended), 'ending reached'); } // (N indexes the OLD table, window.__dbg.MISSIONS = LEGACY_MISSIONS: 0 … 12, and 12 (m11) is its finale. Which one is the finale is read from the mission, not from N.)
   }
 
   if (mode === 'death') {
@@ -127,12 +128,21 @@ let fails = 0; const ok = (c, msg, extra) => { console.log((c ? 'PASS ' : 'FAIL 
   }
 
   if (mode === 'hub') {
-    await E(() => { const a = window.__app, S = a.save.data; S.started = true; S.done.m0 = true; S.money = 5000; S.stash = { scrap: 40, cloth: 40, elec: 20, chem: 20, food: 10, water: 10, a9: 60, w_pistol: 1, w_smg: 1, bandage: 2, fuel: 10, tools: 6, core: 3, shard: 5, battery: 5, ar_vest: 1, pk_day: 1, w_carbine: 1, a556: 90, emp: 1, medkit: 1 }; a.toHub(); });
-    await p.waitForSelector('[data-t=kit]', { timeout: 60000 }); await shot('missions');
+    await E(() => { const a = window.__app, S = a.save.data; S.started = true; S.done.c00 = S.done.c01 = true; /* (two nights of the campaign behind this save: OTHER WORK lists the places walked) */ S.money = 5000; S.stash = { scrap: 40, cloth: 40, elec: 20, chem: 20, food: 10, water: 10, a9: 60, w_pistol: 1, w_smg: 1, bandage: 2, fuel: 10, tools: 6, core: 3, shard: 5, battery: 5, ar_vest: 1, pk_day: 1, w_carbine: 1, a556: 90, emp: 1, medkit: 1 }; a.toHub(); });
+    // the landing is the shelter now (ui/camphub.js): its board, and STORES, which is the old hub's tabs as they were
+    await p.waitForSelector('.sh [data-a=stores]', { timeout: 60000 }); await shot('shelter');
+    ok(await E(() => !!document.querySelector('#sh-place') && /Day \d+/.test(document.querySelector('.sh .sub').textContent)), 'the hub lands on the shelter: its name and its day');
+    ok(await E(() => { const d = document.querySelector('.sh #dep'); return !!d && /DEPART/.test(d.textContent); }), 'and tonight\'s climb is on it: DEPART');
+    await p.tap('.sh [data-a=stores]'); await p.waitForSelector('[data-t=kit]', { timeout: 60000 }); await shot('missions');
     for (const t of ['kit', 'bench', 'trade', 'burrow', 'journal', 'missions']) {
       await p.tap(`[data-t=${t}]`); await p.waitForTimeout(350); await shot(t);
+      if (t === 'journal') { // in a campaign the JOURNAL tab is the campaign's journal (pages by place, the long-wave, people, decisions, previously), with its own way back
+        await p.waitForSelector('.jr [data-j=pages]', { timeout: 10000 }); const seen = [];
+        for (const j of ['radio', 'cast', 'dec', 'prev', 'pages']) { await p.tap(`.jr [data-j=${j}]`); await p.waitForTimeout(200); seen.push(await E(() => document.querySelector('.jr [data-j].on').dataset.j + ':' + document.querySelector('.jr .sub').textContent.length)); }
+        ok(seen.length === 5 && seen.every((s, i) => s.startsWith(['radio', 'cast', 'dec', 'prev', 'pages'][i]) && !/:0$/.test(s)), 'hub tab journal: every part of the campaign journal opens', seen);
+        await p.tap('.jr [data-a=back]'); await p.waitForSelector('[data-t=kit]', { timeout: 10000 }); ok(true, 'and BACK returns to the stores'); continue; }
       const n = await p.locator('#ui button:not([data-t]):not([disabled])').count(); const before = await E(() => JSON.stringify(window.__app.save.data));
-      let changed = 0, clicked = 0; for (let i = 0; i < Math.min(n, 14); i++) { const bl = p.locator('#ui button:not([data-t]):not([disabled])'); if (i >= await bl.count()) break; const tx = (await bl.nth(i).textContent()).trim().slice(0, 30); if (/MENU|CLIMB|DEPLOY|BEGIN/i.test(tx)) continue; const b0 = await E(() => JSON.stringify(window.__app.save.data)); await bl.nth(i).tap({ timeout: 3000 }).catch((e) => errs.push('tap fail ' + t + ' ' + tx)); await p.waitForTimeout(120); clicked++; if (await E(() => JSON.stringify(window.__app.save.data)) !== b0) changed++; if (!await p.locator('[data-t=kit]').count()) { errs.push('left hub after tapping ' + tx + ' in ' + t); break; } }
+      let changed = 0, clicked = 0; for (let i = 0; i < Math.min(n, 14); i++) { const bl = p.locator('#ui button:not([data-t]):not([disabled])'); if (i >= await bl.count()) break; const tx = (await bl.nth(i).textContent()).trim().slice(0, 30); if (/MENU|CLIMB|DEPLOY|BEGIN|^BACK/i.test(tx)) continue; const b0 = await E(() => JSON.stringify(window.__app.save.data)); await bl.nth(i).tap({ timeout: 3000 }).catch(async (e1) => { await bl.nth(i).evaluate((e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); /* (under the co-op chip at the foot of the list, or the machine was busy) */ await bl.nth(i).tap({ timeout: 8000 }).catch((e2) => errs.push('tap fail ' + t + ' ' + tx + ' :: ' + String(e2.message).split('\n').slice(0, 6).join(' | ').slice(0, 400))); }); await p.waitForTimeout(120); clicked++; if (await E(() => JSON.stringify(window.__app.save.data)) !== b0) changed++; if (!await p.locator('[data-t=kit]').count()) { errs.push('left hub after tapping ' + tx + ' in ' + t); break; } }
       ok(await p.locator('[data-t=kit]').count() === 1, `hub tab ${t}: ${clicked} buttons tapped, ${changed} changed state`);
     }
     await shot('after'); const S = await E(() => window.__app.save.data); console.log('  save after hub pokes:', JSON.stringify({ money: S.money, equip: S.equip, upgrades: S.upgrades, plan: S.plan }).slice(0, 400));

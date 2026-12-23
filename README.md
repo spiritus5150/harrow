@@ -17,6 +17,14 @@ extraction point or a building a mission needs (`test/raze.js`).
 The title music starts as soon as the title screen appears. Where the browser refuses sound before a touch (iPhone),
 the loading screen ends on "Touch to begin" and the first touch anywhere starts it (`test/music.js`).
 
+## The campaign: The Smallest Things
+
+A prologue and a chain of story nights with three endings, told in on-screen text. You are one of the people left under
+a dead town, going up for tins, water and medicine while the machines clear the streets. What you decide, and who you
+bring home, is carried from night to night. The missions are in `game/src/game/campaign/missions/`, one file each;
+`game/src/game/director/` runs their scripts, cutscenes and crowds. `test/campflow.js` plays the chain from start to
+finish. A save from the old campaign keeps its stores and upgrades and starts the new story from the first night.
+
 - `cd game && npm install && npm run build` — bundle to `public/game.js`
 - `node pack.mjs` — produce the deployable `dist/` folder (assets packed)
 - `npm run dev` / any static server on `public/` for local play

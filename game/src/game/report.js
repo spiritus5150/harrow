@@ -2,6 +2,7 @@
 // one thing to do differently. Words only: there is no replay. Built at the moment of death (the pack is emptied right
 // after), shown on the card while a Raid runner waits to wake inside the walls, and on the screen after any raid.
 import { ITEMS } from './data.js';
+import { isCampaign } from './campaign/missions/index.js';
 import { woundLine } from './wounds.js';
 
 const COMPASS = ['north', 'north-west', 'west', 'south-west', 'south', 'south-east', 'east', 'north-east'];
@@ -29,7 +30,7 @@ export function deathReport(raid, info = {}, x = {}) {
   if (src) { const dx = src.pos.x - p.pos.x, dz = src.pos.z - p.pos.z, d = Math.hypot(dx, dz), a = Math.atan2(dx, dz) /* (the compass in the HUD: +z is north, +x is west) */, k = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8; rows.push(['FROM', (d < 3 ? 'right beside you' : 'the ' + COMPASS[k] + ', ' + Math.round(d) + ' m away') + (recent && recent.zone && (type === 'bullet') ? ' · hit in ' + ZONE[recent.zone] : '')]); }
   const st = woundLine(p); if (st) rows.push(['YOUR STATE', st.toLowerCase() + (info.type === 'bleed' ? ' · you bled out untreated' : '')]);
   const car = raid.carried(), val = Object.keys(car).reduce((a, k) => a + (ITEMS[k] ? ITEMS[k].v * car[k] : 0), 0), n = Object.keys(car).length;
-  rows.push(['YOU CARRIED', n ? top(car, 3) + (n > 3 ? ' and ' + (n - 3) + ' more' : '') /* (three: the card on a phone is short) */ + ' · worth ' + val + ' rations' : 'nothing']);
+  rows.push(['YOU CARRIED', n ? top(car, 3) + (n > 3 ? ' and ' + (n - 3) + ' more' : '') /* (three: the card on a phone is short) */ + (isCampaign(raid.mission) ? '' /* (a story night: RATIONS there are days of food, not money) */ : ' · worth ' + val + ' rations') : 'nothing']);
   if (x.kept && x.kept.length) rows.push(['SECURE POUCH KEPT', x.kept.map((s) => (s.n > 1 ? s.n + ' ' : '') + ITEMS[s.id].n).join(', ')]);
   const ins = x.insured && Object.keys(x.insured).length ? top(x.insured, 6) : ''; rows.push(['INSURED', x.kit ? 'a scavenger kit run insures nothing, and risks nothing of yours' : ins || 'nothing was insured']);
   const tip = x.sweep ? TIPS.sweep : type === 'beam' || type === 'heat' ? TIPS.heat : TIPS[type] || (info.type === 'bleed' ? TIPS.bleed : type === 'bullet' ? (x.kit ? TIPS.kit : src && info.from && info.from.isRival ? TIPS.rival : info.from && info.from.netName ? TIPS.runner : TIPS.rival) : TIPS.other);
