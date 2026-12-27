@@ -106,7 +106,7 @@ export class Input {
     this.layer.addEventListener('mousedown', (e) => {
       if (!this.enabled || ghost()) return;
       if (e.target.closest('[data-act]')) { this._press(e.target.closest('[data-act]').dataset.act); return; }
-      if (!document.pointerLockElement) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (err) { /* refused */ } this.dragLook = true; }
+      if (!document.pointerLockElement) { try { const p = this.layer.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (err) { /* refused */ } this.dragLook = true; }
       if (e.button === 0) { this.held.fire = true; this.pressed.fire = true; }
       if (e.button === 2) this.mouseAim = true;
     });
